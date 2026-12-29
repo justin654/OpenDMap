@@ -166,7 +166,12 @@ public sealed class PaintStripTests
     {
         b.Key(Key.T);
         b.Key(Key.D4);
-        Assert.Equal("From here", ToolTip.GetTip(b.Get<Control>("Swatch")));
+        Assert.Equal("No piece", ToolTip.GetTip(b.Get<Control>("Swatch")));
+        Assert.Empty(Browser.Chosen(b.Get<TexturePanel>("Textures")));
+        b.Drag(b.At(4, 4), b.At(6, 7));
+        await b.Ready();
+        Assert.Equal("3 × 4 cells", ToolTip.GetTip(b.Get<Control>("Swatch")));
+        Assert.Empty(Browser.Chosen(b.Get<TexturePanel>("Textures")));
         await Import(b, "Stamp", Picture(b, "well", 32, 32, (_, _) => 0xFF228833));
         Assert.Equal("well", ToolTip.GetTip(b.Get<Control>("Swatch")));
         b.Picture("strip-stamp-own");

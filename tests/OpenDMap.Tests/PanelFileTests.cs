@@ -94,6 +94,14 @@ public sealed class PanelFileTests : IDisposable
         Assert.Equal(UsualPanels.SideWidth, Repaired("'Left':[{'Groups':[{'Panels':['Layers']}]}]").Left[0].Size);
     }
 
+    [Theory, InlineData("[1e999,200]"), InlineData("[-1e999,200]"), InlineData("[900,1e999]"), InlineData("[]"), InlineData("null")]
+    public void Whatever_was_read_can_be_written(string squeezed)
+    {
+        var file = Read("{\"Layouts\":{\"Objects\":{\"Right\":[{\"Squeezed\":" + squeezed + ",\"Groups\":[{\"Panels\":[\"Maps\"]}]}]}}}");
+        file.Save();
+        Assert.Single(PanelFile.Load(Panels).Kept);
+    }
+
     [Theory, InlineData("7"), InlineData("null"), InlineData("{}"), InlineData("\"Castle\"")]
     public void A_workspace_that_is_wrong_leaves_the_layouts_alone(string workspace)
     {

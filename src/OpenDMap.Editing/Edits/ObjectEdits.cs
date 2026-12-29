@@ -119,6 +119,15 @@ public static class ObjectEdits
         return null;
     }
 
+    /// <summary>The first number from here on that no exit of the map has.</summary>
+    public static int FreeNumber(MapState s, int from)
+    {
+        var used = s.Exits.Select(p => p.Thing).OfType<Exit>().Select(e => e.Number).ToHashSet();
+        while (used.Contains(from) && from < int.MaxValue)
+            from++;
+        return from;
+    }
+
     /// <summary>Nobody could reach an exit outside the map. Pictures may stand there: they can still show at the edge.</summary>
     public static string? Outside(MapState s, IEnumerable<MapThing> things) => things.OfType<Exit>().All(p => s.Places.Contains(p.X, p.Y))
         ? null : "Exits can't lie outside the map";

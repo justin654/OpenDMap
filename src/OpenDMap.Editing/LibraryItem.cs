@@ -8,7 +8,12 @@ public enum LibraryKind { Picture, Scene, Effect, Sound, Exit }
 public sealed record LibraryItem(LibraryKind Kind, string Table, string Name, int Uses, MapThing Example)
 {
     /// <summary>The name without the folder and the ending of its file.</summary>
-    public string Title => Kind is LibraryKind.Scene or LibraryKind.Sound ? GameText.NameOf(Name) : Name;
+    public string Title => Kind switch
+    {
+        LibraryKind.Scene or LibraryKind.Sound => GameText.NameOf(Name),
+        LibraryKind.Picture when Path.GetExtension(Name).ToLowerInvariant() is ".tga" or ".dds" or ".bmp" => GameText.NameOf(Name),
+        _ => Name,
+    };
 
     /// <summary>Null for a background. Only pictures have a table.</summary>
     public static LibraryItem? Of(MapThing thing) => thing switch

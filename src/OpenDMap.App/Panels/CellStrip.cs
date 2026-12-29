@@ -1,6 +1,9 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
 using OpenDMap.Editing;
+using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
@@ -8,6 +11,9 @@ namespace OpenDMap.App;
 public sealed class CellStrip : ToolStrip
 {
     private readonly NumberRow size, value;
+    /// <summary>The colour that the ground type has on the map.</summary>
+    private readonly Border colour = new() { Name = "TypeColour", Width = 20, Height = 20, CornerRadius = new(3),
+        BorderBrush = Colours.Track, BorderThickness = new(1), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border modePart;
     private CellTool? tool;
     private ToolKind kind;
@@ -19,7 +25,7 @@ public sealed class CellStrip : ToolStrip
         value = Number("ValueBox", "", 0, ushort.MaxValue, width: 60, slider: false);
         modePart = Segments(Modes.Select(m => m.Button));
         ToolTip.SetTip(size, "Size  [ ]");
-        Children.AddRange([Segments(Shapes.Select(s => s.Button)), size, modePart, value]);
+        Children.AddRange([Segments(Shapes.Select(s => s.Button)), size, modePart, value, colour]);
     }
 
     public (ToggleButton Button, CellShape Shape)[] Shapes { get; } =
@@ -127,5 +133,7 @@ public sealed class CellStrip : ToolStrip
             tool.Mode = Settings.Mode;
             tool.Value = value.Value ?? 0;
         }
+        colour.IsVisible = kind == ToolKind.GroundTypes;
+        colour.Background = new SolidColorBrush(CellColours.OfType(Settings.GroundType));
     }
 }

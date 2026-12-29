@@ -185,9 +185,13 @@ public sealed class PaintHabitTests
         b.Key(Key.T);
         foreach (string name in (string[])["road000", "grass000"])
         {
+            string? before = First(b);
             await b.Texture(name);
             b.Click(b.At(6, 14));
+            Assert.Equal(before, First(b)); // the next one is where it was
+            b.Key(Key.V);
             Assert.Equal(name, First(b));
+            b.Key(Key.T);
         }
     });
 

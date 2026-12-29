@@ -82,14 +82,18 @@ internal sealed class StatusLine
     {
         var (seen, fromScene) = SceneGrid.Seen(map.State.Cells, map.Scene.SceneCells, x, y);
         var own = map.State.Cells[x, y];
+        // filled up with spaces as wide as a figure, so that what follows stays in its place
+        int digits = $"{Math.Max(map.State.Cells.Width, map.State.Cells.Height) - 1}".Length;
+        string cell = $"{x}, {y}".PadRight(2 * digits + 2, '\u2007');
         // a cell tool changes the map's own values, and here nothing else shows that
         return fromScene && map.Tools.Kind >= ToolKind.Blocked
-            ? $"{x}, {y}    map: {Values(own.Blocked, own.Height, own.GroundType, ", ")}"
+            ? $"{cell}    map: {Values(own.Blocked, own.Height, own.GroundType, ", ")}"
                 + $"    building: {Values(seen.Blocked, seen.Height, seen.GroundType, ", ")}"
-            : $"{x}, {y}    {Values(seen.Blocked, seen.Height, seen.GroundType, "    ")}{(fromScene ? "    building" : "")}";
+            : $"{cell}    {Values(seen.Blocked, seen.Height, seen.GroundType, "    ")}{(fromScene ? "    building" : "")}";
 
+        // the word last, for it is the one that changes its length all the time
         static string Values(int blocked, int height, int type, string between) =>
-            $"{(blocked != 0 ? "blocked" : "free")}{between}height {height}{between}type {type}";
+            $"height {height}{between}type {type}{between}{(blocked != 0 ? "blocked" : "free")}";
     }
 
     private void GoToCell(OpenMap map)

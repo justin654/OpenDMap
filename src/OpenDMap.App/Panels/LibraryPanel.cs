@@ -17,8 +17,8 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
     private Dictionary<string, LibraryItem> known = [];
     /// <summary>How many of each kind there are, without the map's own.</summary>
     private Dictionary<LibraryKind, int> counts = [];
-    /// <summary>The key of what is being placed.</summary>
-    private string? inHand;
+    /// <summary>The keys of what is being placed and of what is selected on the map.</summary>
+    private string? inHand, selected;
 
     public LibraryPanel() : base(full: false) => Fill();
 
@@ -64,8 +64,36 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
                 Count();
             }
             if (other || imported || Group == InMap && this.IsAttachedToVisualTree())
-                Fill(other);
+                Fill(other, keep: value is not null);
+            else
+                CountSoon();
         }
+    }
+
+    /// <summary>What is selected on the map, if it is a single thing.</summary>
+    public MapThing? Selected
+    {
+        set
+        {
+            string? key = value is not null && LibraryItem.Of(value) is { } item ? KeyOf(item) : null;
+            if (selected == key)
+                return;
+            selected = key;
+            Mark();
+            ShowSelected();
+        }
+    }
+
+    protected override void Renew()
+    {
+        base.Renew();
+        ShowSelected();
+    }
+
+    private void ShowSelected()
+    {
+        if (selected is not null && Group == InMap)
+            ScrollToLast(i => KeyOf(i) == selected);
     }
 
     /// <summary>It is being placed. It moves to the front when that ends: not under the mouse.</summary>
@@ -96,7 +124,7 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
     private static string KeyOf(LibraryItem item) => $"{item.Kind}|{GameText.PathKey(item.Table)}|{GameText.PathKey(item.Name)}";
 
     protected override void Choose(LibraryItem item) => Chosen?.Invoke(item);
-    protected override bool IsChosen(LibraryItem item) => inHand is not null && KeyOf(item) == inHand;
+    protected override bool IsChosen(LibraryItem item) => (inHand ?? selected) is { } key && KeyOf(item) == key;
     protected override OwnThing? OwnOf(LibraryItem item) => own.TryGetValue(KeyOf(item), out var mine) ? mine.Thing : null;
     protected override string? WhyNotDelete(OwnThing thing) => OwnPictures.WhyNotDelete(Map!, thing);
 
@@ -107,6 +135,7 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
         {
             Word = item.Kind == LibraryKind.Exit ? item.Title : null,
             Sign = item.Kind switch { LibraryKind.Effect => Icons.Effects, LibraryKind.Sound => Icons.Sounds, _ => null },
+            Beside = IsRows(Group) || Group == InMap && IsRows(PartOf(item)) ? $"{item.Uses:N0}" : null,
             Picture = from is null || item.Kind is not (LibraryKind.Picture or LibraryKind.Scene) ? null
                 : (size, stop) => from.Get(item, stop, size),
         };
@@ -130,39 +159,54 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
     private void Count() => counts = known.Where(k => !own.ContainsKey(k.Key)).CountBy(k => k.Value.Kind).ToDictionary();
 
     protected override IReadOnlyList<TileGroup> GroupsNow() =>
-        [new(All, own.Count + counts.Values.Sum()), new(InMap, null), new(OwnGroup, own.Count),
-            new(RecentGroup, UsedLast().Count()), .. kinds.Select(k => new TileGroup(k.Group, counts.GetValueOrDefault(k.Kind) + (k.Kind == LibraryKind.Picture ? own.Count : 0)))];
+        [new(All, own.Count + counts.Values.Sum()), new(InMap, Map is null || Library is null ? null : OnMap("").Count()),
+            new(OwnGroup, own.Count), new(RecentGroup, UsedLast().Count()), .. kinds.Select(k => new TileGroup(k.Group, CountOf(k.Kind)))];
 
-    protected override IEnumerable<LibraryItem> Found()
+    private int CountOf(LibraryKind kind) => counts.GetValueOrDefault(kind) + (kind == LibraryKind.Picture ? own.Count : 0);
+
+    protected override IEqualityComparer<LibraryItem> Same { get; } = EqualityComparer<LibraryItem>.Create(
+        (a, b) => ReferenceEquals(a, b) || KeyOf(a!) == KeyOf(b!), item => GameText.PathKey(item.Name).GetHashCode());
+
+    private static string PartOf(LibraryItem item) => kinds.FirstOrDefault(k => k.Kind == item.Kind).Group ?? "Exits";
+
+    /// <summary>An effect or a sound has no picture, and many of them side by side would all look the same.</summary>
+    protected override bool IsRows(string part) => part is "Effects" or "Sounds";
+
+    protected override IEnumerable<(string, IEnumerable<LibraryItem>)> Found()
     {
-        var mine = own.Values.Select(o => o.Item).Where(i => HasWords(i.Name));
-        return Group switch
+        if (Group == InMap)
+            return OnMap(SearchText).GroupBy(PartOf).Select(p => (p.Key, p.AsEnumerable()));
+        var mine = Mine(SearchText);
+        return [(Group, Group switch
         {
-            All when !IsSearching => UsedLast().Union(mine.Concat(OfClient()), ReferenceEqualityComparer.Instance).Cast<LibraryItem>(),
-            All => mine.Concat(OfClient()),
-            InMap => OnMap(mine),
+            All when !IsSearching => UsedLast().Concat(mine).Concat(OfClient(SearchText)),
+            All => mine.Concat(OfClient(SearchText)),
             OwnGroup => mine,
             RecentGroup => UsedLast().Where(i => HasWords(KeyOf(i))),
             var group => Of(kinds.First(k => k.Group == group).Kind),
-        };
+        })];
 
-        IEnumerable<LibraryItem> Of(LibraryKind kind) => kind == LibraryKind.Picture ? mine.Concat(OfClient(kind)) : OfClient(kind);
+        IEnumerable<LibraryItem> Of(LibraryKind kind) =>
+            kind == LibraryKind.Picture ? mine.Concat(OfClient(SearchText, kind)) : OfClient(SearchText, kind);
     }
 
+    /// <summary>The map's own ones with all the words.</summary>
+    private IEnumerable<LibraryItem> Mine(string text) => own.Values.Select(o => o.Item).Where(i => HasWords(i.Name, text));
+
     /// <summary>Another map of the client may have the user's own ones already.</summary>
-    private IEnumerable<LibraryItem> OfClient(LibraryKind? kind = null, MapState? onlyOn = null)
+    private IEnumerable<LibraryItem> OfClient(string text, LibraryKind? kind = null, MapState? onlyOn = null)
     {
-        var found = Library?.Find(SearchText, kind, onlyOn) ?? [];
+        var found = Library?.Find(text, kind, onlyOn) ?? [];
         return own.Count == 0 ? found : found.Where(i => !own.ContainsKey(KeyOf(i)));
     }
 
     /// <summary>One kind after the other. The map's own objects don't have to wait for the client's library.</summary>
-    private IEnumerable<LibraryItem> OnMap(IEnumerable<LibraryItem> mine)
+    private IEnumerable<LibraryItem> OnMap(string text)
     {
         if (Map is not { } map)
             return [];
         var there = map.Lying.Concat(map.Objects).Select(p => LibraryItem.Of(p.Thing)).OfType<LibraryItem>().Select(KeyOf).ToHashSet();
-        return mine.Where(i => there.Contains(KeyOf(i))).Concat(OfClient(onlyOn: map)).OrderBy(i => i.Kind);
+        return Mine(text).Where(i => there.Contains(KeyOf(i))).Concat(OfClient(text, onlyOn: map)).OrderBy(i => i.Kind);
     }
 
     private IEnumerable<LibraryItem> UsedLast() =>

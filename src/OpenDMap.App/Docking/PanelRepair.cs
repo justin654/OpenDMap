@@ -59,7 +59,8 @@ internal static class PanelRepair
             g.Size is { } size ? Math.Clamp(size, 1, PanelLimits.Screen) : null))], bottom
                 ? Math.Clamp(row.Size, PanelLimits.LeastBottom, PanelLimits.Screen)
                 : Math.Clamp(row.Size, PanelLimits.LeastSide, PanelLimits.MostSide),
-            row.Squeezed is { Width: >= PanelLimits.LeastBeside and <= PanelLimits.MostSide } ? row.Squeezed : null);
+            row.Squeezed is { All: >= 0 and <= PanelLimits.Screen, Width: >= PanelLimits.LeastBeside and <= PanelLimits.MostSide }
+                ? row.Squeezed : null);
     }
 
     private static PanelKind FrontOf(PanelLayout layout, PanelGroup group) =>

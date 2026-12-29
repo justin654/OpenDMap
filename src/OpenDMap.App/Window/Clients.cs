@@ -117,7 +117,8 @@ internal sealed class Clients(MainWindow window, Settings settings)
         });
     }
 
-    public void ShowMapCount() => window.ShowMessage($"{Open!.Maps.Count} maps", string.Join("\n", Open.Files.Problems));
+    public void ShowMapCount() =>
+        window.ShowMessage("Choose a map", string.Join("\n", Open!.Files.Problems.Prepend($"{Open.Maps.Count} in this client")));
 
     /// <summary>After the client's list may have changed.</summary>
     public async Task ReadMapsAgain()

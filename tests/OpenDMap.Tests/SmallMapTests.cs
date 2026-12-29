@@ -73,6 +73,22 @@ public sealed class SmallMapTests
     });
 
     [Fact]
+    public Task The_frame_stays_inside_the_picture() => WindowFixture.On("plain", async (b, _) =>
+    {
+        var image = b.Get<Image>("OverviewImage");
+        await Until(() => image.Source is not null, "the small map");
+        var small = b.Get<SmallMap>("Overview");
+        var frame = small.GetVisualDescendants().OfType<Border>().Single(f => f.Name == "ViewFrame");
+        foreach (var (x, y, zoom) in ((double, double, double)[])[(0, 0, 1), (9999, 9999, 1), (0, 0, 0.05), (-5000, 300, 4)])
+        {
+            b.View.CenterOn(x, y, zoom);
+            b.Window.UpdateLayout();
+            var (inside, all) = (Place(b, frame), Place(b, small).Inflate(0.5));
+            Assert.True(all.Contains(inside) && inside.Width >= 4 && inside.Height >= 4, $"{x}, {y}, {zoom}: {inside} in {all}");
+        }
+    });
+
+    [Fact]
     public Task Its_buttons_stay_while_it_is_folded() => WindowFixture.On("plain", (b, _) =>
     {
         Fold(b, PanelKind.SmallMap);

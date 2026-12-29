@@ -7,6 +7,7 @@ using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using OpenDMap.App;
 using OpenDMap.Editing;
+using OpenDMap.Formats;
 using static OpenDMap.Tests.Hand;
 
 namespace OpenDMap.Tests;
@@ -48,6 +49,46 @@ public sealed class OptionsBarTests
     });
 
     [Fact]
+    public Task Each_exit_gets_a_number_of_its_own() => WindowFixture.On("plain", (b, _) =>
+    {
+        int before = b.State.Exits.Length;
+        var number = b.Get<NumericUpDown>("ExitNumber");
+        int first = Enumerable.Range(0, 99).Except(b.State.Exits.Select(e => ((Exit)e.Thing).Number)).First();
+        b.Key(Key.X);
+        Assert.True(number.IsEffectivelyVisible);
+        Assert.Equal(first, number.Value);
+        b.Click(b.At(6, 13));
+        b.Click(b.At(8, 13));
+        Hand.Type(b.Window, number.GetVisualDescendants().OfType<TextBox>().Single(), "40");
+        b.Key(Key.Enter);
+        Assert.True(b.View.IsFocused);
+        b.Click(b.At(10, 13));
+        Assert.Equal(41, number.Value);
+        b.Click(b.At(12, 13));
+        int[] numbers = [.. b.State.Exits.Skip(before).Select(e => ((Exit)e.Thing).Number)];
+        Assert.Equal([first, 40, 41], [numbers[0], .. numbers[2..]]);
+        Assert.Equal(b.State.Exits.Length, b.State.Exits.Select(e => ((Exit)e.Thing).Number).Distinct().Count());
+        b.Window.ToolChoice.Place(b.State.Objects[0].Thing);
+        Assert.False(number.IsEffectivelyVisible);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_ground_type_has_its_colour() => WindowFixture.On("plain", (b, _) =>
+    {
+        var colour = b.Get<Border>("TypeColour");
+        b.Key(Key.H);
+        b.Press("HeightsButton");
+        Assert.False(colour.IsEffectivelyVisible);
+        b.Press("GroundTypesButton");
+        Assert.True(colour.IsEffectivelyVisible);
+        var before = colour.Background;
+        b.Get<NumericUpDown>("ValueBox").Value = 5;
+        Assert.NotEqual(before, colour.Background);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task Without_a_map_the_bar_is_empty() => Headless.Run(() =>
     {
         using var b = new WindowFixture(null);
@@ -79,6 +120,14 @@ public sealed class OptionsBarTests
         b.Window.UpdateLayout();
         Assert.Equal($"{b.Editor.Selection.Count} selected", b.Get<TextBlock>("SelectedText").Text);
         Assert.Equal(all, b.Get<Control>("AllButton").TranslatePoint(default, b.Window)!.Value.X);
+
+        await Until(() => b.Get<LibraryPanel>("Things").Library is not null, "the library");
+        b.Window.Workspaces.Reveal(PanelKind.Library, open: true);
+        b.Editor.Selection = [b.Thing(5, 5).Id];
+        b.Window.UpdateLayout();
+        Assert.Equal(["Tree"], Browser.Chosen(b.Get<LibraryPanel>("Things"))); // one sees which it is
+        b.Editor.Selection = [];
+        Assert.Empty(Browser.Chosen(b.Get<LibraryPanel>("Things")));
 
         b.Key(Key.H);
         b.Press("MoveWhole");

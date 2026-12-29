@@ -29,10 +29,14 @@ public sealed class PanelAreaTests
             Kind = kind, Title = $"{kind}", Fits = fits, Least = least,
             Content = new ScrollViewer { Content = new Border { Height = height } },
         };
-        var small = new DockedPanel { Kind = PanelKind.SmallMap, Title = "Small map", Fits = true, Content = new Border { Height = 167 } };
+        var small = new DockedPanel
+        {
+            Kind = PanelKind.SmallMap, Title = "Small map", Fits = true, OwnHeight = true, Least = 130,
+            Content = new Border { Height = 167 },
+        };
         var area = new PanelArea { Middle = new Border() };
         area.Panels.AddRange([small, Panel(Properties, properties, true, 166), Panel(Layers, 264, true, 120),
-            Panel(History, 1000, false, 72),
+            Panel(History, 1000, false, 48),
             Panel(Textures, 1000, false, 110), Panel(Library, 1000, false, 110), Panel(Maps, 1000, false, 110)]);
         return area;
     }
@@ -56,11 +60,11 @@ public sealed class PanelAreaTests
     /// <summary>The panels have what the bars of a window leave.</summary>
     [Theory]
     [InlineData(1876, 904, 166, new[] { 195.0, 194, 292, 223 }, 1568, 652)]
-    [InlineData(1356, 764, 166, new[] { 195.0, 194, 275, 100 }, 1048, 512)]
-    [InlineData(1356, 777, 264, new[] { 195.0, 241, 241, 100 }, 1048, 525)]
-    [InlineData(1322, 592, 166, new[] { 28.0, 194, 370 }, 1014, 442)]
-    [InlineData(1049, 438, 166, new[] { 28.0, 194, 216 }, 741, 288)]
-    [InlineData(876, 424, 600, new[] { 28.0, 248, 148 }, 568, 274)]
+    [InlineData(1356, 764, 166, new[] { 195.0, 194, 292, 83 }, 1048, 512)] // all layers without scrolling
+    [InlineData(1356, 777, 264, new[] { 158.0, 272, 272, 76 }, 1048, 525)] // the small map gives way first
+    [InlineData(1322, 592, 166, new[] { 28.0, 194, 370 }, 1014, 456)]
+    [InlineData(1049, 438, 166, new[] { 28.0, 194, 216 }, 741, 302)]
+    [InlineData(876, 424, 600, new[] { 28.0, 248, 148 }, 568, 288)]
     public Task Heights_in_windows_of_every_size(double width, double height, double properties, double[] expected, double mapWidth,
         double mapHeight) => In(width, height, properties, (_, area) =>
     {
@@ -73,9 +77,9 @@ public sealed class PanelAreaTests
     {
         area.Layout = area.Layout.SetOpen(area.Layout.Find(PanelKind.SmallMap), true);
         window.UpdateLayout();
-        Assert.Equal([195, 194, 148], Heights(area));
+        Assert.Equal([158, 194, 148], Heights(area));
         var row = area.GetVisualDescendants().OfType<PanelRowView>().First(r => r.Side == PanelSide.Right);
-        Assert.Equal((537, 350), (((ScrollViewer)row.Child!).Extent.Height, row.Bounds.Height));
+        Assert.Equal((500, 350), (((ScrollViewer)row.Child!).Extent.Height, row.Bounds.Height));
     });
 
     [Fact]
@@ -88,8 +92,8 @@ public sealed class PanelAreaTests
         Assert.Equal([195, 228, 292, 185], Heights(area));
         ((Border)scroll.Content!).Height = 2000;
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal([195, 457, 148, 100], Heights(area));
-        Assert.Equal((2000, 429), (scroll.Extent.Height, scroll.Viewport.Height));
+        Assert.Equal([158, 518, 148, 76], Heights(area));
+        Assert.Equal((2000, 490), (scroll.Extent.Height, scroll.Viewport.Height));
     });
 
     [Fact]

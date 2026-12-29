@@ -38,7 +38,9 @@ public sealed class DockedPanel : Control
     public bool ToolsStay { get; set; }
     /// <summary>It wants to be as high as its content. Else it takes what is left.</summary>
     public bool Fits { get; set; }
-    /// <summary>How high the content is at least. 0: never less than it wants.</summary>
+    /// <summary>Its height follows from its width, so no edge changes it. It gives way only when the others lack room.</summary>
+    public bool OwnHeight { get; set; }
+    /// <summary>How high the content is at least.</summary>
     public double Least { get; set; }
 }
 

@@ -36,8 +36,8 @@ arrangement back.
 
 1. Take **Paint** (T). The client's textures are in the panel **Textures** below the map. If it is folded, click the picture of the
    texture above the map.
-2. Click a texture. The groups beside them are the folders of the client; **In this map** has those that are on it already, the most
-   used first. **Find** and the slider for the size of the pictures are at the right above them.
+2. Click a texture. Those that the map uses most come first, then the client's, folder by folder. The groups beside them are the same
+   folders; **In this map** has all that are on it. **Find** and the slider for the size of the pictures are at the right above them.
 3. Drag with **Brush** over the map. For a straight piece click where it begins, then hold Shift and click where it ends.
 
 The right button brings the original ground back. **Size** is in cells, **Soft edge** and **Strength** in percent. Type a number, drag
@@ -106,7 +106,7 @@ Press Ctrl+P and choose:
 4. **Map**, **Block where there is no ground** (Ctrl+K), so that nobody walks on the sky.
 
 Click a background in **Layers** for its numbers, across and down. **Speed** says how fast it goes along when the view moves: 100 is
-as fast as the ground, less looks further away. **Moves** lets it drift by itself.
+as fast as the ground, less looks further away. **Drift** lets it move by itself.
 
 In the list the front one is on top. Drag a background above **Ground** to lay it over the ground.
 
@@ -129,7 +129,8 @@ Buildings and bridges have cells of their own, which cover the map's. What you c
 
 ## Exits
 
-Take **Place an exit** (X), then click a cell. Each exit has a number in the panel **Properties**. Where it leads is set on the server.
+Take **Place an exit** (X), then click a cell. Each exit gets the next free number. Type another above the map before you place it, or
+in the panel **Properties** afterwards. Where it leads is set on the server.
 
 ## Make a new map
 

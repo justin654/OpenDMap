@@ -16,7 +16,8 @@ public sealed class SmallMap : Border
     private readonly Image image = new() { Name = "OverviewImage", Stretch = Stretch.Uniform };
     private readonly Border frame = new()
     {
-        BorderBrush = Colours.White, BorderThickness = new(1), BoxShadow = BoxShadows.Parse("0 0 0 1 #A0000000"), IsVisible = false,
+        Name = "ViewFrame", BorderBrush = Colours.White, BorderThickness = new(1), BoxShadow = BoxShadows.Parse("0 0 0 1 #A0000000"),
+        IsVisible = false,
     };
     private readonly DispatcherTimer later = new();
     private TimeSpan delay = TimeSpan.FromSeconds(2);
@@ -155,11 +156,20 @@ public sealed class SmallMap : Border
             return;
         var small = OpenMap.OverviewWindow(map.Scene, Math.Max(1, (int)Bounds.Width), Math.Max(1, (int)Bounds.Height));
         var seen = View.Window;
-        frame.Width = Math.Max(4, seen.Width / seen.Zoom * small.Zoom);
-        frame.Height = Math.Max(4, seen.Height / seen.Zoom * small.Zoom);
-        Canvas.SetLeft(frame, (seen.X - small.X) * small.Zoom);
-        Canvas.SetTop(frame, (seen.Y - small.Y) * small.Zoom);
+        var (left, width) = Within((seen.X - small.X) * small.Zoom, seen.Width / seen.Zoom * small.Zoom, Bounds.Width);
+        var (top, height) = Within((seen.Y - small.Y) * small.Zoom, seen.Height / seen.Zoom * small.Zoom, Bounds.Height);
+        (frame.Width, frame.Height) = (width, height);
+        Canvas.SetLeft(frame, left);
+        Canvas.SetTop(frame, top);
         frame.IsVisible = true;
+
+        // cut off at the edges of the picture, but never too small to be seen
+        static (double From, double Long) Within(double from, double length, double room)
+        {
+            double to = Math.Min(room, from + length);
+            from = Math.Max(0, from);
+            return (Math.Min(from, room - 4), Math.Max(4, to - from));
+        }
     }
 
     private void Go(PointerEventArgs e)

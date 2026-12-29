@@ -31,6 +31,7 @@ internal sealed class Painting
         this.slow = slow;
         panel.Chosen += Choose;
         panel.PictureChosen += Stamp;
+        strip.Changed += Mark;
     }
 
     /// <summary>The user chose something to paint with, so Paint should be the tool now.</summary>
@@ -86,6 +87,7 @@ internal sealed class Painting
         tool.PickedUp += picked =>
         {
             pick = picked;
+            Mark();
             strip.Refresh();
             Changed?.Invoke();
         };
@@ -198,9 +200,20 @@ internal sealed class Painting
             .ToImmutableDictionary(f => f.Path, f => f.Data!);
         if (map is not null)
             GiveSource(map.Tools);
-        panel.Show(source);
+        Mark();
         strip.Refresh();
         Changed?.Invoke();
+    }
+
+    /// <summary>Marks what the tool has in the hand among the textures.</summary>
+    private void Mark()
+    {
+        if (strip.Settings.PaintShape != PaintShape.Stamp)
+            panel.Show(source);
+        else if (pick is { FromMap: false, Own: [var picture, ..] })
+            panel.Show(new(PaintKind.Picture, picture.Files));
+        else
+            panel.ShowNone();
     }
 
     /// <summary>Takes the texture that shows at this place of the map.</summary>

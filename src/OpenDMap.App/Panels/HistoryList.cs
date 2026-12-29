@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
@@ -14,13 +15,13 @@ public sealed class HistoryList : UserControl
     private sealed record Step(string Name, bool Undone);
 
     private readonly ListBox list = new() { Name = "Steps", Classes = { "steps" } };
-    private string[] names = [];
-    private int done;
+    private readonly AvaloniaList<Step> steps = [];
     private bool filling, asked;
 
     public HistoryList()
     {
         list.ItemTemplate = new FuncDataTemplate<Step>((step, _) => step is null ? null : RowOf(step));
+        list.ItemsSource = steps;
         list.SelectionChanged += (_, _) =>
         {
             if (filling || list.SelectedIndex < 0)
@@ -28,7 +29,8 @@ public sealed class HistoryList : UserControl
             StepWanted?.Invoke(list.SelectedIndex);
             FillSoon(); // also if it was refused
         };
-        list.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => list.ScrollIntoView(list.SelectedIndex));
+        list.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(ShowPresent);
+        list.SizeChanged += (_, _) => Dispatcher.UIThread.Post(ShowPresent);
         Content = list;
     }
 
@@ -67,21 +69,33 @@ public sealed class HistoryList : UserControl
         asked = false;
         if (Editor?.Busy == true)
             return;
-        string[] now = Editor is null ? [] : ["Start", .. Editor.StepNames];
         int present = Editor?.Done ?? -1;
-        bool same = present == done && now.SequenceEqual(names);
-        if (same && list.SelectedIndex == present)
+        Step[] now = Editor is null ? [] : [.. Editor.StepNames.Prepend("Start").Select((name, i) => new Step(name, i > present))];
+        if (list.SelectedIndex == present && now.SequenceEqual(steps))
             return;
         bool hasKeys = list.IsKeyboardFocusWithin;
         filling = true;
-        if (!same)
-            list.ItemsSource = now.Select((name, i) => new Step(name, i > present)).ToList();
+        // only the rows that differ are made anew
+        if (steps.Count > now.Length)
+            steps.RemoveRange(now.Length, steps.Count - now.Length);
+        for (int i = 0; i < steps.Count; i++)
+            if (steps[i] != now[i])
+                steps[i] = now[i];
+        steps.AddRange(now.Skip(steps.Count));
         list.SelectedIndex = present;
         filling = false;
-        (names, done) = (now, present);
-        list.ScrollIntoView(present);
+        ShowPresent();
         if (hasKeys)
             FocusPresent();
+    }
+
+    /// <summary>With some of what can be done again below it.</summary>
+    private void ShowPresent()
+    {
+        if (list.SelectedIndex < 0)
+            return;
+        list.ScrollIntoView(Math.Min(list.SelectedIndex + 2, steps.Count - 1));
+        list.ScrollIntoView(list.SelectedIndex);
     }
 
     /// <summary>Only a row can take the keys, not the list itself.</summary>
@@ -106,7 +120,10 @@ public sealed class HistoryList : UserControl
     private static Geometry? IconOf(string step) => step.Split(' ')[0] switch
     {
         "Start" => Icons.Program,
-        "Brush" or "Paint" or "Original" or "Empty" => Icons.Paint,
+        "Paint" or "Original" or "Hole" => Icons.Paint,
+        "Block" or "Free" => Icons.Blocked,
+        "Height" or "Raise" or "Lower" => Icons.Heights,
+        "Ground" => Icons.GroundTypes,
         "Area" => Icons.Area,
         "Fill" => Icons.Fill,
         "Stamp" => Icons.Stamp,
@@ -116,7 +133,8 @@ public sealed class HistoryList : UserControl
         "Paste" => Icons.Paste,
         "Duplicate" => Icons.Duplicate,
         "Delete" => Icons.Delete,
-        "Add" => Icons.Plus,
+        "Add" or "Import" => Icons.Plus,
+        "Change" or "Background" => Icons.Change,
         _ => null,
     };
 }

@@ -56,7 +56,7 @@ internal sealed class WindowActs
     {
         foreach (var (button, icon, name, kind, key) in window.ToolChoice.All)
             Tool(button, icon, name, () => window.ToolChoice.TakeByHand(kind), key);
-        Tool(window.ExitButton, Icons.Exit, "Place an exit", () => window.ToolChoice.Place(new Exit(0, 0, 0)), "X");
+        Tool(window.ExitButton, Icons.Exit, "Place an exit", window.ToolChoice.PlaceExits, "X");
 
         void Tool(ToggleButton button, Geometry icon, string name, Action take, string key)
         {

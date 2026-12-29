@@ -14,6 +14,7 @@ public sealed class PaintStrip : ToolStrip
     private const int SoftStep = 10;
 
     private readonly ThumbnailBox picture = new(28, true) { BorderBrush = Colours.Track, BorderThickness = new(1) };
+    private readonly Icon sign = new() { Side = 16 };
     private readonly TextBlock word = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly NumberRow size, soft, strength, alike;
     private readonly Border finePart;
@@ -34,8 +35,9 @@ public sealed class PaintStrip : ToolStrip
         Things = Tick("StampThings", "Things");
         finePart = Segments(Fine);
         tickPart = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { Ground, Cells, Things } };
-        DockPanel.SetDock(picture, Dock.Left);
-        Swatch.Content = new DockPanel { HorizontalSpacing = 8, Children = { picture, word } };
+        var box = new Panel { Children = { picture, sign } };
+        DockPanel.SetDock(box, Dock.Left);
+        Swatch.Content = new DockPanel { HorizontalSpacing = 8, Children = { box, word } };
         Swatch.Click += (_, _) => TexturesWanted?.Invoke();
         // the first number stands at the same place with every shape
         Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, alike, soft, strength, tickPart]);
@@ -153,18 +155,24 @@ public sealed class PaintStrip : ToolStrip
         ToolTip.SetTip(row, OnCorners ? "Only with Fine" : tip);
     }
 
-    /// <summary>What is painted or stamped with: its name, and the file of its picture if it has one.</summary>
-    private (string Name, string? Path) InHand() => Stamps
-        ? tool?.Pick is { FromMap: false, Own: [var own, ..] } ? (own.Name, own.Files[0]) : ("From here", null)
-        : (tool?.SourceName ?? "", tool?.Source is { Kind: PaintKind.Texture or PaintKind.Picture, Paths: [var first, ..] } ? first : null);
+    /// <summary>What is painted or stamped with: its name, and the file of its picture or a sign in place of it.</summary>
+    private (string Name, string? Path, Geometry? Sign) InHand() => Stamps
+        ? tool?.Pick switch
+        {
+            null => ("No piece", null, Icons.Stamp),
+            { FromMap: false, Own: [var own, ..] } => (own.Name, own.Files[0], null),
+            var pick => ($"{pick.CellsX} × {pick.CellsY} cells", null, Icons.Stamp),
+        }
+        : (tool?.SourceName ?? "", tool?.Source is { Kind: PaintKind.Texture or PaintKind.Picture, Paths: [var first, ..] } ? first : null,
+            tool is { Source: null, SourceName.Length: > 0 } ? Icons.Ground : null);
 
     private void ShowSwatch()
     {
-        var (name, path) = InHand();
+        (string name, string? path, sign.Data) = InHand();
         word.Text = name.Length > 0 ? name : "…";
-        picture.IsVisible = path is not null;
-        ToolTip.SetTip(Swatch, name.Length > 0 ? name : "Choose a texture");
-        AutomationProperties.SetName(Swatch, name);
+        string tip = name.Length > 0 ? name : "Choose a texture";
+        ToolTip.SetTip(Swatch, tip);
+        AutomationProperties.SetName(Swatch, tip);
         var now = (Path: path, From: Pictures);
         if (now == shown)
             return;

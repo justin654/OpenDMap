@@ -130,7 +130,7 @@ internal sealed class CellPainter : IDisposable
 
     private static readonly uint[] TypeColours = [.. Enumerable.Range(0, 360).Select(i => Pixel(SKColor.FromHsv(i, 80, 100, 130)))];
 
-    private static uint TypeColour(int type) => type == 0 ? 0 : TypeColours[(uint)type * 47L % 360];
+    private static uint TypeColour(int type) => type == 0 ? 0 : TypeColours[CellColours.HueOf(type)];
 
     private static SKImage MakeCells(MapLayers kind, CellChunk[] own, SceneChunk?[] over, int width, int height, (int Low, int High) range)
     {

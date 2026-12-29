@@ -11,6 +11,7 @@ namespace OpenDMap.App;
 /// <summary>The client's maps, to search in and to open.</summary>
 public sealed class MapPicker : UserControl
 {
+    private const double SearchWidth = 190;
     private static readonly FuncTemplate<Panel?> OneColumn = new(() => new VirtualizingStackPanel()), Columns = new(() => new MapColumns());
 
     private readonly ListBox list = new() { Name = "MapList", Classes = { "maps" }, ItemsPanel = OneColumn };
@@ -26,7 +27,11 @@ public sealed class MapPicker : UserControl
                 Picked?.Invoke(item);
         };
         list.AddHandler(PointerWheelChangedEvent, OnWheel, RoutingStrategies.Tunnel);
-        SizeChanged += (_, e) => LayOut(e.NewSize.Width >= 2 * MapColumns.Wide);
+        SizeChanged += (_, e) =>
+        {
+            LayOut(e.NewSize.Width >= 2 * MapColumns.LeastWidth);
+            Search.MinWidth = Math.Clamp(e.NewSize.Width - 18, 60, SearchWidth);
+        };
         Search.TextChanged += (_, _) => Fill();
         Search.KeyDown += OnSearchKey;
         Content = list;
@@ -35,7 +40,8 @@ public sealed class MapPicker : UserControl
     /// <summary>For the header of the panel.</summary>
     public TextBox Search { get; } = new()
     {
-        Name = "SearchBox", PlaceholderText = "Find", Classes = { "low" }, MinWidth = 190, Width = 190, Margin = new(12, 0, 6, 0),
+        Name = "SearchBox", PlaceholderText = "Find", Classes = { "low" }, MinWidth = SearchWidth, MaxWidth = SearchWidth,
+        Margin = new(12, 0, 6, 0),
     };
     public event Action<MapItem>? Picked;
 
@@ -97,7 +103,8 @@ public sealed class MapPicker : UserControl
     {
         string text = Search.Text?.Trim() ?? "";
         listing = true;
-        list.ItemsSource = Maps.Where(m => m.Matches(text)).ToList();
+        list.ItemsSource = Maps.Where(m => m.Matches(text))
+            .OrderByDescending(m => m.Name.StartsWith(text, StringComparison.OrdinalIgnoreCase)).ToList();
         listing = false;
         Mark();
         if (list is { SelectedItem: null, Scroll: { } scroll })
@@ -109,9 +116,11 @@ public sealed class MapPicker : UserControl
         var name = new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis };
         var number = new TextBlock
         {
-            Text = item.NumberText, Classes = { "dim", "figures" }, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+            Text = item.Numbers is [var first, _, ..] ? $"{first} +{item.Numbers.Length - 1}" : item.NumberText,
+            Classes = { "dim", "figures" }, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
+        ToolTip.SetTip(number, item.Numbers.Length > 1 ? string.Join(", ", item.Numbers) : null);
         DockPanel.SetDock(name, Dock.Left);
         return new() { HorizontalSpacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { name, number } };
     }
@@ -145,7 +154,8 @@ public sealed class MapPicker : UserControl
     {
         if (!HasColumns || list.Scroll is not { } scroll)
             return;
-        scroll.Offset = scroll.Offset.WithX(scroll.Offset.X - e.Delta.Y * MapColumns.Wide);
+        double turn = e.Delta.Y != 0 ? e.Delta.Y : e.Delta.X;
+        scroll.Offset = scroll.Offset.WithX(scroll.Offset.X - turn * MapColumns.WidthIn(scroll.Viewport.Width));
         e.Handled = true;
     }
 }

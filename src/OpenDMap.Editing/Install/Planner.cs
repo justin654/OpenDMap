@@ -86,6 +86,8 @@ public static partial class Planner
         return plan.Done(client.Maps.Where(m => m.Id != info.Number && SameMap(m.File, mapPath)).Select(m => m.Id));
     }
 
+    private const string OtherForm = "The same map in its other form";
+
     /// <summary>Adds the map in every form that lies there, or as one new file. Gives what the client reads now.</summary>
     private static (string Path, byte[]? File, byte[]? Map) AddMaps(PlanDraft plan, GameClient client, string mapPath, string[] forms)
     {
@@ -98,7 +100,7 @@ public static partial class Planner
             if (!plan.IsMap(oldMap ?? (old is null ? presentMap : null)))
                 plan.AddMap(path, old, old is null ? present is null ? "The map"
                     : "The client has this map in a package; a file in the folder wins over it"
-                    : forms.Length > 1 && !SamePath(path, presentPath) ? "The same map in its other form" : "The map");
+                    : forms.Length > 1 && !SamePath(path, presentPath) ? OtherForm : "The map");
             if (old is not null && !SamePath(path, presentPath) && !Same(oldMap, presentMap))
                 plan.Notes.Add($"{path} was already different from {presentPath}. Both become this map.");
         }

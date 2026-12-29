@@ -8,7 +8,7 @@ namespace OpenDMap.App;
 /// <summary>Lays out the rows of a list in columns, each filled from top to bottom. Only the columns in view exist.</summary>
 internal sealed class MapColumns : VirtualizingPanel
 {
-    public const double Wide = 220, RowHeight = 24;
+    public const double LeastWidth = 220, RowHeight = 24;
 
     private readonly Dictionary<int, Control> rows = [];
     /// <summary>Hidden until they are needed again: a new one takes longer.</summary>
@@ -18,6 +18,11 @@ internal sealed class MapColumns : VirtualizingPanel
     private int high = 1;
     /// <summary>The row that was scrolled to last. It has to stay, for the view gets there only after the next layout.</summary>
     private int wanted = -1;
+
+    private double Wide => WidthIn(view.Width);
+
+    /// <summary>How wide a column is, so that the last one in view isn't cut off.</summary>
+    public static double WidthIn(double room) => Math.Max(LeastWidth, room / Math.Max(1, (int)(room / LeastWidth)));
 
     public MapColumns() => EffectiveViewportChanged += (_, e) =>
     {

@@ -41,6 +41,32 @@ public sealed class WorkspaceTests
         return Task.CompletedTask;
     });
 
+    [Theory, InlineData(1920, 1000), InlineData(1400, 860)]
+    public Task All_layers_are_in_view_and_stay_where_they_are(int width, int height) => WindowFixture.On("plain", (b, _) =>
+    {
+        b.Size(width, height);
+        b.Window.Workspaces.Show(height);
+        var list = b.Get<LayerPanel>("LayerPanel").Children.OfType<ScrollViewer>().Single();
+        foreach (string space in Buttons)
+        {
+            b.Press(space);
+            b.Window.UpdateLayout();
+            Assert.True(list.Extent.Height <= list.Viewport.Height, $"{space}: {list.Viewport.Height} of {list.Extent.Height}");
+        }
+        b.Press("ObjectsSpace");
+        b.Size(1093, 534);
+        b.Window.Workspaces.Show(534);
+        b.Window.UpdateLayout();
+        var before = list.Offset;
+        foreach (var thing in (Placed[])[b.State.Exits[0], b.State.Objects[0]])
+        {
+            b.Editor.Selection = [thing.Id];
+            b.Window.UpdateLayout();
+            Assert.Equal(before, list.Offset);
+        }
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task A_tool_changes_no_workspace() => WindowFixture.On("plain", (b, _) =>
     {
@@ -155,7 +181,7 @@ public sealed class WorkspaceTests
         b.Size(1366, 688);
         Assert.Equal(UsualPanels.BottomHeight, Area(b).Layout.Bottom[0].Size);
         b.Press("ObjectsSpace");
-        Assert.Equal(150, Area(b).Layout.Bottom[0].Size);
+        Assert.Equal(UsualPanels.LowBottomHeight, Area(b).Layout.Bottom[0].Size);
         Assert.EndsWith("Layers+History  Bottom Textures+Library+Maps", Area(b).Layout.ToString());
         b.Size(1920, 1000);
         b.Press("PaintSpace");

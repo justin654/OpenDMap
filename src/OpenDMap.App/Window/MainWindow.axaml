@@ -42,7 +42,7 @@
           <Border Name="ViewOptions" Classes="segments" HorizontalAlignment="Left" IsVisible="False">
             <StackPanel Orientation="Horizontal">
               <Button Name="MoveWhole" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.WholeMap}" /></Button>
-              <Button Name="MoveTrueSize" Classes="tool icon" Content="100%" />
+              <Button Name="MoveTrueSize" Classes="tool icon" Content="1:1" />
             </StackPanel>
           </Border>
           <StackPanel Name="ThingOptions" Orientation="Horizontal" Spacing="16" IsVisible="False">
@@ -115,11 +115,11 @@
           </Grid>
         </app:PanelArea.Middle>
         <app:PanelArea.Panels>
-          <app:DockedPanel Kind="SmallMap" Title="Small map" Fits="True" ToolsStay="True">
+          <app:DockedPanel Kind="SmallMap" Title="Small map" Fits="True" OwnHeight="True" Least="130" ToolsStay="True">
             <app:DockedPanel.Tools>
               <StackPanel Orientation="Horizontal" Margin="0,0,6,0">
                 <Button Name="WholeButton" Classes="tool icon small"><app:Icon Data="{x:Static app:Icons.WholeMap}" /></Button>
-                <Button Name="TrueSizeButton" Classes="tool icon small" Content="100%" />
+                <Button Name="TrueSizeButton" Classes="tool icon small" Content="1:1" />
               </StackPanel>
             </app:DockedPanel.Tools>
             <DockPanel Margin="8" VerticalSpacing="6">
@@ -133,7 +133,7 @@
           <app:DockedPanel Kind="Layers" Title="Layers" Fits="True" Least="120">
             <app:LayerPanel x:Name="LayerPanel" />
           </app:DockedPanel>
-          <app:DockedPanel Kind="History" Title="History" Least="72">
+          <app:DockedPanel Kind="History" Title="History" Least="48">
             <app:HistoryList x:Name="History" />
           </app:DockedPanel>
           <app:DockedPanel Kind="Textures" Title="Textures" Least="110">
@@ -169,7 +169,7 @@
           <TextBlock Name="SavedText" Classes="dim" MinWidth="54" TextAlignment="Right" VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock Name="CellText" DockPanel.Dock="Right" Classes="dim figures" MinWidth="214" VerticalAlignment="Center"
-                   Margin="20,0,6,0" TextTrimming="CharacterEllipsis" />
+                   Margin="20,0,16,0" TextTrimming="CharacterEllipsis" />
         <Panel>
           <TextBlock Name="ToolText" Classes="dim" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           <TextBlock Name="HintText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsVisible="False" />

@@ -40,6 +40,8 @@ internal sealed class ToolChoice
             strip.Entered += () => window.View.Focus();
         }
         window.View.Dropped += () => Choose(ToolKind.Select); // so that it can be moved a little
+        window.PlaceOptions.NumberChanged += number => window.Open?.Tools.Place.Thing = new Exit(0, 0, number);
+        window.PlaceOptions.Entered += () => window.View.Focus();
     }
 
     public (ToggleButton Button, Geometry Icon, string Name, ToolKind Kind, string Key)[] All { get; }
@@ -64,6 +66,8 @@ internal sealed class ToolChoice
         }
         if (kind != ToolKind.Place)
             window.Things.PutAway();
+        if (kind != ToolKind.Paint)
+            window.Textures.PutAway();
         if (kind is ToolKind.Place or ToolKind.Paint)
             window.Workspaces.Reveal(kind == ToolKind.Place ? PanelKind.Library : PanelKind.Textures, open: false);
         Taken();
@@ -93,6 +97,14 @@ internal sealed class ToolChoice
         last[workspace] = kind == ToolKind.Place ? ToolKind.Select : kind; // later there is nothing in the hand to place
     }
 
+    public void PlaceExits()
+    {
+        if (window.Open is { } map)
+            Place(new Exit(0, 0, ObjectEdits.FreeNumber(map.State, 0)));
+        else
+            window.Hint(ActList.NoMap);
+    }
+
     /// <summary>For a map that was just opened. The list of maps stays in front.</summary>
     public void TakeFirst(OpenMap map)
     {
@@ -106,6 +118,7 @@ internal sealed class ToolChoice
         window.Layers.ShowFor(window.Open?.Tools.Kind ?? ToolKind.View);
         window.Painting.Taken();
         Show();
+        window.LayerPanel.ShowInHand();
         window.View.UpdateCursor();
         window.View.MoveTool(KeyModifiers.None);
         window.Hint(null); // the last message is out of date
@@ -147,7 +160,7 @@ internal sealed class ToolChoice
         window.ThingOptions.IsVisible = kind == ToolKind.Select;
         window.PlaceOptions.IsVisible = thing is not null;
         if (thing is not null)
-            window.PlaceOptions.Show(LibraryItem.Of(thing), StepName.NameOf(thing), window.Open!.Thumbnails);
+            window.PlaceOptions.Show(thing, window.Open!.Thumbnails);
         window.Status.Tool = tools is null ? "" : kind switch
         {
             ToolKind.View => "Drag: move the view   Wheel: zoom",

@@ -54,6 +54,8 @@ public sealed class NumberRow : StackPanel
     }
 
     public NumberBox Box { get; }
+    /// <summary>The name is being dragged, and Esc would bring the number back.</summary>
+    public bool IsHeld => held is not null;
     /// <summary>Null while the box is empty.</summary>
     public int? Value { get => (int?)Box.Value; set => Box.Value = value; }
     public string? Text { get => name.Text; set => name.Text = value; }

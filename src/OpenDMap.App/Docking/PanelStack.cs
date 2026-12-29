@@ -118,19 +118,22 @@ internal sealed class PanelStack : Panel
     private double[] Heights(double width, double room)
     {
         double[] heights = new double[views.Length];
-        List<(int View, double Weight, double Least)> wishes = [], others = [];
+        List<(int View, double Weight, double Least)> own = [], wishes = [], others = [];
         for (int i = 0; i < views.Length; i++)
         {
             var view = views[i];
             if (!view.IsOpen)
                 continue;
             if (HasOwnHeight(view))
-                room -= heights[i] = view.Wish(width);
+                own.Add((i, Math.Max(1, view.Wish(width)), LeastOf(view, width)));
             else if (view is { IsAlone: true, Size: null, Front.Fits: true })
                 wishes.Add((i, Math.Max(1, view.Wish(width)), LeastOf(view, width)));
             else
                 others.Add((i, view.Size ?? Usual, LeastOf(view, width)));
         }
+        double left = room - others.Sum(o => o.Least) - wishes.Sum(w => w.Weight);
+        Give(own, Math.Clamp(left, own.Sum(o => o.Least), own.Sum(o => o.Weight)));
+        room -= own.Sum(o => heights[o.View]);
         Give(wishes, Math.Min(room - others.Sum(o => o.Least), wishes.Sum(w => w.Weight)));
         Give(others, room - wishes.Sum(w => heights[w.View]));
         return heights;
@@ -143,12 +146,10 @@ internal sealed class PanelStack : Panel
         }
     }
 
-    /// <summary>The small map: its height follows from its width.</summary>
-    private static bool HasOwnHeight(PanelGroupView view) => view is { IsAlone: true, Front: { Fits: true, Least: 0 } };
+    private static bool HasOwnHeight(PanelGroupView view) => view is { IsAlone: true, Front.OwnHeight: true };
 
     private static double LeastOf(PanelGroupView view, double width) => view.Front switch
     {
-        { Least: 0 } => view.Wish(width),
         { Fits: true } front => Math.Min(front.Least, view.Wish(width)),
         var front => front.Least,
     };

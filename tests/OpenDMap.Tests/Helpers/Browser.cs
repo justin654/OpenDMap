@@ -14,6 +14,8 @@ internal static class Browser
     public static Tile[] Tiles(Visual panel) =>
         [.. Grid(panel).GetVisualDescendants().OfType<Tile>().Where(t => t.IsEffectivelyVisible).OrderBy(t => t.Number)];
     public static string[] Names(Visual panel) => [.. Tiles(panel).Select(t => t.Look!.Name)];
+    public static string[] Heads(Visual panel) => [.. Grid(panel).GetVisualDescendants().OfType<TextBlock>()
+        .Where(t => t.IsEffectivelyVisible && t.Parent is TileSheet).Select(t => t.Text!)];
     /// <summary>Those with the orange frame.</summary>
     public static string[] Chosen(Visual panel) =>
         [.. Tiles(panel).Where(t => t.Classes.Contains("chosen")).Select(t => t.Look!.Name).Distinct()];

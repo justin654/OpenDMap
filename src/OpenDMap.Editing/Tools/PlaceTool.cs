@@ -53,6 +53,11 @@ public sealed class PlaceTool(MapEditor editor) : Tool(editor)
             return;
         ImmutableArray<int> ids = [];
         Editor.Apply(StepName.Of("Place", [thing]), s => ObjectEdits.Add(Own is null ? s : OwnPictures.Add(s, Own), [thing], out ids));
+        if (thing is Exit exit)
+        {
+            Thing = exit with { Number = ObjectEdits.FreeNumber(Editor.State, exit.Number) };
+            Show(ToolPreview.None); // until the mouse moves, or one number would be drawn over the other
+        }
         Editor.Selection = [.. ids]; // so its properties can be changed
     }
 

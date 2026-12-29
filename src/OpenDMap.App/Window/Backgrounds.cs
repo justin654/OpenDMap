@@ -110,7 +110,7 @@ internal sealed class Backgrounds
                 return;
             var (path, file) = LayerEdits.WithRoll(ground, across, down);
             map.Files.Add(new Dictionary<string, byte[]> { [path] = file });
-            Edit("Background speed", s => LayerEdits.Change(s, item, path));
+            Edit("Background drift", s => LayerEdits.Change(s, item, path));
         }
         catch (Exception e) when (Problems.ForUser(e))
         {

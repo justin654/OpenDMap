@@ -343,7 +343,7 @@ public sealed class HabitTests
         b.Move(b.At(10, 12));
         b.Key(Key.C, Ctrl);
         Assert.Equal("1 copied", b.Hint);
-        Assert.StartsWith("10, 12 ", b.Get<TextBlock>("CellText").Text);
+        Assert.StartsWith("10, 12", b.Get<TextBlock>("CellText").Text);
         b.Picture("habit-hint");
         b.Key(Key.X, Ctrl);
         Assert.Equal("1 cut", b.Hint);
@@ -365,7 +365,7 @@ public sealed class HabitTests
         var (x, y) = b.View.Window.MapAt(inside.X, inside.Y);
         var under = b.State.Places.CellAt(x, y);
         Assert.NotEqual((8, 8), under);
-        Assert.StartsWith($"{under.X}, {under.Y} ", b.Get<TextBlock>("CellText").Text);
+        Assert.StartsWith($"{under.X}, {under.Y}", b.Get<TextBlock>("CellText").Text);
         b.Key(Key.V, Ctrl);
         Assert.NotNull(b.Thing(under.X, under.Y));
         b.Key(Key.B);

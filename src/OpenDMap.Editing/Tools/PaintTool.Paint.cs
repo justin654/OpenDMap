@@ -55,7 +55,7 @@ public sealed partial class PaintTool
         // the work may run while the tool gets other values
         var (pixels, places, soft, strength, corners) = (Pixels!, Editor.State.Places, Soft, Strength, !Fine);
         KeepMoved(start);
-        Run(NameOf("Paint", source), source, paint, stop =>
+        Run(NameOf("Area", source), source, paint, stop =>
             PaintEdits.Area(paint, pixels, places, area, number, soft, strength, corners, stop));
     }
 
@@ -106,7 +106,7 @@ public sealed partial class PaintTool
     }
 
     private string NameOf(string verb, PaintSource? source) =>
-        source is null ? "Original" : source.Kind == PaintKind.Empty ? "Empty" : $"{verb} {SourceName}".TrimEnd();
+        source is null ? "Original" : source.Kind == PaintKind.Empty ? "Hole" : $"{verb} {SourceName}".TrimEnd();
 
     private static bool TooMany(PaintBase ground, GroundPaint before, GroundPaint now)
     {

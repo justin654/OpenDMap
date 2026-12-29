@@ -77,14 +77,14 @@ public sealed class DockingTests
         double[] Sizes() => [Area(b).Layout.Right[0].Size, Area(b).Layout.Bottom[0].Size];
         Drag(Side(), -60, 0);
         Drag(Bottom(), 0, -48);
-        Assert.Equal([368, 300], Sizes());
-        Assert.Equal((1700 - 44 - 368, 900 - 96 - 300), (b.View.Bounds.Width, b.View.Bounds.Height));
+        Assert.Equal([368, UsualPanels.BottomHeight + 48], Sizes());
+        Assert.Equal((1700 - 44 - 368, 900 - 96 - UsualPanels.BottomHeight - 48), (b.View.Bounds.Width, b.View.Bounds.Height));
         Drag(Side(), -500, 0);
         Drag(Bottom(), 0, -700);
         Assert.Equal([600, 900 - 96 - 200], Sizes());
         Drag(Side(), 900, 0);
         Drag(Bottom(), 0, 500);
-        Assert.Equal([220, 138], Sizes());
+        Assert.Equal([220, 136], Sizes());
 
         double before = Group(b, PanelKind.Properties).Bounds.Height;
         Drag(Tab(b, PanelKind.Layers).TranslatePoint(new(60, 0), b.Window)!.Value, 0, 40);
@@ -267,7 +267,7 @@ public sealed class DockingTests
         using (var b = new WindowFixture(client.Folder, folder.Path))
         {
             Assert.NotEqual(-9000, b.Window.Position.X);
-            Assert.Equal(150, Area(b).Layout.Bottom[0].Size); // there isn't much room, so the panels begin small
+            Assert.Equal(UsualPanels.LowBottomHeight, Area(b).Layout.Bottom[0].Size); // there isn't much room, so the panels begin small
             Assert.False(b.InFront(PanelKind.SmallMap));
         }
     });

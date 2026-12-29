@@ -92,8 +92,9 @@ public sealed class LibraryPanelTests : IDisposable
         s.Panel.Library = s.Library;
         int Of(LibraryKind kind) => s.Library.Find("", kind).Count;
         int all = s.Library.Find("").Count;
-        Assert.Equal([("All", all + 2), ("In this map", null), ("Own", 2), ("Recent", 0),
-            ("Pictures", Of(LibraryKind.Picture) + 2), ("Scenes", Of(LibraryKind.Scene)), ("Effects", Of(LibraryKind.Effect)), ("Sounds", Of(LibraryKind.Sound))], Browser.Counts(s.Panel));
+        Assert.Equal([("All", all + 2), ("In this map", s.Library.Find("", onlyOn: s.Panel.Map).Count), ("Own", 2), ("Recent", 0),
+            ("Pictures", Of(LibraryKind.Picture) + 2), ("Scenes", Of(LibraryKind.Scene)), ("Effects", Of(LibraryKind.Effect)),
+            ("Sounds", Of(LibraryKind.Sound))], Browser.Counts(s.Panel));
         Assert.Equal(all + 2, s.Names.Length);
         foreach (var (group, kind) in ((string, LibraryKind)[])[("Scenes", LibraryKind.Scene), ("Effects", LibraryKind.Effect),
             ("Sounds", LibraryKind.Sound)])
@@ -101,6 +102,7 @@ public sealed class LibraryPanelTests : IDisposable
             s.Choose(group);
             Assert.NotEmpty(s.Names);
             Assert.Equal(s.Library.Find("", kind).Select(i => i.Title), s.Names);
+            Assert.All(s.Tiles, t => Assert.Equal(kind != LibraryKind.Scene, t.Look!.Beside is not null)); // a line for each
         }
         s.Choose("Pictures");
         Assert.Equal(["statue", "my tree", .. s.Library.Find("", LibraryKind.Picture).Select(i => i.Title)], s.Names);
@@ -114,6 +116,7 @@ public sealed class LibraryPanelTests : IDisposable
         Assert.Equal(there.Count, s.Names.Length);
         Assert.Contains(there, i => i.Kind == LibraryKind.Exit);
         Assert.Equal("Exit", s.Names[^1]);
+        Assert.Equal(["Pictures", "Scenes", "Effects", "Sounds", "Exits"], ["Pictures", .. Browser.Heads(s.Panel)]);
         Headless.Shoot(s.Window, "library-tiny");
         return Task.CompletedTask;
     });
@@ -168,6 +171,10 @@ public sealed class LibraryPanelTests : IDisposable
         Assert.Empty(Browser.Chosen(s.Panel));
         s.Choose("Recent");
         Assert.Equal(["Bush"], s.Names);
+        s.Panel.Used(s.Library.Find("tree")[0].Example);
+        Assert.Equal(["Bush", "Tree"], s.Names);
+        s.Panel.PutAway();
+        Assert.Equal(["Tree", "Bush"], s.Names);
         return Task.CompletedTask;
     });
 
@@ -212,6 +219,14 @@ public sealed class LibraryPanelTests : IDisposable
                 Assert.NotEmpty(s.Names);
                 Assert.InRange(sheet.Children.Count, 20, 80);
             }
+            grid.Offset = default;
+            var at = s.Tiles[0].TranslatePoint(new(20, 20), s.Window)!.Value;
+            foreach (int turn in (int[])[-1, -1, -2, 1])
+            {
+                s.Window.MouseWheel(at, new(0, turn));
+                Assert.Contains(grid.Offset.Y, sheet.Lines.Stops); // no line is cut off above
+            }
+            Assert.True(grid.Offset.Y > 0);
             var looks = s.Tiles.Select(t => t.Look).ToArray();
             s.Panel.PutAway(); // as with every change of the tool
             Assert.Equal(looks, s.Tiles.Select(t => t.Look), ReferenceEqualityComparer.Instance);

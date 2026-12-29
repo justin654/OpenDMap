@@ -1,26 +1,30 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
-/// <summary>Lays out the tiles of a <see cref="TileGrid"/> in lines that fill its width. Only those in view exist.</summary>
+/// <summary>Shows the tiles of a <see cref="TileGrid"/>, and the heads of their parts. Only the tiles in view exist.</summary>
 internal sealed class TileSheet(bool full) : Panel
 {
-    private const double Gap = 8, NamedFrom = 72;
+    /// <summary>A line of which less than this would be seen at the bottom isn't shown.</summary>
+    private const double NamedFrom = 72, Sliver = 24;
 
-    private Size tile;
+    private readonly List<Tile> tiles = [];
+    private readonly List<TextBlock> heads = [];
+    private IReadOnlyList<TilePart> parts = [];
     /// <summary>The tiles still show what was there before.</summary>
     private bool stale;
 
+    public TileLines Lines { get; private set; } = new([], 1, new(1, 1));
     public int Count { get; private set; }
-    public int Columns { get; private set; } = 1;
     /// <summary>How a tile looks. It is only asked for those in view.</summary>
     public required Func<int, TileLook> Look { get; init; }
     public required Action<Tile> Mark { get; init; }
 
-    /// <summary>About how wide a tile is.</summary>
+    /// <summary>How wide a tile with a picture is.</summary>
     public double Side
     {
         get;
@@ -48,59 +52,76 @@ internal sealed class TileSheet(bool full) : Panel
     public event Action<int>? Moved;
 
     /// <summary>Those that show something. None while they wait for being filled anew: their numbers mean other things by now.</summary>
-    public IEnumerable<Tile> Tiles => stale ? [] : Children.Cast<Tile>().Where(t => t.Number >= 0);
+    public IEnumerable<Tile> Tiles => stale ? [] : tiles.Where(t => t.Number >= 0);
 
-    public void Show(int count)
+    public void Show(IReadOnlyList<TilePart> now)
     {
-        Count = count;
+        parts = now;
+        Count = now.Sum(p => p.Count);
         stale = true;
         InvalidateMeasure();
     }
 
-    public Rect PlaceOf(int number) =>
-        new(new Point(number % Columns * (tile.Width + Gap), number / Columns * (tile.Height + Gap)), tile);
-
     protected override Size MeasureOverride(Size available)
     {
-        var (before, columns, first) = (tile, Columns, FirstInView);
-        Columns = Math.Max(1, (int)Math.Round((available.Width + Gap) / (Side + Gap)));
-        double width = Math.Max(1, (available.Width + Gap) / Columns - Gap);
+        var before = Lines;
         bool named = Side >= NamedFrom;
-        tile = new(width, Math.Round(width * 9 / 11) + (named ? Tile.NameHeight : 0));
-        if (before != default && (before, columns) != (tile, Columns) && View.Top > 0)
-            Moved?.Invoke(first);
-        Fill(named, width * LayoutHelper.GetLayoutScale(this) > Thumbnails.Size ? Thumbnails.Large : Thumbnails.Size);
-        foreach (var child in Children)
-            child.Measure(tile);
-        return new(available.Width, Count == 0 ? 0 : PlaceOf(Count - 1).Bottom);
+        Lines = new(parts, available.Width, new(Side, Math.Round(Side * 9 / 11) + (named ? Tile.NameHeight : 0)));
+        if (!stale && View.Top > 0 && before.Count > 0 && (before.Tile, before.Height) != (Lines.Tile, Lines.Height))
+            Moved?.Invoke(before.Between(View.Top, View.Top + View.Height).First);
+        Fill(named, Lines.Tile.Width * LayoutHelper.GetLayoutScale(this) > Thumbnails.Size ? Thumbnails.Large : Thumbnails.Size);
+        foreach (var tile in Tiles)
+            tile.Measure(Lines.PlaceOf(tile.Number).Size);
+        ShowHeads();
+        return new(available.Width, Lines.Height);
     }
 
     protected override Size ArrangeOverride(Size final)
     {
-        foreach (var child in Tiles)
-            child.Arrange(PlaceOf(child.Number));
+        foreach (var tile in Tiles)
+            tile.Arrange(Lines.PlaceOf(tile.Number));
+        foreach (var (head, (_, top)) in heads.Zip(Lines.Heads))
+            head.Arrange(new(0, top, final.Width, TileLines.HeadHeight));
         return final;
     }
 
-    private int FirstInView => (int)(Math.Max(0, View.Top) / (tile.Height + Gap)) * Columns;
-
     private void Fill(bool named, int pixels)
     {
-        int first = FirstInView;
-        int end = Math.Min(Count, (int)Math.Ceiling(Math.Max(0, View.Top + View.Height) / (tile.Height + Gap)) * Columns);
-        var there = Children.Cast<Tile>().Where(t => t.Number >= first && t.Number < end).ToDictionary(t => t.Number);
-        var free = new Queue<Tile>(Children.Cast<Tile>().Except(there.Values));
+        double height = View.Height > Lines.Tile.Height ? View.Height - Sliver : View.Height;
+        var (first, end) = Lines.Between(View.Top, View.Top + height);
+        var there = tiles.Where(t => t.Number >= first && t.Number < end).ToDictionary(t => t.Number);
+        var free = new Queue<Tile>(tiles.Except(there.Values));
         for (int number = first; number < end; number++)
         {
-            if (!there.TryGetValue(number, out var child) && !free.TryDequeue(out child))
-                Children.Add(child = new(full));
-            child.ShowsName = named;
-            if (stale || child.Number != number || child.Pixels < pixels)
-                child.Show(number, Look(number), pixels);
-            Mark(child);
+            if (!there.TryGetValue(number, out var tile) && !free.TryDequeue(out tile))
+            {
+                tiles.Add(tile = new(full));
+                Children.Add(tile);
+            }
+            tile.ShowsName = named;
+            if (stale || tile.Number != number || tile.Pixels < pixels)
+                tile.Show(number, Look(number), pixels);
+            Mark(tile);
         }
         foreach (var left in free)
             left.Clear();
         stale = false;
+    }
+
+    private void ShowHeads()
+    {
+        string[] names = [.. Lines.Heads.Select(h => h.Name)];
+        while (heads.Count < names.Length)
+        {
+            heads.Add(new() { FontSize = 11, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+                Classes = { "dim" } });
+            Children.Add(heads[^1]);
+        }
+        foreach (var (i, head) in heads.Index())
+        {
+            head.IsVisible = i < names.Length;
+            head.Text = i < names.Length ? names[i] : null;
+            head.Measure(Size.Infinity);
+        }
     }
 }

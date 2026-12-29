@@ -26,7 +26,8 @@ public sealed class ExportTests
         var change = Change(tiny, client);
         var unchanged = change with { State = change.Original! };
         Assert.Contains(Planner.Unchanged, unchanged.Export(client).Notes);
-        Assert.Equal(kind == TinyKind.Twins ? 2 : 1, unchanged.Export(client).Files.Length);
+        string[] forms = ["The map", "The same map in its other form"];
+        Assert.Equal(forms[..(kind == TinyKind.Twins ? 2 : 1)], unchanged.Export(client).Files.Select(f => f.Why));
         Assert.DoesNotContain(Planner.Unchanged, change.Export(client).Notes);
         if (kind != TinyKind.NoList)
         {

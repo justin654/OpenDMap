@@ -85,8 +85,10 @@ public sealed class TexturePanelTests : IDisposable
         s.Panel.Textures = s.Textures;
         s.Update();
         Assert.DoesNotContain(s.Panel.Problem, Hand.Read(s.Window));
-        Assert.Equal(["Empty", "Original", "snow", "logo", .. s.Textures.Items.Select(i => i.Name)], s.Names);
-        Assert.Equal([("All", 6), ("In this map", null), ("Own", 2), ("Recent", 0), ("earth", 1), ("grass", 1), ("mud", 1), ("road", 1)],
+        // what is on the map stands before all the others, each only once
+        Assert.Equal(["Empty", "Original", "mud 00", "snow", "logo", "earth000", "grass000", "road000"], s.Names);
+        Assert.Equal(["earth", "grass", "road"], Browser.Heads(s.Panel));
+        Assert.Equal([("All", 6), ("In this map", 1), ("Own", 2), ("Recent", 0), ("earth", 1), ("grass", 1), ("mud", 1), ("road", 1)],
             Browser.Counts(s.Panel));
         Headless.Shoot(s.Window, "textures-tiny");
 
@@ -98,12 +100,14 @@ public sealed class TexturePanelTests : IDisposable
         Assert.Equal(["Empty", "Original", "mud 00"], s.Names);
         s.Panel.Map = WithSnow(s.Panel);
         s.Update();
-        Assert.Equal(["Empty", "Original", "snow", "mud 00"], s.Names);
+        Assert.Equal(["Empty", "Original", "mud 00", "snow"], s.Names); // nothing that was there moves
+        Assert.Contains(("In this map", 2), Browser.Counts(s.Panel));
         s.Panel.Map = null; // the map was closed
         s.Update();
         Assert.Equal(["Empty", "Original"], s.Names);
         s.Choose("All");
         Assert.Equal(["Empty", "Original", .. s.Textures.Items.Select(i => i.Name)], s.Names);
+        Assert.Equal(["grass", "mud", "road"], Browser.Heads(s.Panel)); // the first line needs none
         Assert.False(s.Panel.Tools.Import.IsEnabled);
         Assert.Equal("No map open", ToolTip.GetTip(s.Panel.Tools.Import));
         return Task.CompletedTask;
@@ -152,10 +156,15 @@ public sealed class TexturePanelTests : IDisposable
         settings.RecentTextures.AddRange([TexturePanel.KeyOf(Of("road").Paths), "data/of/another/client.dds"]);
         s.Panel.Recent = settings.RecentTextures;
         s.Update();
-        Assert.Equal(["Empty", "Original", "road000", "snow", "logo", "earth000", "grass000", "mud 00"], s.Names);
+        string[] before = ["Empty", "Original", "road000", "mud 00", "snow", "logo", "earth000", "grass000"];
+        Assert.Equal(before, s.Names);
         Assert.Contains(("Recent", 1), Browser.Counts(s.Panel));
         s.Panel.Used(Of("mud"));
         s.Panel.Used(new(PaintKind.Texture, Snow.Files));
+        s.Panel.Map = WithSnow(s.Panel);
+        s.Update();
+        Assert.Equal(before, s.Names); // one is still painting and aims at them
+        s.Panel.PutAway();
         s.Update();
         Assert.Equal(["Empty", "Original", "snow", "mud 00", "road000", "logo", "earth000", "grass000"], s.Names); // each only once
         s.Choose("Recent");
@@ -176,11 +185,24 @@ public sealed class TexturePanelTests : IDisposable
         s.Resize(600, 122 + s.Panel.Tools.Bounds.Height);
         string[] Seen() => [.. s.Tiles.Where(t => t.TranslatePoint(new(0, t.Bounds.Height), s.Window)!.Value.Y <= s.Window.Height)
             .Select(t => t.Look!.Name)];
-        Assert.Equal(["Empty", "Original", "snow", "logo"], Seen());
+        Assert.Equal(["Empty", "Original", "mud 00", "snow"], Seen());
+        Assert.Equal(4, s.Tiles.Length); // nothing of the next line, which would only be cut off
         s.Type("road");
         Assert.Equal(["Empty", "Original", "road000"], Seen());
         Hand.Press(s.Window, Key.Enter);
         Assert.Equal(["chosen road000 Texture"], s.Raised);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Even_in_the_lowest_panel_something_is_seen() => WithPanel((s, client) =>
+    {
+        s.Panel.Textures = s.Textures;
+        foreach (int height in Enumerable.Range(60, 100))
+        {
+            s.Resize(600, height);
+            Assert.NotEmpty(s.Tiles);
+        }
         return Task.CompletedTask;
     });
 
@@ -209,14 +231,14 @@ public sealed class TexturePanelTests : IDisposable
         Hand.Press(s.Window, Key.Delete);
         s.Raised.Clear();
         s.Update();
-        // Empty, Original, snow, logo | earth, grass, mud, road
-        foreach (var key in (Key[])[Key.Down, Key.Enter, Key.Right, Key.Enter, Key.Down, Key.Enter, Key.Down, Key.Up, Key.Left,
-            Key.Left, Key.Enter, Key.End, Key.Down, Key.Right, Key.Enter, Key.Home, Key.Enter])
+        // Empty, Original, mud, snow | logo | earth | grass | road
+        foreach (var key in (Key[])[Key.Down, Key.Enter, Key.Right, Key.Enter, Key.Down, Key.Enter, Key.Down, Key.Down, Key.Enter,
+            Key.Up, Key.Up, Key.Up, Key.Enter, Key.End, Key.Down, Key.Right, Key.Enter, Key.Home, Key.Enter])
         {
             Hand.Press(s.Window, key);
             s.Update();
         }
-        Assert.Equal(["chosen Empty Empty", "chosen Original null", "chosen grass000 Texture", "chosen Empty Empty",
+        Assert.Equal(["chosen Empty Empty", "chosen Original null", "picture logo", "chosen grass000 Texture", "chosen Empty Empty",
             "chosen road000 Texture", "chosen Empty Empty"], s.Raised);
         return Task.CompletedTask;
     });
@@ -252,9 +274,9 @@ public sealed class TexturePanelTests : IDisposable
         Assert.DoesNotContain("logo", s.Names);
     });
 
-    [Theory, InlineData(220, 56, 3), InlineData(220, 88, 2), InlineData(308, 88, 3), InlineData(600, 88, 4), InlineData(600, 56, 6),
-        InlineData(1200, 160, 6)]
-    public Task The_pictures_fill_the_width(double width, double side, int columns) => WithPanel((s, client) =>
+    [Theory, InlineData(220, 56, 3), InlineData(220, 88, 2), InlineData(308, 88, 3), InlineData(600, 88, 4), InlineData(540, 56, 5),
+        InlineData(1000, 160, 4)]
+    public Task The_pictures_are_as_wide_as_the_size_says(double width, double side, int columns) => WithPanel((s, client) =>
     {
         s.Panel.Textures = s.Textures;
         s.Panel.TileSize = side;
@@ -262,8 +284,8 @@ public sealed class TexturePanelTests : IDisposable
         var places = s.Tiles.Select(t => new Rect(t.TranslatePoint(default, s.Window)!.Value, t.Bounds.Size)).ToArray();
         Assert.Equal(columns, places.Count(p => p.Y == places[0].Y));
         Assert.Equal((width < 420 ? 0 : 173) + 12, places[0].X);
-        Assert.Equal(width - 12, places[columns - 1].Right, 1.0);
-        Assert.All(places, p => Assert.InRange(p.Width, side * 0.8, side * 1.25));
+        Assert.InRange(width - 12 - places[columns - 1].Right, 0, side + 8);
+        Assert.All(places, p => Assert.Equal(side, p.Width));
         bool named = Hand.Read(s.Window).Contains("snow");
         Assert.Equal(side >= 72, named);
         return Task.CompletedTask;

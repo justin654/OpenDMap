@@ -156,7 +156,7 @@ public sealed class PaintToolLimitTests : PaintToolTestBase
             Drag(At(600, 500), At(600, 740));
             Assert.Same(before, editor.State);
             Assert.Equal(0, waited);
-            Assert.Equal(shape == PaintShape.Area ? "Paint road" : "Fill road", asked.Single().Name);
+            Assert.Equal(shape == PaintShape.Area ? "Area road" : "Fill road", asked.Single().Name);
             // what is set meanwhile is for the next one
             (tool.Alike, tool.Strength, tool.Soft, tool.Fine, tool.Source) = (0, 1, 100, !fine, null);
             var made = asked[0].Do(before, Stop);

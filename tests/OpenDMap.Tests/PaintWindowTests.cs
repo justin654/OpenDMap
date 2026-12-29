@@ -114,14 +114,16 @@ public sealed class PaintWindowTests
         await b.Texture("Empty");
         b.Get<NumericUpDown>("PaintSoft").Value = 0;
         b.Click(b.At(8, 13));
-        Assert.Equal("Empty", b.Editor.UndoName);
+        Assert.Equal("Hole", b.Editor.UndoName);
         Assert.Equal(PaintSource.Hole, Shows(b, 8, 13));
         b.Key(Key.K, Ctrl);
         await b.Ready();
         Assert.Equal("Block where there is no ground", b.Editor.UndoName);
         Assert.True(b.State.Cells[8, 13].IsBlocked);
         Assert.False(b.State.Cells[3, 18].IsBlocked);
-        Assert.EndsWith("blocked", b.Said);
+        Assert.EndsWith("cells blocked", b.Said);
+        Assert.True(b.Get<CheckBox>("BlockedBox").IsChecked); // and one sees them
+        b.Get<CheckBox>("BlockedBox").IsChecked = false;
         await Sees(b, 8, 13, Blue);
         b.Picture("job-hole");
         b.Key(Key.K, Ctrl);
@@ -209,7 +211,7 @@ public sealed class PaintWindowTests
         b.Get<NumericUpDown>("SpeedAcross").Value = 60;
         b.Get<LayerPanel>("LayerPanel").Finish();
         Assert.Equal((60, "Background speed"), (b.State.Layers.Single().Info.MoveRateX, b.Editor.UndoName));
-        b.Get<NumericUpDown>("MovesDown").Value = 25;
+        b.Get<NumericUpDown>("DriftDown").Value = 25;
         b.Key(Key.S, Ctrl); // before saving, what still waits is done
         b.Pickers.SavePlace = Path.Combine(b.Folder, "island.odmap");
         await b.Ready();

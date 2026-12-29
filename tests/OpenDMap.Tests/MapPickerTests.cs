@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using OpenDMap.App;
 using static OpenDMap.Tests.Hand;
 
@@ -98,6 +99,11 @@ public sealed class MapPickerTests
         f.Update();
         Assert.Equal(new(12, 6), f.Row(0).TranslatePoint(default, f.List)!.Value + new Point(12, 0));
         Assert.Same(f.Picker.Maps[3 * f.High], f.List.SelectedItem);
+        f.Window.MouseWheel(at, new(-1, 0)); // sideways, as on a touchpad
+        f.Update();
+        Assert.True(f.Row(f.High).TranslatePoint(default, f.List)!.Value.X < f.Row(f.High).Bounds.Width);
+        f.Window.MouseWheel(at, new(1, 0));
+        f.Update();
         Assert.InRange(f.List.GetRealizedContainers().Count(), 4 * f.High, 6 * f.High + 1);
         Assert.Equal(3 * f.High + 1, f.After(Key.Down)); // the row with the keys was out of view and still had them
     });
@@ -112,7 +118,30 @@ public sealed class MapPickerTests
         f.Update();
         Assert.Equal((4, 1), (f.List.SelectedIndex, f.Picked.Count(m => m == "m4")));
         Assert.True(f.Row(f.High).Bounds.X > f.Row(0).Bounds.X);
-        Assert.Equal(300, f.Row(0).Bounds.Width + 80); // 220 each
+        double inside = f.List.GetVisualDescendants().OfType<ScrollViewer>().First().Viewport.Width;
+        Assert.Equal(inside / 4, f.Row(0).Bounds.Width, 1.0); // the fourth column isn't cut off
+    });
+
+    [Fact]
+    public Task The_search_fits_a_narrow_panel() => On(5, 140, f =>
+    {
+        double left = f.Picker.Search.TranslatePoint(default, f.Window)!.Value.X;
+        Assert.InRange(left, 0, 20);
+        Assert.InRange(left + f.Picker.Search.Bounds.Width, 60, 140);
+        f.Window.Width = 900;
+        f.Update();
+        Assert.Equal(190, f.Picker.Search.Bounds.Width);
+    });
+
+    [Fact]
+    public Task Names_that_begin_with_it_come_first() => On(0, 900, f =>
+    {
+        f.Picker.Maps = [.. new[] { "arena", "desert", "newplain", "old-newplain", "new-canyon" }
+            .Select(name => new MapItem($"map/map/{name}.dmap", name, [], 256))];
+        Type(f.Window, f.Picker.Search, "ne");
+        Assert.Equal(["newplain", "new-canyon", "old-newplain"], f.List.Items.Cast<MapItem>().Select(m => m.Name));
+        Type(f.Window, f.Picker.Search, "old");
+        Assert.Equal(["old-newplain"], f.List.Items.Cast<MapItem>().Select(m => m.Name));
     });
 
     [Fact]

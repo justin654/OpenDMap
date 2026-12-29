@@ -118,9 +118,8 @@ public sealed class PropertyPanel : UserControl
             AddHead(one.Thing);
         else
         {
-            AddText($"{chosen.Length} selected");
             foreach (var kind in chosen.GroupBy(p => KindOf(p.Thing)))
-                AddText($"{kind.Count()} × {kind.Key}").Classes.Add("dim");
+                AddText($"{kind.Count():N0} {kind.Key}{(kind.Count() == 1 ? "" : "s")}");
         }
         // different kinds of things have no fields in common
         if (chosen.Select(p => (p.Thing.GetType(), (p.Thing as EffectObject)?.Turn is null)).Distinct().Count() == 1)
@@ -172,8 +171,10 @@ public sealed class PropertyPanel : UserControl
         string? tip = item.Table.Length > 0 ? item.Table : item.Title != item.Name ? item.Name : null;
         if (thing is CoverObject or SceneObject)
         {
-            var picture = new ThumbnailBox(LineHeight);
+            ThumbnailBox picture = new(LineHeight), large = new(160);
             picture.Show(Pictures, item);
+            large.Show(Pictures, item);
+            ToolTip.SetTip(picture, new StackPanel { Spacing = 6, Children = { large, new TextBlock { Text = tip ?? item.Name } } });
             AddHead(picture, item.Title, tip);
         }
         else
@@ -268,7 +269,7 @@ public sealed class PropertyPanel : UserControl
         foreach (var (box, text) in line.Boxes.Zip(Common(line.Field)))
         {
             box.Text = text ?? "";
-            box.PlaceholderText = text is null ? "different" : null;
+            box.PlaceholderText = text is null ? "–" : null;
         }
         Mark(line, null);
     }
@@ -299,14 +300,16 @@ public sealed class PropertyPanel : UserControl
         }
         try
         {
-            With(shown[0].Thing);
+            foreach (var one in shown)
+                With(one.Thing);
         }
         catch (FormatException e)
         {
             Mark(line, e.Message);
             return false;
         }
-        map.Editor.Apply(field.Name, s => ObjectEdits.Replace(s, shown.Select(p => p.Id).ToHashSet(), With));
+        string step = StepName.Of(field.IsPlace ? "Move" : "Change", shown.Select(p => p.Thing));
+        map.Editor.Apply(step, s => ObjectEdits.Replace(s, shown.Select(p => p.Id).ToHashSet(), With));
         Reset(line);
         return true;
 

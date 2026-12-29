@@ -183,7 +183,7 @@ public sealed class MouseTests
         Assert.True(overlay.IsChecked);
         b.Drag(b.At(2, 12), b.At(8, 12));
         Assert.Equal(7, Blocked());
-        Assert.Equal("Brush", b.Editor.UndoName);
+        Assert.Equal("Block cells", b.Editor.UndoName);
         b.Picture("tiny-blocked");
         b.Drag(b.At(2, 12), b.At(4, 12), MouseButton.Right);
         Assert.Equal(4, Blocked());
@@ -208,7 +208,8 @@ public sealed class MouseTests
 
         // over the house its own cells count, and only the status line shows what the tool does there
         b.Click(b.At(12, 9));
-        Assert.Equal("12, 9    map: blocked, height 17, type 0    building: blocked, height 40, type 5", b.Get<TextBlock>("CellText").Text);
+        Assert.Equal("12, 9\u2007    map: height 17, type 0, blocked    building: height 40, type 5, blocked",
+            b.Get<TextBlock>("CellText").Text);
         b.Picture("tiny-covered");
         b.Key(Key.H);
         b.Move(b.At(12, 9));

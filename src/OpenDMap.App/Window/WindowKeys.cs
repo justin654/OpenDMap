@@ -49,7 +49,8 @@ internal sealed class WindowKeys
     {
         if (window.MenuBar.IsOpen)
             return false;
-        bool typing = Within<TextBox>(e.Source), listed = Within<ListBox>(e.Source) || Within<ComboBox>(e.Source) || Within<TileGrid>(e.Source);
+        bool typing = Within<TextBox>(e.Source),
+            listed = Within<ListBox>(e.Source) || Within<ComboBox>(e.Source) || Within<TileGrid>(e.Source);
         bool dragging = window.Open?.Tools.Active == true;
         if (e.Key == Key.Escape)
         {

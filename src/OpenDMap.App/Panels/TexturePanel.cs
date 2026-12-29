@@ -14,6 +14,8 @@ internal sealed record TextureEntry(string Name, PaintSource? Source, TextureIte
 /// <summary>What there is to paint with. It changes nothing itself.</summary>
 internal sealed class TexturePanel : BrowserPanel<TextureEntry>
 {
+    /// <summary>So many of those that are on the map stand at the front among all.</summary>
+    private const int MostOfMap = 12;
     private static readonly TextureEntry[] always = [TextureEntry.Empty, TextureEntry.Original];
 
     private TextureEntry[] all = [], own = [];
@@ -68,7 +70,9 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
                 own = [.. (value?.Own ?? []).Where(t => t.Kind is OwnKind.Texture or OwnKind.Picture).Select(t => new TextureEntry(t.Name,
                     new(t.Kind == OwnKind.Texture ? PaintKind.Texture : PaintKind.Picture, t.Files), Own: t))];
             if (other || Group == InMap && this.IsAttachedToVisualTree())
-                Fill();
+                Fill(keep: value is not null);
+            else
+                CountSoon();
         }
     }
 
@@ -77,6 +81,8 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
         get;
         set
         {
+            if (field == value)
+                return;
             field = value;
             Fill();
         }
@@ -84,14 +90,18 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
 
     protected override int FirstFound => always.Length;
 
-    /// <summary>It moves to the front. Only textures are remembered: the hole and the original are always there.</summary>
+    /// <summary>
+    /// It will stand at the front, but not at once: one goes on choosing. Only textures are remembered, for the hole and the original
+    /// are always there.
+    /// </summary>
     public void Used(PaintSource? source)
     {
-        if (source is not { Kind: PaintKind.Texture })
-            return;
-        Remember(KeyOf(source.Paths));
-        ShowUsed();
+        if (source is { Kind: PaintKind.Texture })
+            Remember(KeyOf(source.Paths));
     }
+
+    /// <summary>Called when painting ends.</summary>
+    public void PutAway() => ShowUsed();
 
     /// <summary>All paths of a texture or family; a path can't have the | between them.</summary>
     internal static string KeyOf(IEnumerable<string> paths) => string.Join('|', paths.Select(GameText.PathKey));
@@ -110,6 +120,13 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
     {
         any = true;
         marked = source;
+        Mark();
+    }
+
+    /// <summary>What is in the hand isn't one of these.</summary>
+    public void ShowNone()
+    {
+        any = false;
         Mark();
     }
 
@@ -136,7 +153,8 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
         if (entry.Source is not { Kind: not PaintKind.Empty, Paths: var paths })
             return new(entry.Name, entry.Name) { Word = entry.Name };
         var from = Pictures;
-        return new(entry.Name, entry.Name)
+        string tip = entry.Item is null ? entry.Name : $"{entry.Name}\n{Path.GetDirectoryName(paths[0])?.Replace('\\', '/')}";
+        return new(entry.Name, tip)
         {
             Behind = entry.Item?.Colour, Picture = from is null ? null : (size, stop) => from.GetPicture(paths[0], stop, size),
         };
@@ -151,17 +169,28 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
         : found == always.Length ? "Nothing found" : null;
 
     protected override IReadOnlyList<TileGroup> GroupsNow() =>
-        [new(All, all.Length + own.Length), new(InMap, null), new(OwnGroup, own.Length), new(RecentGroup, UsedLast().Count()), .. folders];
+        [new(All, all.Length + own.Length), new(InMap, Map is null ? null : OnMap().Count()), new(OwnGroup, own.Length),
+            new(RecentGroup, UsedLast().Count()), .. folders];
 
-    protected override IEnumerable<TextureEntry> Found() => always.Concat(Group switch
+    protected override IEqualityComparer<TextureEntry> Same => EqualityComparer<TextureEntry>.Default;
+
+    /// <summary>All of them stand by their folders, behind those that one is likely to want.</summary>
+    protected override IEnumerable<(string, IEnumerable<TextureEntry>)> Found()
     {
-        All when !IsSearching => UsedLast().Union(own).Union(all),
-        All => Searched(own.Concat(all)),
-        InMap => Searched(OnMap()),
-        OwnGroup => Searched(own),
-        RecentGroup => Searched(UsedLast()),
-        var folder => Searched(all.Where(e => e.Item!.Group == folder)),
-    });
+        TextureEntry[] first = [.. always, .. Group switch
+        {
+            All when !IsSearching => UsedLast().Concat(OnMap().Take(MostOfMap)).Concat(own),
+            All => Searched(own),
+            InMap => Searched(OnMap()),
+            OwnGroup => Searched(own),
+            RecentGroup => Searched(UsedLast()),
+            var folder => Searched(all.Where(e => e.Item!.Group == folder)),
+        }];
+        var parts = Group == All ? Searched(all).GroupBy(e => e.Item!.Group) : [];
+        // with nothing else in the first line there is no head before the first textures: a low panel would show none
+        string? open = first.Length == always.Length ? parts.FirstOrDefault()?.Key : null;
+        return parts.Select(p => (p.Key == open ? "" : p.Key, p.AsEnumerable())).Prepend(("", first));
+    }
 
     private IEnumerable<TextureEntry> Searched(IEnumerable<TextureEntry> from) => !IsSearching ? from
         : from.Where(e => e.Item is { } item ? TextureLibrary.Has(item, SearchText) : HasWords(e.Name));

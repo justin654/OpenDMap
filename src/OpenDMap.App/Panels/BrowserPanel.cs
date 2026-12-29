@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using OpenDMap.Editing;
 
 namespace OpenDMap.App;
@@ -16,19 +18,24 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     private readonly GroupPicker groups = new();
     private readonly TileGrid grid;
     private readonly TextBlock note = new() { Classes = { "dim" }, TextWrapping = TextWrapping.Wrap, Margin = new(12, 8, 12, 0) };
-    private T[] shown = [];
+    private (T Thing, string Part)[] shown = [];
     /// <summary>What was used last is in another order now, but the pictures mustn't jump while one looks further down.</summary>
     private bool late;
+    private bool counting;
 
     /// <param name="full">The pictures cover their whole place.</param>
     protected BrowserPanel(bool full)
     {
-        grid = new(full, number => LookOf(shown[number]), number => IsChosen(shown[number]));
-        grid.Chosen += number => Choose(shown[number]);
-        grid.Dragged += (number, e) => Dragged?.Invoke(shown[number], e);
+        grid = new(full, number => LookOf(shown[number].Thing), number => IsChosen(shown[number].Thing));
+        grid.Chosen += number => Choose(shown[number].Thing);
+        grid.Dragged += (number, e) => Dragged?.Invoke(shown[number].Thing, e);
         grid.MenuWanted += ShowMenu;
-        grid.ScrollChanged += (_, _) => ShowUsed();
-        groups.Changed += Renew;
+        grid.ScrollChanged += (_, e) =>
+        {
+            if (e.OffsetDelta.Y < 0)
+                ShowUsed();
+        };
+        groups.Changed += () => Renew();
         Tools.Search.TextChanged += (_, _) => Renew();
         Tools.Search.KeyDown += OnSearchKey;
         Tools.Size.ValueChanged += (_, e) =>
@@ -87,8 +94,11 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     protected bool IsSearching => !string.IsNullOrWhiteSpace(SearchText);
 
     protected abstract IReadOnlyList<TileGroup> GroupsNow();
-    /// <summary>What the chosen group has of what is searched for.</summary>
-    protected abstract IEnumerable<T> Found();
+    /// <summary>What the chosen group has of what is searched for, in parts with their names. What comes twice is shown once.</summary>
+    protected abstract IEnumerable<(string Part, IEnumerable<T> Things)> Found();
+    protected virtual bool IsRows(string part) => false;
+    /// <summary>Whether two are the same thing.</summary>
+    protected abstract IEqualityComparer<T> Same { get; }
     /// <summary>What to say above the pictures, if anything.</summary>
     /// <param name="found">How many there are.</param>
     protected abstract string? NoteFor(int found);
@@ -102,7 +112,9 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     protected virtual int FirstFound => 0;
 
     /// <summary>It has all the words that are searched for.</summary>
-    protected bool HasWords(string name) => Library.Words(SearchText).All(w => name.Contains(w, StringComparison.OrdinalIgnoreCase));
+    protected bool HasWords(string name) => HasWords(name, SearchText);
+    protected static bool HasWords(string name, string text) =>
+        Library.Words(text).All(w => name.Contains(w, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The cursor goes to the search box.</summary>
     public void Find()
@@ -126,17 +138,36 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     }
 
     /// <param name="again">Also if they are the same as before, since they look different now.</param>
-    protected void Fill(bool again = false)
+    /// <param name="keep">What is there stays in its place, and what is new comes after it.</param>
+    protected void Fill(bool again = false, bool keep = false)
     {
-        late = false;
+        late &= keep;
         groups.Show(GroupsNow());
-        T[] found = [.. Found()];
+        var found = Found().SelectMany(p => p.Things.Select(t => (Thing: t, p.Part))).DistinctBy(f => f.Thing, Same).ToArray();
+        if (keep)
+        {
+            var left = shown.IntersectBy(found.Select(f => f.Thing), s => s.Thing, Same).ToList();
+            found = [.. left.Concat(found.ExceptBy(left.Select(l => l.Thing), f => f.Thing, Same)).GroupBy(f => f.Part).SelectMany(p => p)];
+        }
         bool same = found.SequenceEqual(shown);
         shown = found;
         note.Text = NoteFor(found.Length);
         note.IsVisible = note.Text is not null;
         if (!same || again)
-            grid.Show(found.Length);
+            grid.Show([.. found.GroupBy(f => f.Part).Select(p => new TilePart(p.Key, p.Count(), IsRows(p.Key)))]);
+    }
+
+    /// <summary>Renews the numbers of the groups, once for many changes and when there is time.</summary>
+    protected void CountSoon()
+    {
+        if (counting || !this.IsAttachedToVisualTree())
+            return;
+        counting = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            counting = false;
+            groups.Show(GroupsNow());
+        }, DispatcherPriority.Background);
     }
 
     protected void Mark() => grid.Mark();
@@ -146,8 +177,11 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     {
         late |= Recent.FirstOrDefault() != key;
         Settings.PutFirst(Recent, key, 12);
+        if (Group == RecentGroup)
+            Fill(keep: true);
     }
 
+    /// <summary>Unless one looks further down.</summary>
     protected void ShowUsed()
     {
         if (late && grid.Offset.Y == 0)
@@ -156,7 +190,7 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
 
     protected void ScrollToLast(Predicate<T> which)
     {
-        if (Array.FindLastIndex(shown, which) is >= 0 and var number)
+        if (Array.FindLastIndex(shown, s => which(s.Thing)) is >= 0 and var number)
             grid.ScrollTo(number);
     }
 
@@ -168,7 +202,7 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     }
 
     /// <summary>The user looks for something else.</summary>
-    private void Renew()
+    protected virtual void Renew()
     {
         Fill();
         grid.Offset = default;
@@ -207,7 +241,7 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
 
     private bool ShowMenu(Control at, int number)
     {
-        if (OwnOf(shown[number]) is not { } own)
+        if (OwnOf(shown[number].Thing) is not { } own)
             return false;
         ImportButton.ShowMenu(at, WhyNotDelete(own), () => DeleteWanted?.Invoke(own));
         return true;

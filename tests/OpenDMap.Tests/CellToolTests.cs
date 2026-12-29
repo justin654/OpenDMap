@@ -21,7 +21,7 @@ public class CellToolTests : ToolTestBase
         // every cell touches another with a side
         Assert.All(blocked, c => Assert.Contains(blocked, o => Math.Abs(o.X - c.X) + Math.Abs(o.Y - c.Y) == 1));
         Assert.False(editor.Busy);
-        Assert.Equal("Brush", editor.UndoName);
+        Assert.Equal("Block cells", editor.UndoName);
         Assert.Equal(1, Steps(editor));
         Assert.Same(start, editor.State);
     }
@@ -62,6 +62,14 @@ public class CellToolTests : ToolTestBase
     [InlineData(CellField.Height, HeightMode.Lower, 7, 93, 107)]
     public void The_right_button_does_the_opposite(CellField field, HeightMode mode, int value, int left, int right)
     {
+        var (step, opposite) = (field, mode) switch
+        {
+            (CellField.Blocked, _) => ("Block cells", "Free cells"),
+            (CellField.GroundType, _) => ("Ground type 7", "Ground type 0"),
+            (_, HeightMode.Raise) => ("Raise by 7", "Lower by 7"),
+            (_, HeightMode.Lower) => ("Lower by 7", "Raise by 7"),
+            _ => ("Height 7", "Height 0"),
+        };
         foreach (var shape in Enum.GetValues<CellShape>())
             foreach (bool rightButton in (bool[])[false, true])
             {
@@ -73,7 +81,7 @@ public class CellToolTests : ToolTestBase
                 var cell = editor.State.Cells[3, 3];
                 Assert.Equal(rightButton ? right : left, field switch { CellField.Blocked => cell.Blocked, CellField.Height => cell.Height,
                     _ => cell.GroundType });
-                Assert.Equal(shape.ToString(), editor.UndoName);
+                Assert.Equal(rightButton ? opposite : step, editor.UndoName);
             }
     }
 
@@ -186,7 +194,7 @@ public class CellToolTests : ToolTestBase
         tool.Down(At(2, 2));
         tool.Move(At(9, 2));
         tool.Finish();
-        Assert.Equal((8, "Brush", false, false), (Blocked(editor).Length, editor.UndoName, editor.Busy, tool.Active));
+        Assert.Equal((8, "Block cells", false, false), (Blocked(editor).Length, editor.UndoName, editor.Busy, tool.Active));
         tool.Finish();
         tool.Up(At(12, 2));
         Assert.Equal(8, Blocked(editor).Length);
@@ -244,7 +252,7 @@ public class CellToolTests : ToolTestBase
         Assert.False(editor.State.Cells[0, 0].IsBlocked);
         Assert.False(editor.State.Cells[19, 15].IsBlocked);
         Assert.True(editor.State.Cells[5, 6].IsBlocked);
-        Assert.Equal("Fill", editor.UndoName);
+        Assert.Equal("Block cells", editor.UndoName);
         var before = editor.State;
         Drag(tool, At(-3, 5)); // outside
         Assert.Same(before, editor.State);

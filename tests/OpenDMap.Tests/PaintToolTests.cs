@@ -30,7 +30,7 @@ public sealed class PaintToolTests : PaintToolTestBase
         tool.Source = PaintSource.Hole;
         Drag(At(300, 300));
         AssertSame(Stroke(null, PaintSource.Hole, (300, 300)), Paint);
-        Assert.Equal("Empty", editor.UndoName);
+        Assert.Equal("Hole", editor.UndoName);
         Assert.Empty(refused);
     }
 
@@ -155,7 +155,7 @@ public sealed class PaintToolTests : PaintToolTestBase
         tool.Up(to);
         var (with, _) = PaintEdits.With(fixture.None, PaintFixture.Road);
         AssertSame(Area(with, 0, Cells(from, to)), Paint);
-        AssertUndone("Paint road", start);
+        AssertUndone("Area road", start);
 
         var painted = editor.State;
         Drag(to with { Right = true }, At(300, 380, right: true));

@@ -10,7 +10,8 @@ namespace OpenDMap.App;
 internal sealed class TileGrid : ScrollViewer
 {
     public const double LeastSide = 56, MostSide = 160, UsualSide = 88;
-    private const double Edge = 8;
+    /// <summary>A turn of the wheel goes at least so far, and on to a place where no line is cut off.</summary>
+    private const double Edge = 8, Turn = 48;
 
     private readonly TileSheet sheet;
     /// <summary>The tile that the arrow keys go on from, and whether they are what brought it there.</summary>
@@ -36,8 +37,10 @@ internal sealed class TileGrid : ScrollViewer
             if (keep is not { } first)
                 return;
             keep = null;
-            Offset = new(0, sheet.PlaceOf(first).Y + Edge);
+            if (first < sheet.Count)
+                Offset = new(0, sheet.Lines.TopOf(first));
         };
+        AddHandler(PointerWheelChangedEvent, OnWheel, RoutingStrategies.Tunnel);
         Focusable = true;
         FocusAdorner = null;
         Content = sheet;
@@ -60,7 +63,7 @@ internal sealed class TileGrid : ScrollViewer
         };
     }
 
-    /// <summary>About how wide a picture is; they are made to fill the width.</summary>
+    /// <summary>How wide a picture is.</summary>
     public double Side { get => sheet.Side; set => sheet.Side = value; }
 
     public event Action<int>? Chosen;
@@ -70,11 +73,11 @@ internal sealed class TileGrid : ScrollViewer
     public event Func<Control, int, bool>? MenuWanted;
 
     /// <summary>Other things, or the same that look different now. It stays scrolled where it is.</summary>
-    public void Show(int count)
+    public void Show(IReadOnlyList<TilePart> parts)
     {
         at = (-1, false);
         pressed = null;
-        sheet.Show(count);
+        sheet.Show(parts);
     }
 
     /// <summary>Something else is chosen now.</summary>
@@ -95,9 +98,26 @@ internal sealed class TileGrid : ScrollViewer
     public void ScrollTo(int number)
     {
         UpdateLayout(); // after a change it doesn't know yet how high it is
-        var place = sheet.PlaceOf(number);
-        double most = place.Y, least = place.Bottom + 2 * Edge - Viewport.Height;
-        Offset = new(0, Math.Max(0, Math.Min(most, Math.Max(least, Offset.Y))));
+        if (number >= sheet.Count)
+            return;
+        var lines = sheet.Lines;
+        double most = lines.TopOf(number), least = lines.PlaceOf(number).Bottom + 2 * Edge - Viewport.Height;
+        if (Offset.Y > most || Offset.Y < least)
+            Offset = new(0, Offset.Y > most ? most : lines.Stops.FirstOrDefault(stop => stop >= least && stop < most, most));
+    }
+
+    private void OnWheel(object? sender, PointerWheelEventArgs e)
+    {
+        double to = Offset.Y;
+        for (int i = (int)Math.Abs(e.Delta.Y); i > 0; i--) // a touchpad gives less than one, and scrolls as usual
+        {
+            double from = to;
+            to = e.Delta.Y < 0 ? sheet.Lines.Stops.FirstOrDefault(stop => stop >= from + Turn, Extent.Height)
+                : sheet.Lines.Stops.LastOrDefault(stop => stop <= from - Turn);
+            e.Handled = true;
+        }
+        if (e.Handled)
+            Offset = new(0, to);
     }
 
     /// <summary>As a click on the tile that has the keys.</summary>
@@ -136,19 +156,10 @@ internal sealed class TileGrid : ScrollViewer
             case Key.Right: GoTo(at.Number + 1); break;
             case Key.Home: GoTo(0); break;
             case Key.End: GoTo(int.MaxValue); break;
-            case Key.Up: GoToLine(-1); break;
-            case Key.Down: GoToLine(1); break;
+            case Key.Up: GoTo(at.Number < 0 ? 0 : sheet.Lines.Next(at.Number, down: false)); break;
+            case Key.Down: GoTo(at.Number < 0 ? 0 : sheet.Lines.Next(at.Number, down: true)); break;
             default: return;
         }
         e.Handled = true;
-    }
-
-    private void GoToLine(int by)
-    {
-        int line = at.Number / sheet.Columns + by, last = (sheet.Count - 1) / sheet.Columns;
-        if (at.Number < 0)
-            GoTo(0);
-        else if (line >= 0 && line <= last)
-            GoTo(at.Number + by * sheet.Columns);
     }
 }

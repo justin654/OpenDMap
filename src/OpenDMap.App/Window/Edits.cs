@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
+using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
@@ -91,7 +92,7 @@ internal sealed class Edits(MainWindow window)
             return;
         window.Finish();
         var (x, y) = map.State.Places.CellAt(at.X, at.Y);
-        var exit = new Exit(x, y, 0);
+        var exit = new Exit(x, y, ObjectEdits.FreeNumber(map.State, 0));
         if (ObjectEdits.Outside(map.State, [exit]) is { } reason)
         {
             window.Hint(reason);
@@ -121,7 +122,9 @@ internal sealed class Edits(MainWindow window)
             blocked = count;
             return after;
         });
-        if (blocked is { } cells)
-            window.Hint(cells == 0 ? "Nothing to block" : cells == 1 ? "1 cell blocked" : $"{cells} cells blocked");
+        if (blocked is not { } cells)
+            return;
+        window.Layers.TurnOn(MapLayers.Blocked);
+        window.Hint(cells == 0 ? "Nothing to block" : cells == 1 ? "1 cell blocked" : $"{cells:N0} cells blocked");
     }
 }

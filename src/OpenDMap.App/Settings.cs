@@ -31,7 +31,7 @@ public sealed class Settings
     public CellShape Shape { get; set; }
     public HeightMode Mode { get; set; }
     public int BrushSize { get; set; } = 1;
-    public int HeightValue { get; set; }
+    public int HeightValue { get; set; } = 10;
     public int HeightStep { get; set; } = 10;
     public int GroundType { get; set; } = 1;
     // painting; sizes in cells, the rest in percent
@@ -64,8 +64,21 @@ public sealed class Settings
             // the first start, or nothing worth keeping
         }
         found ??= new();
+        found.Repair();
         found.File = file;
         return found;
+    }
+
+    /// <summary>Null may stand in the file, and numbers that no tool has.</summary>
+    private void Repair()
+    {
+        (Clients, RecentTextures, Recent) = (Sound(Clients), Sound(RecentTextures), Sound(Recent));
+        Shape = Known(Shape);
+        Mode = Known(Mode);
+        PaintShape = Known(PaintShape);
+
+        static List<string> Sound(List<string>? list) => [.. (list ?? []).Where(text => text is not null)];
+        static T Known<T>(T value) where T : struct, Enum => Enum.IsDefined(value) ? value : default;
     }
 
     public void Opened(string folder)

@@ -20,8 +20,8 @@ public static partial class Planner
         bool listed = isNew && numbered is not null && SameMap(numbered.File, info.File);
         string mapPath = listed ? numbered!.File : info.File;
         string[] forms = Forms(client, mapPath, !listed);
-        foreach (string path in forms)
-            plan.AddMap(path, plan.Loose(path), "The map");
+        foreach (var (i, path) in forms.Index())
+            plan.AddMap(path, plan.Loose(path), i == 0 ? "The map" : OtherForm);
         // unpacking only adds and replaces: what the client has under this name must fit the map or be replaced
         string looksPath = plan.Spelled(Path.ChangeExtension(mapPath, ".OtherData"));
         byte[]? presentMap = client.FindMap(mapPath) is { } found && client.Read(found) is { } present ? Unpacked(present) : null;

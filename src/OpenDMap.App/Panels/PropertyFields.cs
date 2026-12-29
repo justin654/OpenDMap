@@ -25,16 +25,16 @@ internal static class PropertyFields
         [
             Cell<CoverObject>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y }),
             Of<CoverObject>("Stands on", "cells", ["width", "height"], t => $"{t.BaseWidth}, {t.BaseHeight}",
-                (t, text) => Whole(text, 2, 0, 999) is var n ? t with { BaseWidth = n[0], BaseHeight = n[1] } : t),
+                (t, text) => Whole(text, 0, 999, t.BaseWidth, t.BaseHeight) is var n ? t with { BaseWidth = n[0], BaseHeight = n[1] } : t),
             Of<CoverObject>("Fine position", "px", Pair, t => $"{-t.OffsetX}, {-t.OffsetY}",
-                (t, text) => Whole(text, 2, -99999, 99999) is var n ? t with { OffsetX = -n[0], OffsetY = -n[1] } : t),
+                (t, text) => Whole(text, -99999, 99999, -t.OffsetX, -t.OffsetY) is var n ? t with { OffsetX = -n[0], OffsetY = -n[1] } : t),
             Of<CoverObject>("Time per picture", "ms", One, t => $"{t.FrameInterval}",
-                (t, text) => t with { FrameInterval = Whole(text, 1, 0, 999999)[0] }),
+                (t, text) => t with { FrameInterval = Whole(text, 0, 999999, t.FrameInterval)[0] }),
         ],
         SceneObject => [Cell<SceneObject>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y })],
         Exit =>
         [
-            Of<Exit>("Number", "", One, t => $"{t.Number}", (t, text) => t with { Number = Whole(text, 1, 0, int.MaxValue)[0] }),
+            Of<Exit>("Number", "", One, t => $"{t.Number}", (t, text) => t with { Number = Whole(text, 0, int.MaxValue, t.Number)[0] }),
             Cell<Exit>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y }),
         ],
         EffectObject effect =>
@@ -49,8 +49,8 @@ internal static class PropertyFields
         SoundObject =>
         [
             Position<SoundObject>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y }),
-            Of<SoundObject>("Range", "px", One, t => $"{t.Range}", (t, text) => t with { Range = Whole(text, 1, 0, 999999)[0] }),
-            Of<SoundObject>("Volume", "", One, t => $"{t.Volume}", (t, text) => t with { Volume = Whole(text, 1, 0, 999999)[0] }),
+            Of<SoundObject>("Range", "px", One, t => $"{t.Range}", (t, text) => t with { Range = Whole(text, 0, 999999, t.Range)[0] }),
+            Of<SoundObject>("Volume", "", One, t => $"{t.Volume}", (t, text) => t with { Volume = Whole(text, 0, 999999, t.Volume)[0] }),
         ],
         _ => [],
     };
@@ -69,7 +69,7 @@ internal static class PropertyFields
         int width, int height) where T : MapThing =>
         Of<T>(name, unit, Pair, t => $"{at(t).X}, {at(t).Y}", (t, text) =>
         {
-            int[] n = Whole(text, 2, int.MinValue, int.MaxValue);
+            int[] n = Whole(text, int.MinValue, int.MaxValue, 0, 0);
             return n[0] >= 0 && n[1] >= 0 && n[0] < width && n[1] < height ? with(t, n[0], n[1])
                 : throw new FormatException($"0, 0 to {width - 1}, {height - 1}");
         }, isPlace: true);
@@ -79,14 +79,15 @@ internal static class PropertyFields
             t => string.Join(", ", numbers(t.Turn!).Select(n => n.ToString(CultureInfo.InvariantCulture))),
             (t, text) => t with { Turn = with(t.Turn!, Numbers(text)) });
 
-    private static int[] Whole(string text, int count, int least, int most)
+    /// <param name="own">What the thing has now. That stays allowed, for the client's own numbers may lie outside the limits.</param>
+    private static int[] Whole(string text, int least, int most, params int[] own)
     {
         string[] parts = Split(text);
         int[] numbers = [.. parts.Select(p => int.TryParse(p, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n) ? n
             : (int?)null).OfType<int>()];
-        if (numbers.Length != parts.Length || numbers.Length != count)
-            throw new FormatException(count == 1 ? "One whole number" : "Two whole numbers, such as 3, 5");
-        return numbers.All(n => n >= least && n <= most) ? numbers
+        if (numbers.Length != parts.Length || numbers.Length != own.Length)
+            throw new FormatException(own.Length == 1 ? "One whole number" : "Two whole numbers, such as 3, 5");
+        return numbers.Zip(own).All(n => n.First == n.Second || n.First >= least && n.First <= most) ? numbers
             : throw new FormatException(most == int.MaxValue ? $"{least} or more" : $"{least} to {most}");
     }
 

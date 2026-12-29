@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Layout;
 using Avalonia.Media;
 using OpenDMap.Editing;
 
@@ -27,7 +28,8 @@ internal static class FileRows
             return rows;
         }
         string name = $"{NameOf(role)}  {files.Count}, {all}";
-        var line = new Button { Content = "▸  " + name, Background = Brushes.Transparent, Padding = new(0, 4) };
+        var line = new Button { Content = "▸  " + name, Background = Brushes.Transparent, BorderThickness = default, Padding = new(0, 4),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
         var list = new ListBox { MaxHeight = 200, IsVisible = false,
             ItemTemplate = new FuncDataTemplate<T>((file, _) => file is null ? null : Row(file)) };
         line.Click += (_, _) =>

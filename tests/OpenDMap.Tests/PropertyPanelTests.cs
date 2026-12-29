@@ -29,7 +29,7 @@ public sealed class PropertyPanelTests
         b.Key(Key.Tab);
         Assert.True(b.Field("Stands on").IsFocused);
         Assert.NotNull(b.Thing(9, 7));
-        Assert.Equal(["Cell"], b.Editor.StepNames);
+        Assert.Equal(["Move Tree"], b.Editor.StepNames);
         return Task.CompletedTask;
     });
 
@@ -67,12 +67,33 @@ public sealed class PropertyPanelTests
         Placed[] two = [b.Thing(5, 5), b.Thing(8, 6)];
         b.Editor.Apply("Fine position", s => ObjectEdits.Nudge(s, new HashSet<int> { two[0].Id }, 3, 0));
         Select(b, two);
-        Assert.Equal(("", "different"), (b.Field("Fine position").Text, b.Field("Fine position").PlaceholderText));
+        Assert.Equal(("", "–"), (b.Field("Fine position").Text, b.Field("Fine position").PlaceholderText));
         Type(b.Window, b.Field("Fine position", 1), "-50");
         b.Key(Key.Enter);
         var now = two.Select(t => (CoverObject)b.State.Find(t.Id)!.Thing).ToArray();
         Assert.All(now, c => Assert.Equal(50, c.OffsetY));
         Assert.Equal(3, Math.Abs(now[0].OffsetX - now[1].OffsetX));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>Real maps have pictures that stand on more cells than one would type.</summary>
+    [Fact]
+    public Task What_a_thing_has_itself_is_never_a_mistake() => WindowFixture.On("plain", (b, _) =>
+    {
+        b.Key(Key.V);
+        Placed[] two = [b.Thing(5, 5), b.Thing(8, 6)];
+        b.Editor.Apply("Wide", s => ObjectEdits.Replace(s, two[0].Id, (CoverObject)two[0].Thing with { BaseWidth = 1200 }));
+        Select(b, two);
+        Type(b.Window, b.Field("Time per picture"), "250");
+        b.Key(Key.Enter);
+        Type(b.Window, b.Field("Stands on", 1), "3");
+        b.Key(Key.Enter);
+        var now = two.Select(t => (CoverObject)b.State.Find(t.Id)!.Thing).ToArray();
+        Assert.All(now, c => Assert.Equal((250, 3), ((int)c.FrameInterval, c.BaseHeight)));
+        Assert.Equal((1200, 1), (now[0].BaseWidth, now[1].BaseWidth));
+        Type(b.Window, b.Field("Stands on"), "1201");
+        b.Key(Key.Enter);
+        Assert.True(DataValidationErrors.GetHasErrors(b.Field("Stands on")));
         return Task.CompletedTask;
     });
 

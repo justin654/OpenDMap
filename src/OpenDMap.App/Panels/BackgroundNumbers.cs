@@ -12,29 +12,46 @@ internal sealed class BackgroundNumbers : Border
 {
     private readonly NumberRow speedAcross = Number("SpeedAcross", "Speed across", Icons.Across, 0),
         speedDown = Number("SpeedDown", "Speed down", Icons.UpAndDown, 1),
-        movesAcross = Number("MovesAcross", "Moves across", Icons.Across, 0),
-        movesDown = Number("MovesDown", "Moves down", Icons.UpAndDown, 1);
+        driftAcross = Number("DriftAcross", "Drift across", Icons.Across, 0),
+        driftDown = Number("DriftDown", "Drift down", Icons.UpAndDown, 1);
+    private readonly NumberRow[] rows;
     private (MapLayer Layer, PieceGround? Ground)? shown;
     private bool filling;
     /// <summary>
     /// A change that isn't made yet. The boxes wait for a pause: an arrow key that is held down gives ten numbers a second, and each
-    /// would be a step in the undo list, for Moves even a file.
+    /// would be a step in the undo list, for Drift even a file.
     /// </summary>
     private (NumberRow Across, Action Tell)? waiting;
     private readonly DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(400) };
 
     public BackgroundNumbers()
     {
-        Join(speedAcross, speedDown, (across, down) => SpeedChanged?.Invoke(across, down));
-        Join(movesAcross, movesDown, (across, down) => MovesChanged?.Invoke(across, down));
-        pause.Tick += (_, _) => Finish();
+        rows = [speedAcross, speedDown, driftAcross, driftDown];
+        foreach (var box in (NumberBox[])[speedAcross.Box, speedDown.Box])
+            box.InnerRightContent = new TextBlock { Classes = { "dim" }, Text = "%", Margin = new(0, 0, 6, 2),
+                VerticalAlignment = VerticalAlignment.Center };
+        Join(speedAcross, speedDown, (across, down) =>
+        {
+            if (shown?.Layer is not { } now || (now.MoveRateX, now.MoveRateY) != (across, down))
+                SpeedChanged?.Invoke(across, down);
+        });
+        Join(driftAcross, driftDown, (across, down) =>
+        {
+            if (shown?.Ground is not { } now || (now.RollX, now.RollY) != (across, down))
+                DriftChanged?.Invoke(across, down);
+        });
+        pause.Tick += (_, _) =>
+        {
+            if (!rows.Any(r => r.IsHeld))
+                Finish();
+        };
         Classes.Add("foot");
         Child = new StackPanel
         {
             Spacing = 4,
             Children =
             {
-                Line("Speed", speedAcross, speedDown), Line("Moves", movesAcross, movesDown),
+                Line("Speed", speedAcross, speedDown), Line("Drift", driftAcross, driftDown),
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new(-4, 0, 0, 0), Spacing = 4,
                     Children = { Up, Down, Change } },
             },
@@ -46,7 +63,7 @@ internal sealed class BackgroundNumbers : Border
     public Button Change { get; } = new() { Name = "ChangeBackground", Content = "Change…", Focusable = false };
 
     /// <summary>Across and down. A moment after the last number.</summary>
-    public event Action<int, int>? SpeedChanged, MovesChanged;
+    public event Action<int, int>? SpeedChanged, DriftChanged;
     /// <summary>A number is done: the keys are for the map again.</summary>
     public event Action? Entered;
 
@@ -58,8 +75,8 @@ internal sealed class BackgroundNumbers : Border
         Fill(speedAcross, layer.MoveRateX, 0, 200, null);
         Fill(speedDown, layer.MoveRateY, 0, 200, null);
         // the speed multiplies its own movement
-        Fill(movesAcross, ground?.RollX, -500, 500, ground is null ? "Missing" : layer.MoveRateX == 0 ? "Speed is 0" : null);
-        Fill(movesDown, ground?.RollY, -500, 500, ground is null ? "Missing" : layer.MoveRateY == 0 ? "Speed is 0" : null);
+        Fill(driftAcross, ground?.RollX, -500, 500, ground is null ? "Missing" : layer.MoveRateX == 0 ? "Speed is 0" : null);
+        Fill(driftDown, ground?.RollY, -500, 500, ground is null ? "Missing" : layer.MoveRateY == 0 ? "Speed is 0" : null);
         filling = false;
     }
 
@@ -70,7 +87,7 @@ internal sealed class BackgroundNumbers : Border
         row.Box.Maximum = Math.Max(most, value ?? 0);
         row.Value = value;
         row.IsEnabled = why is null;
-        ToolTip.SetTip(row, why);
+        ToolTip.SetTip(row, why ?? row.Text);
     }
 
     /// <summary>Makes a waiting change at once, such as before the map is saved.</summary>
@@ -119,14 +136,14 @@ internal sealed class BackgroundNumbers : Border
 
     private static NumberRow Number(string name, string text, Geometry icon, int column)
     {
-        var row = new NumberRow(text, new(name, 48), withSlider: false, icon) { Spacing = 6 };
+        var row = new NumberRow(text, new(name, 50), withSlider: false, icon) { Spacing = 4 };
         Grid.SetColumn(row, column + 1);
         return row;
     }
 
     private static Grid Line(string text, NumberRow across, NumberRow down) => new()
     {
-        ColumnDefinitions = new("44,Auto,Auto"), ColumnSpacing = 12,
+        ColumnDefinitions = new("40,Auto,Auto"), ColumnSpacing = 8,
         Children = { new TextBlock { Classes = { "dim" }, Text = text, VerticalAlignment = VerticalAlignment.Center }, across, down },
     };
 }

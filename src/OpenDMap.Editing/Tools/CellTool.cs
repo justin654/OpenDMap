@@ -41,7 +41,7 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
         }
         change = Change(at.Right);
         if (Shape == CellShape.Brush)
-            stroke = Editor.Begin("Brush");
+            stroke = Editor.Begin(Step);
         Active = true;
         if (stroke is not null)
         {
@@ -56,6 +56,16 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
         CellField.Blocked => new(Field, right ? 0 : 1),
         CellField.Height when Mode != HeightMode.Set => new(Field, right == (Mode == HeightMode.Raise) ? -Value : Value, Add: true),
         _ => new(Field, right ? 0 : Value),
+    };
+
+    /// <summary>What the undo list says.</summary>
+    private string Step => change switch
+    {
+        { Field: CellField.Blocked, Value: 0 } => "Free cells",
+        { Field: CellField.Blocked } => "Block cells",
+        { Field: CellField.GroundType } => $"Ground type {change.Value}",
+        { Add: false } => $"Height {change.Value}",
+        _ => $"{(change.Value < 0 ? "Lower" : "Raise")} by {Math.Abs((long)change.Value)}",
     };
 
     public override void Move(ToolPoint at)
@@ -76,9 +86,9 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
         if (stroke is not null)
             EndStroke(keep: true);
         else if (Shape == CellShape.Fill)
-            Editor.Apply("Fill", s => CellEdits.Fill(s, start.X, start.Y, change));
+            Editor.Apply(Step, s => CellEdits.Fill(s, start.X, start.Y, change));
         else
-            Editor.Apply("Area", s => CellEdits.Area(s, Between(start, last), change));
+            Editor.Apply(Step, s => CellEdits.Area(s, Between(start, last), change));
         ShowPlace(at);
     }
 

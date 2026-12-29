@@ -158,7 +158,7 @@ public sealed class WindowTests
         Assert.Equal("Nothing to undo", b.Get<TextBlock>("HintText").Text);
         b.Key(Key.B);
         b.Click(b.At(3, 12));
-        Assert.Equal("Undo Brush  Ctrl+Z", ToolTip.GetTip(b.Get<Control>("UndoButton")));
+        Assert.Equal("Undo Block cells  Ctrl+Z", ToolTip.GetTip(b.Get<Control>("UndoButton")));
         b.Key(Key.G, Ctrl);
         Assert.True(b.Get<TextBox>("GoBox").IsFocused);
         b.Window.KeyTextInput("4, 5");

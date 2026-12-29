@@ -185,7 +185,7 @@ public sealed class LayerPanelTests
     {
         using var b = new PanelFixture(Map(1004, 0, 1));
         b.Pick("b");
-        Assert.Equal((31m, 100m, 0m), (b.Box("SpeedAcross").Value, b.Box("SpeedDown").Value, b.Box("MovesAcross").Value));
+        Assert.Equal((31m, 100m, 0m), (b.Box("SpeedAcross").Value, b.Box("SpeedDown").Value, b.Box("DriftAcross").Value));
         b.Type("SpeedAcross", "145");
         Assert.Empty(b.Told);
         await Until(() => b.Told.Count > 0, "the speed");
@@ -202,7 +202,7 @@ public sealed class LayerPanelTests
         Assert.Equal((200, 50), (b.Editor.State.Layers[1].Info.MoveRateX, b.Editor.State.Layers[1].Info.MoveRateY));
         Assert.Equal((30m, "Standing objects, Lying objects, Ground, b, [a]"), (b.Box("SpeedAcross").Value, b.Lines));
         b.Type("SpeedDown", "60");
-        b.Type("MovesDown", "-70");
+        b.Type("DriftDown", "-70");
         Assert.Equal("speed 30 60", b.Told[^1]);
         b.Click("BackgroundUp");
         Assert.Equal(["roll 0 -70", "move 1"], b.Told[^2..]);
@@ -236,7 +236,7 @@ public sealed class LayerPanelTests
     {
         using var b = new PanelFixture(Map(1004, 0));
         b.Pick("a");
-        Hand.Click(b.Window, b.Box("MovesAcross"));
+        Hand.Click(b.Window, b.Box("DriftAcross"));
         for (int i = 0; i < 30; i++)
             Press(b.Window, Key.Up);
         Assert.Empty(b.Told);
@@ -244,7 +244,29 @@ public sealed class LayerPanelTests
         Assert.Equal(["roll 30 0"], b.Told);
         Assert.Single(b.Files.Added);
         b.Editor.Undo();
-        Assert.Equal((0m, null), (b.Box("MovesAcross").Value, b.Editor.UndoName));
+        Assert.Equal((0m, null), (b.Box("DriftAcross").Value, b.Editor.UndoName));
+    });
+
+    [Fact]
+    public Task A_number_that_is_dragged_waits_for_the_button() => Headless.Run(async () =>
+    {
+        using var b = new PanelFixture(Map(1004, 0));
+        b.Pick("a");
+        b.Window.UpdateLayout();
+        var name = b.Number("SpeedAcross").Children[0].TranslatePoint(new(10, 10), b.Window)!.Value;
+        b.Window.MouseDown(name, MouseButton.Left);
+        for (int i = 1; i <= 20; i++)
+            b.Window.MouseMove(name + new Point(i, 0), RawInputModifiers.LeftMouseButton);
+        Assert.NotEqual(30m, b.Box("SpeedAcross").Value);
+        await Task.Delay(700, Stop); // a rest, longer than the pause that ends typing
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(b.Told);
+        Press(b.Window, Key.Escape);
+        b.Window.MouseUp(name + new Point(20, 0), MouseButton.Left);
+        await Task.Delay(700, Stop);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((30m, null), (b.Box("SpeedAcross").Value, b.Editor.UndoName));
+        Assert.Equal(["entered"], b.Told);
     });
 
     [Fact]
@@ -256,13 +278,13 @@ public sealed class LayerPanelTests
         b.Tiny.Write("map/puzzle/broken.pul", [1, 2, 3]);
         Assert.Equal("Standing objects, Lying objects, Ground, broken, gone, sky", b.Lines);
         b.Pick("broken");
-        Assert.Equal((("Missing", false), (null, true), 100m), (Off("MovesAcross"), Off("SpeedAcross"), b.Box("SpeedDown").Value));
+        Assert.Equal((("Missing", false), ("Speed across", true), 100m), (Off("DriftAcross"), Off("SpeedAcross"), b.Box("SpeedDown").Value));
         b.Pick("gone");
-        Assert.Equal(("Missing", false), Off("MovesDown"));
+        Assert.Equal(("Missing", false), Off("DriftDown"));
         b.Pick("sky");
         Assert.Equal("0/250 %", b.Row("sky").Number);
-        Assert.Equal((20m, ("Speed is 0", false)), (b.Box("MovesAcross").Value, Off("MovesAcross")));
-        Assert.Equal((-10m, (null, true)), (b.Box("MovesDown").Value, Off("MovesDown")));
+        Assert.Equal((20m, ("Speed is 0", false)), (b.Box("DriftAcross").Value, Off("DriftAcross")));
+        Assert.Equal((-10m, ("Drift down", true)), (b.Box("DriftDown").Value, Off("DriftDown")));
         Assert.Equal(250m, b.Box("SpeedDown").Value); // more than one can set, but the file has it
         Assert.Empty(b.Told);
         return Task.CompletedTask;
@@ -278,10 +300,10 @@ public sealed class LayerPanelTests
         b.Window.Width = width;
         b.Window.UpdateLayout();
         Hand.Click(b.Window, b.Rows[^1]); // it is still in view when the foot has come
-        b.Type("MovesDown", "-500");
+        b.Type("DriftDown", "-500");
         Headless.Shoot(b.Window, $"layers-{width}x{height}");
         string[] names = ["AddBackground", "DeleteBackground", "BackgroundUp", "BackgroundDown", "ChangeBackground", "SpeedAcross",
-            "SpeedDown", "MovesAcross", "MovesDown"];
+            "SpeedDown", "DriftAcross", "DriftDown"];
         Rect[] places = [.. names.Select(n => Place(Named<Control>(b.Window, n))), Place(b.List)];
         Assert.All(places, p => Assert.True(p.X >= 0 && p.Right <= width && p.Bottom <= height && p.Height > 20, p.ToString()));
         Assert.All(places, p => Assert.All(places.Where(o => o != p), o => Assert.False(o.Intersects(p), $"{o} {p}")));
@@ -453,7 +475,7 @@ public sealed class LayerPanelTests
         b.Tiny.Write("map/puzzle/a.pul", TinyClient.Ground("ani/fog.ani", 4, 3, _ => 0));
         b.Tiny.WriteMap("mud", Map(1004, 0).ToFile(), twin: false);
         b.Pick("a");
-        b.Type("MovesDown", "5");
+        b.Type("DriftDown", "5");
         b.Panel.Finish();
         var row = b.Rows[^1];
         Assert.Equal("fog", row.Text); // by its table

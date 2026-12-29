@@ -46,7 +46,7 @@ internal sealed class LayerPanel : DockPanel
         Click(foot.Up, () => MoveWanted?.Invoke(LayerOfChosen, 1));
         Click(foot.Down, () => MoveWanted?.Invoke(LayerOfChosen, -1));
         foot.SpeedChanged += (across, down) => SpeedChanged?.Invoke(LayerOfChosen, across, down);
-        foot.MovesChanged += (across, down) => RollChanged?.Invoke(chosen, across, down);
+        foot.DriftChanged += (across, down) => RollChanged?.Invoke(chosen, across, down);
         foot.Entered += () => Entered?.Invoke();
         HeadTools = new() { Orientation = Orientation.Horizontal, Margin = new(0, 0, 6, 0), Children = { add, delete } };
         SetDock(foot, Dock.Bottom);
@@ -70,9 +70,14 @@ internal sealed class LayerPanel : DockPanel
                 return;
             field = value;
             ShowLit();
-            if (chosen == 0 && rows.All.FirstOrDefault(r => r.IsLit) is { } row)
-                ScrollTo(row);
         }
+    }
+
+    /// <summary>Brings the layer of the tool into view.</summary>
+    public void ShowInHand()
+    {
+        if (chosen == 0 && rows.All.FirstOrDefault(r => r.IsLit) is { } row)
+            ScrollTo(row);
     }
 
     public MapState? Map

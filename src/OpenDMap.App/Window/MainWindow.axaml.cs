@@ -236,6 +236,9 @@ public sealed partial class MainWindow : Window
             var now = map.Editor.Selection;
             if (now == before)
                 return;
+            Things.Selected = now.Count == 1 ? map.Tools.Selected().FirstOrDefault()?.Thing : null;
+            if (map.Tools.Place.Thing is Exit)
+                ToolChoice.Show(); // it has another number now
             if (!now.IsEmpty)
                 LayerPanel.LetGo();
             // when something gets selected its fields come to the front, but only then
@@ -255,6 +258,7 @@ public sealed partial class MainWindow : Window
         Properties.Map = null;
         History.Editor = null;
         Things.Map = LayerPanel.Map = null;
+        Things.Selected = null;
         LayerPanel.Files = null;
         Things.PutAway();
         Layers.Forget();

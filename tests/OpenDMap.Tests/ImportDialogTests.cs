@@ -223,8 +223,8 @@ public sealed class ImportDialogTests : IDisposable
         string file = File("sky.png", Meadow(300, 200));
         var result = await Answer(Window(map, ImportKind.Background, file), async d =>
         {
-            Set(d, "MovesAcross", 15);
-            Set(d, "MovesDown", -5);
+            Set(d, "DriftAcross", 15);
+            Set(d, "DriftDown", -5);
             await Click(d, "Import");
         }, "import-background");
         var made = Assert.Single(result!.Things);

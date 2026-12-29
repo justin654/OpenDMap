@@ -13,6 +13,8 @@ internal sealed record TileLook(string Name, string Tip)
     public string? Word { get; init; }
     /// <summary>In place of a picture, for what can't be seen.</summary>
     public Geometry? Sign { get; init; }
+    /// <summary>It is one line: the sign, the name, and this at the right.</summary>
+    public string? Beside { get; init; }
     /// <summary>Asks for the picture, with its longer side at most so many pixels.</summary>
     public Func<int, CancellationToken, Task<Thumbnail?>>? Picture { get; init; }
     /// <summary>The colour that is seen until the picture is there.</summary>
@@ -27,7 +29,9 @@ internal sealed class Tile : Panel
     private readonly ThumbnailBox picture;
     private readonly TextBlock word = new() { HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center };
-    private readonly Icon sign = new() { Side = 28 };
+    private readonly Icon sign = new();
+    private readonly TextBlock beside = new() { Classes = { "dim", "figures" }, FontSize = 11,
+        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
     private readonly TextBlock name = new() { Classes = { "dim" }, FontSize = 11, Height = NameHeight - 4,
         VerticalAlignment = VerticalAlignment.Bottom, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Border frame = new() { Classes = { "frame" } };
@@ -37,7 +41,7 @@ internal sealed class Tile : Panel
     {
         picture = new(full: full);
         Background = Brushes.Transparent; // so that a click on the name counts too
-        Children.AddRange([picture, word, sign, name, frame]);
+        Children.AddRange([picture, word, sign, name, beside, frame]);
     }
 
     /// <summary>Which one of the grid it shows; -1 for none.</summary>
@@ -54,6 +58,8 @@ internal sealed class Tile : Panel
         word.Text = look.Word;
         sign.Data = look.Sign;
         name.Text = look.Word is null ? look.Name : null;
+        beside.Text = look.Beside;
+        LayOut();
         picture.Behind = look.Behind;
         picture.Show(look.Picture is { } ask ? stop => ask(pixels, stop) : null, keep: same);
     }
@@ -74,11 +80,28 @@ internal sealed class Tile : Panel
 
     public bool ShowsName
     {
+        private get;
         set
         {
-            name.IsVisible = value;
-            picture.Margin = word.Margin = sign.Margin = new(0, 0, 0, value ? NameHeight : 0);
-            frame.Margin = new(-3, -3, -3, value ? NameHeight - 3 : -3);
+            if (field == value)
+                return;
+            field = value;
+            LayOut();
         }
+    }
+
+    private void LayOut()
+    {
+        bool row = Look?.Beside is not null;
+        double below = ShowsName && !row ? NameHeight : 0;
+        name.IsVisible = ShowsName || row;
+        name.VerticalAlignment = row ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+        name.Margin = row ? new(28, 0, 40, 0) : default;
+        picture.Margin = word.Margin = new(0, 0, 0, below);
+        picture.IsVisible = !row;
+        sign.Side = row ? 16 : 28;
+        sign.HorizontalAlignment = row ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        sign.Margin = new(row ? 6 : 0, 0, 0, below);
+        frame.Margin = row ? default : new(-3, -3, -3, below - 3);
     }
 }

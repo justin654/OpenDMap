@@ -135,7 +135,7 @@ public sealed class KeyTests
         Hand.Type(b.Window, b.Field("Cell"), "6, 7"); // one box takes both
         b.Key(Key.Enter);
         Assert.IsType<CoverObject>(b.Thing(6, 7).Thing);
-        Assert.Equal("Cell", b.Editor.UndoName);
+        Assert.Equal("Move Tree", b.Editor.UndoName);
         Hand.Type(b.Window, b.Field("Stands on"), "3 x 2");
         Click(b.Window, b.Field("Fine position")); // leaving it is enough
         Assert.Equal((3, 2), (((CoverObject)b.Thing(6, 7).Thing).BaseWidth, ((CoverObject)b.Thing(6, 7).Thing).BaseHeight));
@@ -204,7 +204,7 @@ public sealed class KeyTests
         Assert.Equal(2, b.Editor.Selection.Count);
         b.Window.UpdateLayout();
         Assert.Equal(["1", "1", "", "-96", "100"], b.Fields.Select(f => f.Text)); // not their cells
-        Assert.Equal("different", b.Field("Fine position").PlaceholderText);
+        Assert.Equal("–", b.Field("Fine position").PlaceholderText);
         b.Picture("tiny-two");
         Click(b.Window, b.Field("Fine position"));
         b.Key(Key.Enter); // left as it was
@@ -213,7 +213,7 @@ public sealed class KeyTests
         b.Key(Key.Enter);
         CoverObject[] both = [(CoverObject)b.Thing(5, 5).Thing, (CoverObject)b.Thing(8, 6).Thing];
         Assert.All(both, c => Assert.Equal(250u, (uint)c.FrameInterval));
-        Assert.Equal("Time per picture", b.Editor.UndoName);
+        Assert.Equal("Change 2 things", b.Editor.UndoName);
         b.Key(Key.Escape);
         b.Key(Key.Z, Ctrl); // one step
         Assert.Equal(100u, (uint)((CoverObject)b.Thing(8, 6).Thing).FrameInterval);
