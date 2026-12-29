@@ -1,0 +1,62 @@
+using System.Collections.Concurrent;
+using OpenDMap.Client;
+using OpenDMap.Formats;
+
+namespace OpenDMap.Editing;
+
+public static partial class GroundBaker
+{
+    /// <summary>At most so many rows (or textures) and bytes of pictures. Equal pictures aren't found, so it can be much less.</summary>
+    public static (int Rows, long Bytes) Estimate(PaintBase ground, GroundPaint paint, GameFiles? files = null)
+    {
+        int size = ground.Stamp.PieceSize, inTile = PaintPlane.Size / size, solid = 0, soft = 0;
+        bool[] painted = new bool[ground.File.Columns * ground.File.Rows];
+        var repeats = new ConcurrentDictionary<(int, string, int, int), byte>();
+        ParallelWork.Run(TilesOf(paint), Environment.ProcessorCount, () => new byte[PaintPlane.Count], (at, weights) =>
+        {
+            Span<int> covers = stackalloc int[inTile * inTile];
+            PaintPlaces.Covers(at.Tile, covers, weights);
+            for (int i = 0; i < covers.Length; i++)
+            {
+                int x = at.Column * inTile + i % inTile, y = at.Row * inTile + i / inTile, cover = covers[i];
+                if (cover == PaintPlaces.Bare || x >= ground.File.Columns || y >= ground.File.Rows)
+                    continue;
+                painted[y * ground.File.Columns + x] = true;
+                var source = cover == PaintPlaces.Mixed ? null : paint.Sources[cover];
+                if (source?.Kind == PaintKind.Empty)
+                    continue;
+                if (source?.Kind == PaintKind.Texture && PaintPlaces.Repeat(source, x, y, size, files) is var (path, left, top))
+                    repeats[(cover, path, left, top)] = 0;
+                else if (source is null ? IsThere(x, y) && at.Tile.Parts.All(p => PaintPlaces.IsSolid(paint.Sources[p.Source], x, y, size))
+                    : PaintPlaces.IsSolid(source, x, y, size))
+                    Interlocked.Increment(ref solid);
+                else
+                    Interlocked.Increment(ref soft);
+            }
+        });
+        int kept = ground.File is PieceGround pieces
+            ? pieces.Pieces.Where((p, i) => !painted[i] && p != PieceGround.Empty).Distinct().Count()
+            : ((PaintedGround)ground.File).Textures.Count
+                + paint.Corners.Distinct().SelectMany(r => r).Where(c => c >= GroundPaint.FirstSource).Distinct().Count();
+        // half a byte for a pixel, or one where something is clear
+        return (kept + repeats.Count + solid + soft, (repeats.Count + solid) * (128L + size * size / 2) + soft * (128L + size * size));
+
+        bool IsThere(int x, int y) => ground.File is PieceGround of ? of.Pieces[y * of.Columns + x] != PieceGround.Empty
+            : CornerPaint.FirstBits(CornerPaint.Block(((PaintedGround)ground.File).Blocks[y * ground.File.Columns + x], paint, x, y,
+                _ => 0)) == AllCorners;
+    }
+
+    /// <summary>Quick, but <see cref="Bake"/> can still find that it fits.</summary>
+    public static string? WhyNot(PaintBase ground, GroundPaint paint, GameFiles? files = null)
+    {
+        if (HasTooManyParts(ground, paint))
+            return TooManyTextures;
+        int size = ground.Stamp.PieceSize, own = ground.File is PieceGround pieces ? pieces.Pieces.Distinct().Count()
+            : ((PaintedGround)ground.File).Textures.Count;
+        long places = TilesOf(paint).Count * (long)(PaintPlane.Count / (size * size));
+        if (own + paint.Sources.Length + places <= MostRows && places * (128 + size * size) <= MostBytes)
+            return null; // it fits whatever is painted there
+        var (rows, bytes) = Estimate(ground, paint, files);
+        return rows > MostRows ? TooManyPieces : bytes > MostBytes ? $"The painted ground would need {bytes >> 20} MB of pictures." : null;
+    }
+}

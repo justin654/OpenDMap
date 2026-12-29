@@ -1,0 +1,228 @@
+using System.Collections.Immutable;
+using OpenDMap.Editing;
+
+namespace OpenDMap.App;
+
+/// <summary>
+/// Joins the paint tool of the open map with its strip and the list of textures. The texture and the stamp stay when another map
+/// is opened.
+/// </summary>
+internal sealed class Painting
+{
+    private readonly PaintStrip strip;
+    private readonly TexturePanel panel;
+    private readonly SlowWork slow;
+    private OpenMap? map;
+    private PaintSource? source;
+    /// <summary>Empty until something is chosen.</summary>
+    private string name = "";
+    private OwnThing? own;
+    /// <summary>The imported files that <see cref="source"/> needs. Another map gets them too.</summary>
+    private ImmutableDictionary<string, byte[]> files = ImmutableDictionary<string, byte[]>.Empty;
+    /// <summary>The source was chosen before the client's textures were known, and may be only one picture of a family.</summary>
+    private bool alone;
+    private GroundPick? pick;
+    private GroundPaint? painted;
+
+    public Painting(PaintStrip strip, TexturePanel panel, SlowWork slow)
+    {
+        this.strip = strip;
+        this.panel = panel;
+        this.slow = slow;
+        panel.Chosen += Choose;
+        panel.PictureChosen += Stamp;
+    }
+
+    /// <summary>The user chose something to paint with, so Paint should be the tool now.</summary>
+    public event Action? Wanted;
+    /// <summary>The tool paints with something else now.</summary>
+    public event Action? Changed;
+    /// <summary>In words for the user.</summary>
+    public event Action<string>? Refused;
+
+    /// <summary>Paint was the tool when the last map was closed.</summary>
+    public bool InHand { get; private set; }
+
+    public OpenMap? Map
+    {
+        set
+        {
+            if (map is { } old)
+            {
+                InHand = old.Tools.Kind == ToolKind.Paint;
+                old.SceneChanged -= ShowGround;
+                old.Edited -= AfterEdit;
+            }
+            map = value;
+            panel.Map = value?.State;
+            if (value is not null)
+                Connect(value);
+            else
+            {
+                panel.Ground = null;
+                strip.Tool = null;
+            }
+        }
+    }
+
+    private void Connect(OpenMap to)
+    {
+        var tool = to.Tools.Paint;
+        to.Files.Add(files);
+        if (source is { Kind: PaintKind.Ground } || source?.Paths.All(p => to.Files.FindPicture(p) is not null) == false)
+        {
+            source = null;
+            name = "";
+            own = null;
+        }
+        painted = to.State.Paint;
+        GiveSource(to.Tools);
+        if (pick is not null)
+        {
+            to.Files.Add(pick.Files);
+            tool.Pick = pick;
+        }
+        tool.Picked += UseSource;
+        tool.PickedUp += picked =>
+        {
+            pick = picked;
+            strip.Refresh();
+            Changed?.Invoke();
+        };
+        tool.Work += (step, work) => _ = slow.Change(to, step, (s, _, stop) => work(s, stop));
+        to.SceneChanged += ShowGround;
+        to.Edited += AfterEdit;
+        strip.Tool = tool;
+        ShowGround();
+    }
+
+    private void GiveSource(MapTools tools)
+    {
+        var tool = tools.Paint;
+        tool.Source = source;
+        tool.SourceName = name;
+        tool.Own = own;
+        tools.NoTexture = panel.Textures is null && panel.Problem is null ? "Still reading the textures" : "Choose a texture";
+    }
+
+    /// <summary>The ground comes later if another program has its file open.</summary>
+    private void ShowGround()
+    {
+        var (opened, tool) = (map!, map!.Tools.Paint);
+        if (ReferenceEquals(tool.Pixels, opened.Pixels) && panel.Ground == opened.Ground)
+            return;
+        tool.Pixels = opened.Pixels;
+        panel.Ground = opened.Ground;
+        tool.Colours = opened.Ground is null ? null : stop => opened.Colours().WaitAsync(stop).GetAwaiter().GetResult();
+        strip.Refresh();
+        Changed?.Invoke();
+    }
+
+    private void AfterEdit()
+    {
+        var editor = map!.Editor;
+        if (editor.Busy)
+            return; // a stroke is still going on
+        panel.Map = map.State;
+        if (ReferenceEquals(painted, map.State.Paint))
+            return;
+        painted = map.State.Paint;
+        if (name.Length > 0 && editor.RedoName is null && editor.UndoName?.EndsWith(" " + name, StringComparison.Ordinal) == true)
+            panel.Used(source);
+    }
+
+    /// <summary>Those of the client. Null as long as they aren't known.</summary>
+    public TextureLibrary? Textures
+    {
+        set
+        {
+            panel.Textures = value;
+            if (alone && value?.Of(source!.Paths[0]) is { } family)
+                UseSource(new(PaintKind.Texture, family.Paths));
+            else if (map is not null)
+                GiveSource(map.Tools);
+            Taken();
+        }
+    }
+
+    /// <summary>Another client is opened, and its maps can't use textures of this one.</summary>
+    public void Forget()
+    {
+        source = null;
+        name = "";
+        own = null;
+        pick = null;
+        files = files.Clear();
+        alone = false;
+        InHand = false;
+    }
+
+    /// <summary>Paint is the tool now. If nothing was chosen yet, it takes the texture this map uses most.</summary>
+    public void Taken()
+    {
+        if (map is not { Tools.Kind: ToolKind.Paint } || name.Length > 0)
+            return;
+        if (panel.Textures is not { } textures)
+        {
+            if (map.Ground is not { } ground || TextureLibrary.MostUsed(ground, map.Files) is not { } most)
+                return;
+            UseSource(most);
+            alone = true;
+        }
+        else if ((textures.On(map.State, map.Ground).FirstOrDefault() ?? textures.Items.FirstOrDefault()) is { } first)
+            UseSource(new(PaintKind.Texture, first.Paths));
+    }
+
+    /// <summary>Null is the original.</summary>
+    public void Choose(PaintSource? wanted)
+    {
+        UseSource(wanted);
+        TakeBrush();
+    }
+
+    private void TakeBrush()
+    {
+        if (strip.Settings.PaintShape == PaintShape.Stamp)
+            strip.Choose(PaintShape.Brush);
+        Wanted?.Invoke();
+    }
+
+    private void UseSource(PaintSource? wanted)
+    {
+        source = wanted;
+        name = panel.NameOf(wanted);
+        alone = false;
+        own = wanted?.Kind == PaintKind.Texture
+            ? map?.State.Own.FirstOrDefault(t => t.Kind == OwnKind.Texture && t.Files.SequenceEqual(wanted.Paths)) : null;
+        files = (wanted?.Paths ?? []).Where(OwnFiles.IsOurs).Select(p => (Path: p, Data: map?.Files.Read(p))).Where(f => f.Data is not null)
+            .ToImmutableDictionary(f => f.Path, f => f.Data!);
+        if (map is not null)
+            GiveSource(map.Tools);
+        panel.Show(source);
+        strip.Refresh();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Takes the texture that shows at this place of the map.</summary>
+    public void PaintWith((double X, double Y) at)
+    {
+        if (map?.Tools.Paint.TakeAt(new(at.X, at.Y, false, false, false, true)) == true)
+            TakeBrush();
+    }
+
+    /// <summary>Stamps with one of the user's own pictures.</summary>
+    public void Stamp(OwnThing picture)
+    {
+        if (map is null)
+            return;
+        string path = picture.Files[0];
+        if (map.Files.SizeOf(path) is not var (width, height))
+        {
+            Refused?.Invoke($"The picture {picture.Name} can't be read");
+            return;
+        }
+        pick = map.Tools.Paint.Pick = GroundPick.OfPicture(path, width, height, map.Files) with { Own = [picture] };
+        strip.Choose(PaintShape.Stamp);
+        Wanted?.Invoke();
+    }
+}

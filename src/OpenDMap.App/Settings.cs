@@ -1,0 +1,96 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using OpenDMap.Editing;
+using OpenDMap.Formats;
+using OpenDMap.Rendering;
+
+namespace OpenDMap.App;
+
+/// <summary>What the editor remembers between starts.</summary>
+public sealed class Settings
+{
+    public static readonly string UsualFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "OpenDMap", "settings.json");
+
+    [JsonIgnore]
+    public string File { get; private set; } = UsualFile;
+    /// <summary>The client folders last opened, newest first.</summary>
+    public List<string> Clients { get; set; } = [];
+
+    // the window
+    public double Width { get; set; } = 1400;
+    public double Height { get; set; } = 860;
+    public bool Maximized { get; set; }
+    /// <summary>How wide the panels are.</summary>
+    public double Left { get; set; } = 280;
+    public double Right { get; set; } = 250;
+    public MapLayers Layers { get; set; } = MapLayers.Pictures | MapLayers.Exits;
+    public bool Moving { get; set; } = true;
+
+    // the tools
+    public CellShape Shape { get; set; }
+    public HeightMode Mode { get; set; }
+    public int BrushSize { get; set; } = 1;
+    public int HeightValue { get; set; }
+    public int HeightStep { get; set; } = 10;
+    public int GroundType { get; set; } = 1;
+    // painting; sizes in cells, the rest in percent
+    public PaintShape PaintShape { get; set; }
+    public int PaintSize { get; set; } = 5;
+    public int PaintSoft { get; set; } = 50;
+    public int StampSoft { get; set; }
+    public int PaintStrength { get; set; } = 100;
+    public int PaintAlike { get; set; } = 20;
+    public bool PaintFine { get; set; }
+    public bool StampGround { get; set; } = true;
+    public bool StampCells { get; set; } = true;
+    public bool StampThings { get; set; } = true;
+    /// <summary>What was painted with last, newest first, as <see cref="TexturePanel.KeyOf"/> gives it.</summary>
+    public List<string> RecentTextures { get; set; } = [];
+    /// <summary>What was placed last, newest first, as <see cref="LibraryPanel"/> gives it.</summary>
+    public List<string> Recent { get; set; } = [];
+
+    public static Settings Load(string file)
+    {
+        Settings? found = null;
+        try
+        {
+            found = JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllBytes(file));
+        }
+        catch (Exception e) when (FileProblems.OnDisk(e) || e is JsonException)
+        {
+            // the first start, or nothing worth keeping
+        }
+        found ??= new();
+        found.File = file;
+        return found;
+    }
+
+    public void Opened(string folder)
+    {
+        PutFirst(Clients, folder, 8);
+        Save();
+    }
+
+    /// <summary>For the lists of what was used last: moves this to the front, and drops the oldest if there are too many.</summary>
+    public static void PutFirst(List<string> list, string used, int most)
+    {
+        list.RemoveAll(other => other.Equals(used, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, used);
+        if (list.Count > most)
+            list.RemoveRange(most, list.Count - most);
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+            System.IO.File.WriteAllText(File, JsonSerializer.Serialize(this));
+        }
+        catch (Exception e) when (FileProblems.OnDisk(e))
+        {
+            // only a convenience: the editor works without it
+        }
+    }
+}

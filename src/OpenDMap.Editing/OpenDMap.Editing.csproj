@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../OpenDMap.Client/OpenDMap.Client.csproj" />
+    <InternalsVisibleTo Include="OpenDMap.Tests" />
+  </ItemGroup>
+</Project>

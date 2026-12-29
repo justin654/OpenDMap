@@ -1,0 +1,27 @@
+using OpenDMap.Formats;
+
+namespace OpenDMap.Editing;
+
+public enum LibraryKind { Picture, Scene, Effect, Sound, Exit }
+
+/// <summary>Something that can be placed. <paramref name="Example"/> is the most common way the client's maps place it.</summary>
+public sealed record LibraryItem(LibraryKind Kind, string Table, string Name, int Uses, MapThing Example)
+{
+    /// <summary>Null for a background. Only pictures have a table.</summary>
+    public static LibraryItem? Of(MapThing thing) => thing switch
+    {
+        CoverObject picture => new(LibraryKind.Picture, picture.Ani.Value, picture.Key.Value, 0, thing),
+        SceneObject scene => new(LibraryKind.Scene, "", scene.File.Value, 0, thing),
+        EffectObject effect => new(LibraryKind.Effect, "", effect.Name.Value, 0, thing),
+        SoundObject sound => new(LibraryKind.Sound, "", sound.File.Value, 0, thing),
+        Exit => new(LibraryKind.Exit, "", "Exit", 0, thing),
+        _ => null,
+    };
+}
+
+/// <param name="SortsLying">The client sorts lying pictures itself.</param>
+public sealed record ClientFacts(int NewestVersion, bool SortsLying)
+{
+    /// <summary>1006 if the client has such maps, else 1004, which every client can read.</summary>
+    public int NewMapVersion => NewestVersion >= 1006 ? 1006 : 1004;
+}

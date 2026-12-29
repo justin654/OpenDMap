@@ -1,0 +1,219 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using OpenDMap.App;
+using OpenDMap.Editing;
+using static OpenDMap.Tests.Hand;
+using static OpenDMap.Tests.PaintWindow;
+
+namespace OpenDMap.Tests;
+
+/// <summary>The strip with the options of the paint tool.</summary>
+public sealed class PaintStripTests
+{
+    [Fact]
+    public Task Every_new_act_has_a_control_a_key_and_a_tip() => With("blend", async (b, _) =>
+    {
+        (string Name, string Key)[] wanted = [("Paint", "T"), ("Import pictures", "Ctrl+P"), ("Add background", "Ctrl+B"),
+            ("History", "Ctrl+H"), ("Block where there is no ground", "Ctrl+K"), ("Export for a server", "Ctrl+Shift+E")];
+        var tips = b.Window.Acts.Select(a => a.Tip()).ToHashSet();
+        Assert.All(wanted, w => Assert.Contains($"{w.Name}  {w.Key}", tips));
+        Assert.Equal("Paint  T", ToolTip.GetTip(b.Get<Control>("PaintButton")));
+        Assert.Equal("Add background  Ctrl+B", ToolTip.GetTip(b.Get<Control>("AddBackground")));
+        b.Press("MenuButton");
+        await Until(() => b.Entries.Length > 0, "the menu");
+        b.Picture("paint-menu");
+        foreach (var (name, key) in wanted.Where(w => w.Name is not ("Paint" or "Add background")))
+            Assert.Equal(KeyGesture.Parse(key), b.Entries.Single(e => ((string)e.Header!).TrimEnd('…') == name).InputGesture);
+        b.Key(Key.Escape);
+        await Until(() => b.Entries.Length == 0, "the menu to go");
+
+        b.Key(Key.T);
+        Same("PaintBrush", "Brush  1");
+        Same("PaintFine", "Fine  5");
+        b.Key(Key.D4);
+        b.Drag(b.At(4, 12), b.At(7, 15));
+        Assert.True(Tool(b).Pick?.FromMap);
+        Same("PaintStamp", "Stamp  4");
+        Same("StampGround", "Ground  5");
+        Same("StampThings", "Things  7");
+        b.Key(Key.D6);
+        Assert.False(Tool(b).WithCells);
+        NoKeyTwice();
+        b.Key(Key.D1);
+        NoKeyTwice();
+        b.Key(Key.E);
+        NoKeyTwice();
+
+        void Same(string control, string tip) => Assert.Equal(tip, ToolTip.GetTip(b.Get<Control>(control)));
+        void NoKeyTwice()
+        {
+            var keys = b.Window.Acts.Where(a => a.WhyNot() != "").SelectMany(a => a.Keys).ToList();
+            Assert.Equal(keys.Count, keys.Distinct().Count());
+        }
+    });
+
+    /// <summary>All that is seen lies within its strip, nothing lies over anything else, and no word or number is cut.</summary>
+    private static void AssertFits(Control strip, double width)
+    {
+        strip.UpdateLayout();
+        var parts = strip.GetLogicalChildren().OfType<Control>().Where(c => c.IsVisible).ToArray();
+        double end = 0;
+        foreach (var part in parts)
+        {
+            double left = part.TranslatePoint(default, strip)!.Value.X;
+            Assert.True(left >= end, $"{part.Name} lies over the one before");
+            end = left + part.Bounds.Width;
+        }
+        Assert.True(end <= width, $"{end} is more than {width}");
+        AssertWhole(strip);
+    }
+
+    private static void AssertWhole(Control all)
+    {
+        foreach (var text in all.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible && t.Text is { Length: > 0 }))
+        {
+            Assert.True(text.DesiredSize.Width <= text.Bounds.Width + text.Margin.Left + text.Margin.Right + 0.6, "cut: " + text.Text);
+            var free = new TextBlock
+            {
+                Text = text.Text, FontSize = text.FontSize, FontWeight = text.FontWeight, FontFamily = text.FontFamily,
+            };
+            free.Measure(Avalonia.Size.Infinity);
+            Assert.True(text.TextWrapping != default || free.DesiredSize.Width <= text.Bounds.Width + 0.6, "cut: " + text.Text);
+        }
+        foreach (var number in all.GetVisualDescendants().OfType<TextPresenter>().Where(t => t.IsEffectivelyVisible))
+        {
+            double room = number.FindAncestorOfType<ScrollContentPresenter>()!.Bounds.Width;
+            Assert.True(number.TextLayout.Width <= room + 0.6, "cut: " + number.Text);
+        }
+    }
+
+    [Theory, InlineData(920), InlineData(1059), InlineData(1060)]
+    public Task Every_state_of_the_strip_fits(int width) => With("blend", (b, _) =>
+    {
+        b.Size(width);
+        b.Key(Key.T);
+        var strip = b.Get<PaintStrip>("PaintOptions");
+        foreach (string box in (string[])["PaintSoft", "PaintStrength", "PaintAlike"])
+            b.Get<NumericUpDown>(box).Value = 100;
+        b.Get<NumericUpDown>("PaintSize").Value = 50;
+        Look("brush-corners", "PaintBrush Swatch PaintSize PaintSoft PaintStrength PaintFine");
+        Assert.False(b.Get<NumericUpDown>("PaintSoft").IsEnabled);
+        Assert.Equal("Only with Fine", ToolTip.GetTip(b.Get<NumericUpDown>("PaintStrength")));
+        b.Key(Key.D5);
+        Assert.True(b.Get<NumericUpDown>("PaintSoft").IsEnabled);
+        Look("brush-fine", "Swatch PaintSize PaintSoft PaintStrength PaintFine");
+        b.Click(Near(b, -4, -4), keys: Alt);
+        Look("brush-taken", "Swatch PaintSize PaintSoft PaintStrength PaintFine");
+        b.Key(Key.D2);
+        Look("area", "Swatch PaintSoft PaintStrength PaintFine");
+        b.Key(Key.D3);
+        Look("fill", "Swatch PaintAlike PaintStrength PaintFine");
+        b.Key(Key.D4);
+        Look("stamp-empty", "PaintSoft");
+        b.Drag(Near(b, -4, -4), Near(b, -2, -2));
+        Look("stamp-map", "PaintSoft StampGround StampCells StampThings");
+        return Task.CompletedTask;
+
+        void Look(string name, string seen)
+        {
+            b.Picture($"strip-{width}-{name}");
+            AssertFits(strip, width - 24);
+            string[] all = ["Swatch", "PaintSize", "PaintSoft", "PaintStrength", "PaintAlike", "PaintFine",
+                "StampGround", "StampCells", "StampThings"];
+            Assert.Equal(all.Where(seen.Split(' ').Contains), all.Where(n => b.Get<Control>(n).IsEffectivelyVisible));
+            Assert.True(b.Get<Control>("RedoButton").TranslatePoint(new(b.Get<Control>("RedoButton").Bounds.Width, 0), b.Window)!.Value.X
+                <= b.Get<Control>("SaveButton").TranslatePoint(default, b.Window)!.Value.X, "the buttons lie over each other");
+        }
+    });
+
+    [Fact]
+    public Task On_a_ground_of_pieces_there_is_no_fine_and_the_words_fit_too() => With("mud", async (b, _) =>
+    {
+        b.Size(920);
+        b.Key(Key.T);
+        Assert.False(b.Get<Control>("PaintFine").IsEffectivelyVisible);
+        Assert.True(b.Get<NumericUpDown>("PaintSoft").IsEnabled);
+        b.Click(Near(b, -4, -4), keys: Alt);
+        Assert.Equal("From here", ToolTip.GetTip(b.Get<Control>("Swatch")));
+        AssertFits(b.Get<PaintStrip>("PaintOptions"), 896);
+        await b.Texture("Original");
+        Assert.Equal("Original", ToolTip.GetTip(b.Get<Control>("Swatch")));
+        b.Size(920, 520);
+        b.Get<TabControl>("RightTabs").SelectedItem = b.Get<TabItem>("BackgroundsTab");
+        b.Window.UpdateLayout();
+        b.Picture("backgrounds-250");
+        Assert.Equal(250, b.Get<Border>("RightSide").Bounds.Width);
+        AssertWhole(b.Get<Border>("RightSide"));
+        double[] tabs = [.. b.Get<TabControl>("RightTabs").GetLogicalChildren().OfType<TabItem>().Select(t => t.Bounds.Top)];
+        Assert.Single(tabs.Distinct());
+        double[] left = [.. b.Get<TabControl>("LeftTabs").GetLogicalChildren().OfType<TabItem>().Select(t => t.Bounds.Top)];
+        Assert.Single(left.Distinct());
+    });
+
+    [Fact]
+    public Task The_brackets_change_size_and_soft_edge() => With("mud", (b, _) =>
+    {
+        b.Key(Key.T);
+        b.Key(Key.OemCloseBrackets);
+        Assert.Equal(6, Tool(b).Size);
+        b.Key(Key.OemOpenBrackets);
+        b.Key(Key.OemOpenBrackets);
+        Assert.Equal(4, Tool(b).Size);
+        b.Key(Key.OemCloseBrackets, Shift);
+        Assert.Equal((4, 60), (Tool(b).Size, Tool(b).Soft));
+        b.Key(Key.D4);
+        b.Key(Key.OemCloseBrackets, Shift);
+        b.Key(Key.OemCloseBrackets);
+        Assert.Equal((4, 60, 10), (Tool(b).Size, Tool(b).Soft, Tool(b).StampSoft));
+        // the cells have a size of their own
+        b.Key(Key.B);
+        b.Key(Key.OemCloseBrackets);
+        Assert.Equal((2, 4), (b.Map.Tools.Cells.Size, Tool(b).Size));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task A_tip_at_the_bottom_leaves_its_button_free() => With("mud", (b, _) =>
+    {
+        foreach (string name in (string[])["WholeButton", "TrueSizeButton", "InButton"])
+        {
+            var button = b.Get<Button>(name);
+            b.Move(button.TranslatePoint(new(10, 10), b.Window)!.Value);
+            ToolTip.SetIsOpen(button, true);
+            Dispatcher.UIThread.RunJobs();
+            var tip = b.Window.GetVisualDescendants().OfType<OverlayPopupHost>().Single();
+            Assert.True(tip.Bounds.Bottom <= button.TranslatePoint(default, b.Window)!.Value.Y, $"{tip.Bounds} lies over {name}");
+            ToolTip.SetIsOpen(button, false);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_strip_is_as_it_was_the_next_time() => Headless.Run(async () =>
+    {
+        using var client = TinyClient.WithGrounds(TinyKind.Json);
+        using var folder = new TestFolder();
+        for (int time = 0; time < 2; time++)
+        {
+            using var b = new WindowFixture(client.Folder, folder.Path, realDialogs: true);
+            await b.Open("blend");
+            b.Key(Key.T);
+            if (time == 0)
+            {
+                b.Get<NumericUpDown>("PaintSize").Value = 7;
+                b.Key(Key.D5);
+                b.Get<NumericUpDown>("PaintStrength").Value = 60;
+                b.Key(Key.D2);
+            }
+            Assert.Equal((PaintShape.Area, 7, 60, true), (Tool(b).Shape, Tool(b).Size, Tool(b).Strength, Tool(b).Fine));
+            Assert.True(b.Get<ToggleButton>("PaintArea").IsChecked);
+            await b.Close();
+        }
+    });
+}

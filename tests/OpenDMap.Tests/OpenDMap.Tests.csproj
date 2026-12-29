@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- The tests are over before compiling everything a second time pays off. -->
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <Using Include="Xunit" />
+    <Using Include="OpenDMap.Tests.Waiting" Static="true" />
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="../../src/OpenDMap.App/OpenDMap.App.csproj" />
+    <ProjectReference Include="../../src/OpenDMap.Rendering/OpenDMap.Rendering.csproj" />
+  </ItemGroup>
+</Project>

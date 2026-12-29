@@ -1,0 +1,93 @@
+using Avalonia.Controls;
+using Avalonia.Input;
+
+namespace OpenDMap.App;
+
+/// <summary>Something the user can do. Its button or menu entry, its tip and its keys all come from here.</summary>
+/// <param name="WhyNot">
+/// Gives null if it can be done now, and an empty text if it has no meaning now; then its keys may belong to another act.
+/// </param>
+internal sealed record Act(string Name, Func<string?> WhyNot, Action Do, KeyGesture[] Keys)
+{
+    /// <summary>What it would do right now, such as "Undo Place".</summary>
+    public Func<string?>? Now { get; init; }
+    /// <summary>These keys also work while something is typed.</summary>
+    public bool InText { get; init; }
+    /// <summary>Also while the mouse is dragging.</summary>
+    public bool InDrag { get; init; }
+    /// <summary>A list that has the focus keeps these keys.</summary>
+    public bool NotInLists { get; init; }
+
+    public string Tip() => $"{Now?.Invoke() ?? Name}  {string.Join("+", Keys[0].ToString().Split('+').Select(Text))}";
+
+    private static string Text(string key) =>
+        key switch { "OemPlus" => "+", "OemMinus" => "-", ['D', >= '0' and <= '9'] => key[1..], _ => key };
+}
+
+/// <summary>All that can be done, with the controls that do it.</summary>
+internal sealed class ActList
+{
+    public const string StillBusy = "Still busy", NoMap = "No map open";
+
+    private readonly List<Act> acts = [];
+    private readonly List<(Control Control, Act Act)> controls = [];
+
+    public IReadOnlyList<Act> All => acts;
+    /// <summary>Why the act can't be done now.</summary>
+    public event Action<string>? Refused;
+
+    /// <param name="control">Null if a panel has the button and sees to it by itself.</param>
+    public Act Add(Control? control, string name, Func<string?> whyNot, Action action, string keys,
+        bool inText = false, bool inDrag = false, bool notInLists = false, Func<string?>? now = null)
+    {
+        var act = new Act(name, whyNot, action, KeysOf(keys)) { InText = inText, InDrag = inDrag, NotInLists = notInLists, Now = now };
+        acts.Add(act);
+        if (control is not null)
+            Tie(control, act);
+        return act;
+    }
+
+    private static KeyGesture[] KeysOf(string keys) => [.. keys.Split(' ').Select(KeyGesture.Parse)];
+
+    /// <summary>One more control for the same act.</summary>
+    public void Tie(Control control, Act act)
+    {
+        controls.Add((control, act));
+        if (control is MenuItem item)
+        {
+            item.InputGesture = act.Keys[0];
+            item.Click += (_, _) => Use(act);
+        }
+        else if (control is Button button and not CheckBox)
+            button.Click += (_, _) => Use(act);
+    }
+
+    public void Use(Act act)
+    {
+        if (act.WhyNot() is { } why)
+            Refused?.Invoke(why);
+        else
+            act.Do();
+    }
+
+    /// <summary>The first act that has these keys and a meaning now.</summary>
+    public Act? Find(KeyEventArgs e, bool dragging, bool typing, bool listed) => acts.FirstOrDefault(a =>
+        a.Keys.Any(k => k.Key == e.Key && k.KeyModifiers == e.KeyModifiers)
+        && (dragging ? a.InDrag : typing ? a.InText : !(listed && a.NotInLists)) && a.WhyNot() != "");
+
+    /// <summary>Leaves controls as they are that only have to wait, or the window would flicker with every bit of slow work.</summary>
+    public bool Calm { get; set; }
+
+    /// <summary>Turns the controls on or off. The tip of one that is off says why.</summary>
+    public void Update()
+    {
+        foreach (var (control, act) in controls)
+        {
+            string? why = act.WhyNot();
+            if (Calm && why == StillBusy)
+                continue;
+            control.IsEnabled = why is null;
+            ToolTip.SetTip(control, why is { Length: > 0 } ? why : control is MenuItem ? null : act.Tip());
+        }
+    }
+}

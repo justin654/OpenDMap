@@ -1,0 +1,264 @@
+namespace OpenDMap.Editing;
+
+public enum PaintShape { Brush, Area, Fill, Stamp }
+
+/// <summary>Paints the ground. The right button brings the original back or puts the stamp away. Alt takes from the map.</summary>
+public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
+{
+    private sealed record Stroke(PaintStroke Brush, GroundPaint Before, bool Corners, EditGroup Edits, OwnThing? Own);
+
+    /// <summary>A file counts the parts of a tile in one byte.</summary>
+    private const int MostParts = byte.MaxValue;
+    private const string TooManyText = "Too many textures here";
+
+    private ToolPoint start;
+    private bool picking;
+    private Stroke? stroke;
+    private (double X, double Y) last;
+    /// <summary>
+    /// <see cref="Source"/> is ground "from here": the first press after taking it says how far that is moved, as <see cref="moved"/>.
+    /// </summary>
+    private bool fromHere;
+    private PaintSource? moved;
+
+    /// <summary>Null if the map has no ground to paint on.</summary>
+    public GroundPixels? Pixels { get; set; }
+    private PaintBase? Ground => Pixels?.Base;
+    /// <summary>Waits for the colours that Fill goes by; for a background thread. Without it each fill works them out anew.</summary>
+    public Func<CancellationToken, GroundColours>? Colours { get; set; }
+
+    public PaintShape Shape
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            Finish();
+            field = value;
+        }
+    }
+
+    /// <summary>What the left button paints. Null is the original.</summary>
+    public PaintSource? Source
+    {
+        get;
+        set
+        {
+            if (Equals(field, value))
+                return;
+            field = value;
+            Own = null;
+            fromHere = false;
+            moved = null;
+        }
+    }
+
+    /// <summary>The map may not have it, so whatever is painted with it brings it along.</summary>
+    public OwnThing? Own { get; set; }
+    /// <summary>What the panel calls it, for Undo.</summary>
+    public string SourceName { get; set; } = "";
+    public GroundPick? Pick { get; set; }
+    public const int MaxSize = CellTool.MaxSize;
+    public int Size { get; set => field = Math.Clamp(value, 1, MaxSize); } = 5;
+    public int Soft { get; set; } = 50;
+    public int StampSoft { get; set; }
+    public int Strength { get; set; } = 100;
+    public int Alike { get; set; } = 20;
+    /// <summary>Pixels instead of corners on a blended ground.</summary>
+    public bool Fine { get; set; }
+    // what a stamp from a map puts down
+    public bool WithGround { get; set; } = true;
+    public bool WithCells { get; set; } = true;
+    public bool WithThings { get; set; } = true;
+    public bool Blended => Ground?.Stamp.Blended == true;
+
+    /// <summary>A source was taken from the map; <see cref="Source"/> has it already.</summary>
+    public event Action<PaintSource?>? Picked;
+    /// <summary>Null when the stamp is put away.</summary>
+    public event Action<GroundPick?>? PickedUp;
+    /// <summary>
+    /// Slow work with its name for Undo. An <see cref="InvalidOperationException"/> has a text for the user. Nobody listens: it runs at
+    /// once.
+    /// </summary>
+    public event Action<string, Func<MapState, CancellationToken, MapState>>? Work;
+
+    public override void Down(ToolPoint at)
+    {
+        if (Active)
+            return;
+        if (Shape == PaintShape.Stamp && at.Right)
+            PutAway();
+        else if (Shape != PaintShape.Stamp && at.Alt)
+            TakeAt(at);
+        else if (WhyNot() is { } reason)
+            Refuse(reason);
+        else
+        {
+            if (Shape == PaintShape.Brush)
+                Begin(at);
+            start = at;
+            picking = Pick is null || at.Alt;
+            Active = true;
+        }
+        ShowPlace(at);
+    }
+
+    private string? WhyNot() => Ground is null ? "This map's ground is missing"
+        : Shape == PaintShape.Stamp && Pick?.FromMap == true && !(WithGround || WithCells || WithThings) ? "Nothing ticked"
+        : Editor.State.Paint?.Under.Fits(Ground.Stamp) == false ? "The painted ground has another size than this client's" : null;
+
+    public override void Move(ToolPoint at)
+    {
+        if (stroke is not null)
+            Draw(OnGround(at));
+        ShowPlace(at);
+    }
+
+    public override void Up(ToolPoint at)
+    {
+        if (!Active)
+            return;
+        if (stroke is not null)
+            Draw(OnGround(at));
+        Active = false;
+        switch (Shape)
+        {
+            case PaintShape.Brush: EndStroke(keep: true); break;
+            case PaintShape.Area: PaintArea(Between(start, at)); break;
+            case PaintShape.Fill: Fill(); break;
+            case PaintShape.Stamp when picking:
+                if ((at.X, at.Y) != (start.X, start.Y)) // a click takes nothing
+                    PickUp(Between(start, at));
+                break;
+            default: PutDown(at); break;
+        }
+        ShowPlace(at);
+    }
+
+    /// <summary>Between two strokes it puts the stamp away.</summary>
+    public override void Cancel()
+    {
+        if (!Active && Shape == PaintShape.Stamp)
+            PutAway();
+        End(keep: false);
+    }
+
+    public override void Finish() => End(keep: true);
+
+    private void End(bool keep)
+    {
+        Active = false;
+        EndStroke(keep);
+        Show(ToolPreview.None);
+    }
+
+    private (double X, double Y) OnGround(ToolPoint at) => (at.X - Ground!.Place.Left, at.Y - Ground.Place.Top);
+
+    private bool HasGround(ToolPoint at) =>
+        Ground!.Place is var place && at.X >= place.Left && at.X < place.Right && at.Y >= place.Top && at.Y < place.Bottom;
+
+    public bool TakeAt(ToolPoint at)
+    {
+        if ((WhyNot() ?? (HasGround(at) ? null : "No ground here")) is { } reason)
+        {
+            Refuse(reason);
+            return false;
+        }
+        var (x, y) = OnGround(at);
+        var there = Pixels!.At(Editor.State.Paint, x, y);
+        Source = there ?? PaintEdits.OwnGround(Ground!.Stamp) with { X = (int)x, Y = (int)y };
+        fromHere = there is null;
+        moved = null;
+        Picked?.Invoke(Source);
+        return true;
+    }
+
+    private PaintSource? SourceAt(ToolPoint at)
+    {
+        if (at.Right)
+            return null;
+        if (!fromHere || moved is not null)
+            return moved ?? Source;
+        var (x, y) = OnGround(at);
+        return Source! with { X = Source.X - (int)Math.Floor(x), Y = Source.Y - (int)Math.Floor(y) };
+    }
+
+    /// <summary>From now on the source stays moved as it was for this press.</summary>
+    private void KeepMoved(ToolPoint at)
+    {
+        if (fromHere && !at.Right)
+            moved = SourceAt(at);
+    }
+
+    private void PickUp(CellRect area)
+    {
+        area = CellEdits.OnMap(Editor.State, area);
+        int wide = area.Right - area.Left + 1, high = area.Bottom - area.Top + 1;
+        if (wide > GroundPick.MaxCells || high > GroundPick.MaxCells)
+            Refuse("That is too large to pick up");
+        else if (wide > 0 && high > 0)
+        {
+            Pick = GroundPick.Of(Editor.State, Ground!, area, Pixels!.Files);
+            PickedUp?.Invoke(Pick);
+        }
+    }
+
+    private void PutAway()
+    {
+        if (Pick is null)
+            return;
+        Pick = null;
+        PickedUp?.Invoke(null);
+    }
+
+    private void PutDown(ToolPoint at)
+    {
+        var pick = Pick!;
+        if (WithThings && !Allowed(pick.Things.Things.Select(t => t.Thing)))
+            return;
+        var (x, y) = CellOf(pick, at);
+        var before = Editor.State;
+        // the ticks are only for what comes from a map
+        var parts = (WithGround || !pick.FromMap ? StampParts.Ground : 0) | (WithCells ? StampParts.Cells : 0)
+            | (WithThings ? StampParts.Things : 0);
+        var after = StampEdits.Stamp(before, Pixels!, pick, x, y, StampSoft, parts);
+        if (after.Paint is { } paint && TooMany(Ground!, before.Paint ?? GroundPaint.None(Ground!.Stamp), paint))
+            Refuse(TooManyText);
+        else
+            Editor.Apply("Stamp", _ => after);
+    }
+
+    private (int X, int Y) CellAt(ToolPoint at) => Editor.State.Places.CellAt(at.X, at.Y);
+
+    private (int X, int Y) CellOf(GroundPick pick, ToolPoint at)
+    {
+        var (x, y) = CellAt(at);
+        return (x - pick.CellsX / 2, y - pick.CellsY / 2);
+    }
+
+    /// <summary>It may reach beyond the map, where often ground is too.</summary>
+    private CellRect Between(ToolPoint a, ToolPoint b)
+    {
+        var (from, to) = (CellAt(a), CellAt(b));
+        return new(Math.Min(from.X, to.X), Math.Min(from.Y, to.Y), Math.Max(from.X, to.X), Math.Max(from.Y, to.Y));
+    }
+
+    private void ShowPlace(ToolPoint at) => Show(WhyNot() is not null ? ToolPreview.None : Shape switch
+    {
+        PaintShape.Brush => ToolPreview.None with { Brush = BrushAt(at) },
+        PaintShape.Stamp when Pick is { } pick && !(Active ? picking : at.Alt) && CellOf(pick, at) is var (x, y) =>
+            ToolPreview.None with { Stamp = new(pick, x, y) },
+        PaintShape.Area or PaintShape.Stamp when Active => ToolPreview.None with { Area = Between(start, at) },
+        _ => ToolPreview.None with { Area = Between(at, at) },
+    });
+
+    private BrushShape BrushAt(ToolPoint at)
+    {
+        var (x, y) = OnGround(at);
+        double width = Size * MapGeometry.CellWidth;
+        var from = at.Shift && !Active ? LastEnd<(double X, double Y)>() : null;
+        bool corners = stroke?.Corners ?? !Fine && With(Source) is var (paint, number) && CornerPaint.Takes(paint, number);
+        return new(x, y, width, Soft / 100.0, corners ? CornerPaint.Under(Ground!, from, x, y, width) : [], from);
+    }
+}

@@ -1,0 +1,36 @@
+using OpenDMap.Editing;
+using SkiaSharp;
+
+namespace OpenDMap.Rendering;
+
+/// <summary>The map pixel at the top left, and how many screen pixels a map pixel takes.</summary>
+public readonly record struct MapWindow(double X, double Y, double Zoom, int Width, int Height)
+{
+    internal double Right => X + Width / Zoom;
+    internal double Bottom => Y + Height / Zoom;
+    public int ScreenX(double x) => (int)Math.Round((x - X) * Zoom);
+    public int ScreenY(double y) => (int)Math.Round((y - Y) * Zoom);
+    /// <summary>Edges are rounded one by one, so pictures that touch on the map touch on the screen.</summary>
+    public SKRectI Screen(SKRectI r) => Screen(r.Left, r.Top, r.Right, r.Bottom);
+    internal SKRectI Screen(double left, double top, double right, double bottom) =>
+        new(ScreenX(left), ScreenY(top), ScreenX(right), ScreenY(bottom));
+    public (double X, double Y) MapAt(double x, double y) => (X + x / Zoom, Y + y / Zoom);
+    public static MapWindow Around(double x, double y, double zoom, int width, int height) =>
+        new(x - width / 2.0 / zoom, y - height / 2.0 / zoom, zoom, width, height);
+    public bool Sees(SKRectI r) => r.Right > X && r.Bottom > Y && r.Left < Right && r.Top < Bottom;
+
+    /// <summary>From cells to the screen; a cell's top corner is at its whole numbers.</summary>
+    internal SKMatrix CellMatrix(MapGeometry places)
+    {
+        float right = (float)(MapGeometry.CellWidth / 2 * Zoom), down = (float)(MapGeometry.CellHeight / 2 * Zoom);
+        return new(right, -right, (float)((places.PixelWidth / 2 - X) * Zoom), down, down, (float)(-Y * Zoom), 0, 0, 1);
+    }
+
+    /// <summary>Right and bottom are the first cells beyond.</summary>
+    internal bool SeesCells(MapGeometry places, int left, int top, int right, int bottom)
+    {
+        const int wide = MapGeometry.CellWidth / 2, high = MapGeometry.CellHeight / 2;
+        int middle = places.PixelWidth / 2;
+        return Sees(new(middle + (left - bottom) * wide, (left + top) * high, middle + (right - top) * wide, (right + bottom) * high));
+    }
+}

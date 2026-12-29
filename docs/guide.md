@@ -1,0 +1,178 @@
+# Guide
+
+Nothing in the client changes until you press **Install**. Your work goes into a project, a file of its own (`.odmap`).
+
+## Open a map
+
+1. **Open a client folder…**: the folder with `Conquer.exe`. The last one opens by itself the next time.
+2. Pick a map by its name or number.
+
+Move the view by dragging with **Move view** (H), or with any tool by dragging with the middle button. The mouse wheel zooms.
+A click on the small map goes there.
+
+## Paint a road
+
+1. Take **Paint** (T). The client's textures open at the left.
+2. Click a texture. **On this map** shows only those the map has already.
+3. Drag with **Brush** over the map. For a straight piece click where it begins, then hold Shift and click where it ends.
+
+The right button brings the original ground back. **Size** is in cells, **Soft edge** and **Strength** in percent.
+
+- **Area** paints a rectangle, **Fill** all ground of the same colour that touches. **Alike** says how much the colour may differ,
+  and with Shift it fills everywhere on the map.
+- Alt+click takes the texture from the map.
+- **Empty**, beside the textures, makes a hole. The backgrounds show through it.
+- Some maps have blended ground. There a texture goes to corners 64 pixels apart and fades by itself. **Fine** paints pixels
+  there too.
+
+Paint changes only what is seen. Cells stay blocked or free as they are.
+
+## Copy a piece of ground
+
+1. Take **Paint**, then **Stamp**, and drag over the piece. It can come from another map of the same client.
+2. Click where it should go. The right button puts the stamp away, Alt+drag picks up another piece.
+
+**Ground**, **Cells** and **Things** say what comes along. A piece can be up to 100 cells wide and high.
+
+## Place things
+
+**Place** (P) opens the library: the client's pictures, scenes, effects and sounds. Click one, then click on the map as often as
+you like. The right button stops. Or drag one from the library onto the map.
+
+With **Select** (V):
+
+| | |
+|---|---|
+| Select | Click, or drag a box. Click again for the thing below. Shift adds |
+| Move | Drag. Arrow keys: one cell. Shift+arrow: ten. Ctrl+arrow: one pixel |
+| Copy | Ctrl+drag, or Ctrl+C and Ctrl+V, also into another map |
+| Change numbers | **Properties**, then Enter |
+
+Effects and sounds are hidden at first. Turn them on under **View**.
+
+## Your own picture as an object
+
+1. Drop a picture on the map, or press Ctrl+P. PNG, JPEG, GIF, BMP, WebP, DDS and TGA can be read.
+2. Choose **Object**. Drag the cross to where the picture touches the ground.
+3. **Import**, then click on the map.
+
+- A GIF moves, with up to 16 pictures. So do several files with **One animation**.
+- **See-through** makes one colour of the picture clear: choose **pick** and click that colour.
+- **Lying** objects lie flat below the players. Only maps with file format 1006 can hold them; the format stands under **View**.
+
+It stays in the library under **Own**. The right button there deletes it, if the map doesn't use it any more.
+
+## Your own picture on the ground
+
+Press Ctrl+P and choose:
+
+- **Texture** to paint with it. It repeats, and its edges are made to fit.
+- **Stamp** to put it down as it is, once with every click.
+- **Ground picture** to lay it over the whole ground.
+
+## Put a sky behind an island
+
+1. **Menu**, **New map…**, with the ground **Empty**. Or make holes in a map with **Paint** and **Empty**.
+2. Paint the island.
+3. Open **Backgrounds** at the right, then **Add…**. Choose a sky, or **Import…** for a picture of your own.
+4. **Menu**, **Block where there is no ground** (Ctrl+K), so that nobody walks on the sky.
+
+**Speed** says how fast the background goes along when the view moves: 100 is as fast as the ground, less looks further away.
+**Moves** lets it drift by itself.
+
+In the list the front one is on top. Move a background above **Ground** to lay it over the ground.
+
+## Blocked cells, heights and ground types
+
+| Tool | Left button | Right button |
+|---|---|---|
+| **Blocked** (B) | blocks | frees |
+| **Heights** (E) | sets, raises or lowers the height | sets 0, or the other way round |
+| **Ground types** (G) | sets the type | sets 0 |
+
+**Brush**, **Area** and **Fill** work as with Paint. With **Heights** and **Ground types** Alt+click takes the value of a cell.
+
+Players jump over a blocked strip that is one cell wide. To close an area off, make it wider than a jump.
+
+A ground type is a number each cell has. The bottom line shows the one under the mouse, and **View**, **Ground types** shows all of
+them in colours.
+
+Buildings and bridges have cells of their own, which cover the map's. What you change there counts only once the building is gone.
+
+## Exits
+
+**Place an exit** (X), then click a cell. Each exit has a number under **Properties**. Where it leads is set on the server.
+
+## Make a new map
+
+In the **Menu**:
+
+- **New map…** makes an empty one, or one on the ground of another map.
+- **Copy under a new number…** copies the open map with all your changes and leaves the first one as it is.
+
+The game shows no small map and no name for a new number.
+
+## Put the map into your client
+
+1. **Check** (F8) lists what may be wrong. Click a line to go there.
+2. **Install…** (Ctrl+I) shows every file it will change, then does it.
+3. Restart the game.
+
+The painted map gets a ground of its own. Other maps on the same ground keep the old one.
+
+**Export…** (Ctrl+E) writes the same files into a folder or a ZIP file, to pass the map on.
+
+## Undo an install
+
+Press **Put back** right after it. Later: **Menu**, **Installs…**, choose the install, then **Put the old files back**.
+
+The old files are kept in the folder `OpenDMap` inside the client. Without that folder they can't be put back.
+
+## Give the map to your server
+
+**Menu**, **Export for a server…** writes the one `.DMap` file a server needs, with cells and exits. The server needs it after
+every change to them, or it won't agree with the client about blocked cells. The number of a new map isn't in that file.
+
+## Go back
+
+Ctrl+Z undoes, Ctrl+Y does it again. **Menu**, **History** lists all steps: click one to go there.
+
+After a crash, work that was not saved is offered the next time. **Menu**, **Bring back unsaved work…** shows it too.
+
+## All keys
+
+| | |
+|---|---|
+| Move view, Select, Place, Paint | H, V, P, T |
+| Blocked cells, Heights, Ground types | B, E, G |
+| Place an exit | X |
+| **Paint and cells:** Brush, Area, Fill | 1, 2, 3 |
+| **Paint:** Stamp, Fine | 4, 5 |
+| **Heights:** Set, Raise, Lower | 4, 5, 6 |
+| **Stamp from a map:** Ground, Cells, Things | 5, 6, 7 |
+| Size | `[` and `]` |
+| Soft edge | Shift+`[` and Shift+`]` |
+| Stop, put the stamp away, let go of the selection | Esc |
+| Undo, Redo, History | Ctrl+Z, Ctrl+Y, Ctrl+H |
+| Cut, Copy, Paste, Duplicate | Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D |
+| Select all, Delete | Ctrl+A, Delete |
+| Import pictures | Ctrl+P |
+| Add background | Ctrl+B |
+| Move a background in the list up, down | Alt+Up, Alt+Down |
+| Block where there is no ground | Ctrl+K |
+| Save, Save as, Open project | Ctrl+S, Ctrl+Shift+S, Ctrl+O |
+| New map, Copy under a new number | Ctrl+N, Ctrl+Shift+N |
+| Check, Install, Installs | F8, Ctrl+I, Ctrl+Shift+I |
+| Export, Export for a server | Ctrl+E, Ctrl+Shift+E |
+| Open a client folder | Ctrl+Shift+O |
+| Bring back unsaved work | Ctrl+Shift+B |
+| Find, Go to a cell, Missing | Ctrl+F, Ctrl+G, Ctrl+M |
+| Whole map, True size | Home, Ctrl+0 |
+| Zoom in, Zoom out | +, - |
+| Move the view | Arrow keys, or Space and drag |
+| **View:** Grid, Blocked | Shift+R, Shift+B |
+| **View:** Heights, Ground types | Shift+E, Shift+G |
+| **View:** Backgrounds, Ground | Shift+1, Shift+2 |
+| **View:** Lying objects, Standing objects and scenes | Shift+3, Shift+4 |
+| **View:** Animate, Exits, Effects, Sounds | Shift+5, Shift+6, Shift+7, Shift+8 |
+| Guide, About | F1, Shift+F1 |

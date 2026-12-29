@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="src/OpenDMap.App/OpenDMap.App.csproj" />
+  <Project Path="src/OpenDMap.Client/OpenDMap.Client.csproj" />
+  <Project Path="src/OpenDMap.Editing/OpenDMap.Editing.csproj" />
+  <Project Path="src/OpenDMap.Formats/OpenDMap.Formats.csproj" />
+  <Project Path="src/OpenDMap.Rendering/OpenDMap.Rendering.csproj" />
+  <Project Path="tests/OpenDMap.Tests/OpenDMap.Tests.csproj" />
+</Solution>

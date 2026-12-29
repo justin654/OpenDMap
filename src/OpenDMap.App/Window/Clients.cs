@@ -1,0 +1,146 @@
+using Avalonia.Controls;
+using OpenDMap.Client;
+using OpenDMap.Editing;
+
+namespace OpenDMap.App;
+
+/// <summary>Opens and closes client folders, and gives the panels what is gathered from the one that is open.</summary>
+internal sealed class Clients(MainWindow window, Settings settings)
+{
+    public OpenClient? Open { get; private set; }
+
+    public async Task Pick()
+    {
+        if (await window.Dialogs.PickClient(window, Open?.Files.Root ?? settings.Clients.FirstOrDefault()) is { } path)
+            await OpenFolder(path);
+    }
+
+    public async Task OpenFolder(string folder)
+    {
+        window.ShowMessage("Opening the client…", folder);
+        OpenClient opened;
+        try
+        {
+            opened = await Task.Run(() => new OpenClient(folder));
+        }
+        catch (Exception e) when (Problems.ForUser(e))
+        {
+            await window.SayWhy("This folder can't be opened", e.Message);
+            return;
+        }
+        if (window.Commands.Closing || !await window.Projects.MayLeave()) // closing: that asks by itself
+        {
+            window.Projects.RunInBackground(opened.Dispose);
+            window.Hint(null);
+            return;
+        }
+        window.Projects.Close();
+        Close();
+        Show(opened);
+        if (await Task.Run(new Installer(opened.Files).Unfinished) is not null && !window.Commands.Closing)
+            await window.Installing.ShowInstalls();
+        if (!window.Commands.Closing)
+            await window.Projects.OfferLost(again: false);
+    }
+
+    private void Show(OpenClient opened)
+    {
+        Open = opened;
+        window.ShowPictures();
+        _ = ShowLibrary(opened);
+        _ = ShowTextures(opened);
+        string root = opened.Files.Root;
+        settings.Opened(root);
+        window.OpenButton.Classes.Remove("accent"); // it was the first step, and that is done
+        window.ClientText.Text = root;
+        ToolTip.SetTip(window.ClientText, root);
+        window.Maps.Clear();
+        window.Maps.Maps = opened.Maps;
+        window.LeftTabs.SelectedIndex = 0;
+        window.Hint(null);
+        ShowMapCount();
+        window.UpdateState(); // without a client the box can't take the focus
+        window.Maps.Find();
+    }
+
+    private async Task ShowLibrary(OpenClient from)
+    {
+        var (found, problem) = await Gathered(from.Library, "The client's maps could not be looked through");
+        if (Open == from)
+        {
+            window.Things.Problem = problem;
+            window.Things.Library = found;
+            window.BackgroundPanel.Library = found;
+        }
+    }
+
+    private async Task ShowTextures(OpenClient from)
+    {
+        var (found, problem) = await Gathered(from.Textures, "The client's textures could not be looked through");
+        if (Open == from)
+        {
+            window.Textures.Problem = problem;
+            window.Painting.Textures = found;
+        }
+    }
+
+    private static async Task<(T? Found, string? Problem)> Gathered<T>(Task<T> gathering, string whatFailed) where T : class
+    {
+        try
+        {
+            return (await gathering, null);
+        }
+        catch (Exception e) when (Problems.ForUser(e))
+        {
+            return (null, $"{whatFailed}: {e.GetBaseException().Message}");
+        }
+    }
+
+    /// <summary>Its files stay open until nothing reads from them any more.</summary>
+    public void Close()
+    {
+        var (old, reading) = (Open, window.Projects.Reading);
+        old?.Stop();
+        Open = null;
+        window.Things.Library = null;
+        window.Things.Problem = null;
+        window.BackgroundPanel.Library = null;
+        window.Textures.Problem = null;
+        window.Painting.Textures = null;
+        window.Painting.Forget();
+        window.ShowPictures();
+        window.Maps.Maps = [];
+        window.Projects.RunInBackground(() =>
+        {
+            Task.WaitAny(reading);
+            old?.Dispose();
+        });
+    }
+
+    public void ShowMapCount() => window.ShowMessage($"{Open!.Maps.Count} maps", string.Join("\n", Open.Files.Problems));
+
+    /// <summary>After the client's list may have changed.</summary>
+    public async Task ReadMapsAgain()
+    {
+        var (from, map) = (Open!, window.Open);
+        from.Maps = await Task.Run(() => MapItem.All(from.Files));
+        if (map?.Item is { } item)
+            map.Item = from.Maps.FirstOrDefault(m => m.IsFile(item.File));
+        window.Maps.Maps = from.Maps;
+        window.Maps.Open = map?.Item;
+        window.Info.Show();
+    }
+
+    /// <summary>What the client's maps have in common, once they are looked through.</summary>
+    public async Task<ClientFacts> Facts()
+    {
+        var gathering = Open!.Library;
+        if (!gathering.IsCompleted)
+            window.Hint("Looking through the maps…", stay: true);
+        var found = await gathering;
+        if (window.Commands.Closing)
+            throw new OperationCanceledException(); // no dialog comes up any more
+        window.Hint(null);
+        return found.Facts;
+    }
+}

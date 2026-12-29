@@ -1,0 +1,159 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="using:OpenDMap.App"
+        x:Class="OpenDMap.App.MainWindow" Title="OpenDMap" Icon="/Assets/icon.ico" Width="1400" Height="860" MinWidth="920" MinHeight="520">
+  <Grid Name="Parts" RowDefinitions="Auto,Auto,*,Auto">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="280" MinWidth="200" MaxWidth="500" />
+      <ColumnDefinition Width="*" MinWidth="300" />
+      <ColumnDefinition Width="250" MinWidth="250" MaxWidth="500" />
+    </Grid.ColumnDefinitions>
+    <Border Name="Toolbar" Grid.ColumnSpan="3" Background="{x:Static app:Colours.Panel}" Padding="10,7">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+          <Button Name="SaveButton" Classes="tool" Content="Save" />
+          <Button Name="CheckButton" Classes="tool" Content="Check" />
+          <Button Name="ExportButton" Classes="tool" Content="Export…" />
+          <Button Name="InstallButton" Classes="tool" Content="Install…" />
+          <Button Name="MenuButton" Classes="tool" Content="Menu" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="4">
+          <ToggleButton Name="MoveButton" Classes="tool" Content="Move view" />
+          <ToggleButton Name="SelectButton" Classes="tool" Content="Select" />
+          <ToggleButton Name="PlaceButton" Classes="tool" Content="Place" />
+          <Border Width="1" Background="{x:Static app:Colours.Line}" Margin="5,4" />
+          <ToggleButton Name="PaintButton" Classes="tool" Content="Paint" />
+          <ToggleButton Name="BlockedButton" Classes="tool" Content="Blocked" />
+          <ToggleButton Name="HeightsButton" Classes="tool" Content="Heights" />
+          <ToggleButton Name="GroundTypesButton" Classes="tool" Content="Ground types" />
+          <Border Width="1" Background="{x:Static app:Colours.Line}" Margin="5,4" />
+          <Button Name="UndoButton" Classes="tool" Content="Undo" />
+          <Button Name="RedoButton" Classes="tool" Content="Redo" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{x:Static app:Colours.List}" Padding="12,0" Height="38">
+      <StackPanel Orientation="Horizontal" Spacing="14">
+        <app:CellStrip x:Name="CellOptions" IsVisible="False" />
+        <app:PaintStrip x:Name="PaintOptions" IsVisible="False" />
+        <StackPanel Name="ThingOptions" Orientation="Horizontal" Spacing="4" IsVisible="False">
+          <Button Name="CutButton" Classes="tool" Content="Cut" />
+          <Button Name="CopyButton" Classes="tool" Content="Copy" />
+          <Button Name="PasteButton" Classes="tool" Content="Paste" />
+          <Button Name="DuplicateButton" Classes="tool" Content="Duplicate" />
+          <Button Name="DeleteButton" Classes="tool" Content="Delete" />
+          <Border Width="1" Background="{x:Static app:Colours.Line}" Margin="5,4" />
+          <Button Name="AllButton" Classes="tool" Content="Select all" />
+        </StackPanel>
+        <Button Name="ExitButton" Classes="tool" Content="Place an exit" IsVisible="False" />
+      </StackPanel>
+    </Border>
+
+    <Border Name="LeftSide" Grid.Row="2" Classes="panel">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <Button Name="OpenButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
+                Content="Open a client folder…" />
+        <TextBlock Name="ClientText" Grid.Row="1" Classes="dim" Margin="0,8,0,4" TextTrimming="PrefixCharacterEllipsis" />
+        <TabControl Name="LeftTabs" Grid.Row="2" Margin="-6,0,-6,0">
+          <TabItem Header="Maps">
+            <app:MapPicker x:Name="Maps" Margin="6,0" />
+          </TabItem>
+          <TabItem Name="LibraryTab" Header="Library">
+            <app:LibraryPanel x:Name="Things" Margin="6,0" />
+          </TabItem>
+          <TabItem Name="TexturesTab" Header="Textures">
+            <app:TexturePanel x:Name="Textures" Margin="6,0" />
+          </TabItem>
+        </TabControl>
+      </Grid>
+    </Border>
+
+    <GridSplitter Name="LeftEdge" Grid.Row="2" HorizontalAlignment="Right" />
+    <GridSplitter Name="RightEdge" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Left" ZIndex="1" />
+
+    <Grid Grid.Row="2" Grid.Column="1">
+      <app:MapView x:Name="View" />
+      <StackPanel Name="Message" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" IsHitTestVisible="False">
+        <TextBlock Name="MessageHead" FontSize="20" HorizontalAlignment="Center" Text="No client folder open" />
+        <TextBlock Name="MessageText" Classes="dim" MaxWidth="460" TextWrapping="Wrap" TextAlignment="Center"
+                   Text="The folder with Conquer.exe" />
+      </StackPanel>
+      <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12" Spacing="8">
+        <app:SlowWork x:Name="Slow" HorizontalAlignment="Center" />
+        <Border Name="Bar" Padding="14,8" CornerRadius="6" Background="#2B3B2F" BorderBrush="#4C7A57" BorderThickness="1" IsVisible="False">
+          <DockPanel HorizontalSpacing="12">
+            <Button Name="BarClose" DockPanel.Dock="Right" Classes="tool" Content="✕" ToolTip.Tip="Close" />
+            <Button Name="BarButton" DockPanel.Dock="Right" Classes="tool" />
+            <TextBlock Name="BarText" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </DockPanel>
+        </Border>
+      </StackPanel>
+    </Grid>
+
+    <Border Name="RightSide" Grid.Row="2" Grid.Column="2" Classes="panel">
+      <DockPanel>
+        <app:SmallMap x:Name="Overview" DockPanel.Dock="Bottom" Margin="0,8,0,0" />
+        <TabControl Name="RightTabs" Margin="-6,-6,-6,0" SelectedIndex="1">
+          <TabItem Name="PropertiesTab" Header="Properties">
+            <app:PropertyPanel x:Name="Properties" Margin="6,0" />
+          </TabItem>
+          <TabItem Name="ViewTab" Header="View">
+            <ScrollViewer>
+              <StackPanel Margin="6,0,14,0">
+                <TextBlock Classes="head" Margin="0,0,0,4" Text="Pictures" />
+                <CheckBox Name="BackgroundsBox" Content="Backgrounds" IsChecked="True" />
+                <CheckBox Name="GroundBox" Content="Ground" IsChecked="True" />
+                <CheckBox Name="LyingBox" Content="Lying objects" IsChecked="True" />
+                <CheckBox Name="StandingBox" Content="Standing objects and scenes" IsChecked="True" />
+                <CheckBox Name="MovingBox" Content="Animate" IsChecked="True" />
+                <TextBlock Classes="head" Text="Cells" />
+                <CheckBox Name="GridBox" Content="Grid" />
+                <CheckBox Name="BlockedBox" Content="Blocked" />
+                <CheckBox Name="HeightsBox" Content="Heights" />
+                <CheckBox Name="GroundTypesBox" Content="Ground types" />
+                <TextBlock Classes="head" Text="Markers" />
+                <CheckBox Name="ExitsBox" Content="Exits" IsChecked="True" />
+                <CheckBox Name="EffectsBox" Content="Effects" />
+                <CheckBox Name="SoundsBox" Content="Sounds" />
+                <TextBlock Name="InfoHead" Classes="head" Text="Map" IsVisible="False" />
+                <TextBlock Name="InfoText" Classes="dim" TextWrapping="Wrap" />
+              </StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem Name="BackgroundsTab" Header="Backgrounds">
+            <app:BackgroundPanel x:Name="BackgroundPanel" Margin="6,0,0,0" />
+          </TabItem>
+        </TabControl>
+      </DockPanel>
+    </Border>
+
+    <Border Grid.Row="3" Grid.ColumnSpan="3" Background="{x:Static app:Colours.Bottom}" Padding="12,5">
+      <Border.Styles>
+        <!-- below there is no room, so the tip would lie on the button and take the click -->
+        <Style Selector=":is(Control)">
+          <Setter Property="ToolTip.Placement" Value="Top" />
+          <Setter Property="ToolTip.VerticalOffset" Value="-4" />
+        </Style>
+      </Border.Styles>
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+        <DockPanel>
+          <TextBlock Name="ToolText" DockPanel.Dock="Left" Classes="dim" VerticalAlignment="Center" Margin="0,0,28,0"
+                     TextTrimming="CharacterEllipsis" />
+          <TextBlock Name="HintText" DockPanel.Dock="Left" FontSize="12" VerticalAlignment="Center" Margin="0,0,28,0"
+                     TextTrimming="CharacterEllipsis" IsVisible="False" />
+          <TextBlock Name="CellText" Classes="dim" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+        <TextBlock Name="ProblemText" Grid.Column="1" Classes="problem" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0"
+                   Text="Autosave failed" IsVisible="False" />
+        <TextBlock Name="ProjectText" Grid.Column="2" Classes="dim" VerticalAlignment="Center" Margin="14,0,0,0" MaxWidth="240"
+                   TextTrimming="CharacterEllipsis" />
+        <Button Name="MissingButton" Grid.Column="3" Classes="tool" IsVisible="False" Margin="14,0,0,0" />
+        <TextBox Name="GoBox" Grid.Column="4" Width="100" PlaceholderText="Go to x, y" Margin="14,0,8,0" />
+        <Button Name="WholeButton" Grid.Column="5" Classes="tool" Content="Whole map" Margin="0,0,4,0" />
+        <Button Name="TrueSizeButton" Grid.Column="6" Classes="tool" Content="100%" Margin="0,0,4,0" />
+        <Button Name="OutButton" Grid.Column="7" Classes="tool" Content="−" />
+        <TextBlock Name="ZoomText" Grid.Column="8" Classes="dim" Width="44" TextAlignment="Center" VerticalAlignment="Center" />
+        <Button Name="InButton" Grid.Column="9" Classes="tool" Content="+" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>
