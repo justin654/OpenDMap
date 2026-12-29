@@ -150,7 +150,7 @@ public sealed class TexturePanel : SearchPanel
         if (e.Key is not (Key.Enter or Key.Down))
             return;
         // the first that was found, not the two that are always there
-        int first = grid.Parts.Length > 1 && IsSearching ? grid.Parts[0].Entries.Length : 0;
+        int first = IsSearching && grid.Parts.Sum(p => p.Entries.Length) > 2 ? 2 : 0;
         grid.Focus();
         grid.GoTo(first);
         if (e.Key == Key.Enter && first > 0)
@@ -191,6 +191,8 @@ public sealed class TexturePanel : SearchPanel
             parts.AddRange(found.GroupBy(e => e.Item!.Group).Select(g => new TexturePart(g.Key, [.. g])));
         ShowNote(Textures is null && group != OwnGroup ? Problem ?? (Pictures is null ? null : "Looking through the client's maps…")
             : parts.Count == 1 ? "Nothing found" : null);
+        if (grid.IsLow) // the first heading would push all textures out of view
+            parts = [new(null, [.. parts.SelectMany(p => p.Entries)])];
         grid.Show([.. parts], again);
     }
 

@@ -12,7 +12,15 @@ internal sealed record PanelGroup(ImmutableArray<PanelKind> Panels, PanelKind Fr
 
 /// <summary>Groups below each other at a side, side by side at the bottom.</summary>
 /// <param name="Size">How wide it is; at the bottom how high.</param>
-internal sealed record PanelRow(ImmutableArray<PanelGroup> Groups, double Size);
+/// <param name="Squeezed">Counts instead of the size in a window that was too small for that when another edge was dragged.</param>
+internal sealed record PanelRow(ImmutableArray<PanelGroup> Groups, double Size, SqueezedWidth? Squeezed = null)
+{
+    /// <param name="all">The width of the area with the map and all panels.</param>
+    public double WidthIn(double all) => Squeezed is { } less && Math.Abs(less.All - all) < 1 ? less.Width : Size;
+}
+
+/// <param name="All">In an area of this width.</param>
+internal readonly record struct SqueezedWidth(double All, double Width);
 
 /// <param name="Row">Counted from the edge of the window.</param>
 internal readonly record struct PanelPlace(PanelSide Side, int Row, int Group);

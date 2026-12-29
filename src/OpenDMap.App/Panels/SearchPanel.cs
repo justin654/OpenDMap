@@ -13,7 +13,7 @@ public abstract class SearchPanel : UserControl
     private protected readonly TextBox Search = new() { PlaceholderText = "Find by name", Width = 130 };
     private protected readonly ComboBox Groups = new() { Width = 190 };
     private protected readonly CheckBox OnMap = new() { Content = "On this map" };
-    private readonly TextBlock note = new() { Classes = { "dim" }, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock note = new() { Classes = { "dim" }, TextWrapping = TextWrapping.Wrap, Margin = new(0, 6, 0, 0) };
     private readonly ImportButton import = new();
 
     private protected SearchPanel(string[] groups)
@@ -78,7 +78,7 @@ public abstract class SearchPanel : UserControl
     private protected void LayOut(Control list)
     {
         var filters = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { Search, Groups, OnMap, import } };
-        var parts = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 6, Children = { filters, note, list } };
+        var parts = new Grid { RowDefinitions = new("Auto,Auto,*"), Children = { filters, note, list } };
         for (int i = 0; i < parts.Children.Count; i++)
             Grid.SetRow(parts.Children[i], i);
         Content = parts;

@@ -11,7 +11,7 @@ internal static class PanelRoom
         PanelSide[] sides = [PanelSide.Left, PanelSide.Right];
         var shown = sides.SelectMany(side => layout[side].Select((row, i) => (Side: side, Number: i, Row: row)))
             .Where(r => layout.Shows(r.Row)).ToList();
-        double[] widths = [.. shown.Select(r => r.Row.Size)];
+        double[] widths = [.. shown.Select(r => r.Row.WidthIn(all.Width))];
         double room = all.Width - PanelLimits.LeastMapWidth;
         if (widths.Sum() > room)
             widths = PanelStack.Share(room, [.. widths.Select(w => (w, PanelLimits.LeastBeside))]);

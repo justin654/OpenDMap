@@ -162,6 +162,8 @@ public sealed class DropSpotTests
         Assert.Equal("Right SmallMap+Layers+Textures+Library+Maps / Properties", area.Layout.ToString());
         var tabs = Group(area, Maps).Tabs.ToDictionary(t => t.Kind, t => Place(area, t.Tab));
         Assert.True(tabs[Maps].Y > tabs[PanelKind.SmallMap].Bottom - 1);
+        var fold = Group(area, Maps).Head.GetVisualDescendants().OfType<Button>().First();
+        Assert.Equal(tabs[PanelKind.SmallMap].Center.Y, Place(area, fold).Center.Y, 1.0); // beside the first line
         var (at, front) = (tabs[Maps].Center, tabs[PanelKind.SmallMap].Center);
         Assert.Equal("Right SmallMap+Layers+Textures+Library+Properties+Maps", Land(area, Properties, at - new Point(5, 0)));
         Assert.Equal("Right SmallMap+Layers+Textures+Library+Maps+Properties", Land(area, Properties, new(All.Width - 5, at.Y)));

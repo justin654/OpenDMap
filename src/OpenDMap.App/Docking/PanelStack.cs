@@ -13,7 +13,6 @@ internal sealed class PanelStack : Panel
 
     private readonly bool sideBySide;
     private readonly ImmutableArray<PanelGroupView> views;
-    /// <summary>One below or right of each group but the last.</summary>
     private readonly PanelEdge[] edges;
     /// <summary>Of the contents, and with the headers.</summary>
     private double[] sizes = [], whole = [];
@@ -27,6 +26,9 @@ internal sealed class PanelStack : Panel
         Children.AddRange(views);
         Children.AddRange(edges);
     }
+
+    /// <summary>One below or right of each group but the last.</summary>
+    public IReadOnlyList<PanelEdge> Edges => edges;
 
     /// <summary>What can be seen: around it is something that scrolls and has no end.</summary>
     public Size Room
@@ -199,7 +201,9 @@ internal sealed class PanelRowView : Border
         bool bottom = side == PanelSide.Bottom;
         Views = [.. row.Groups.Select(layout.Shown).Where(shown => !shown.IsEmpty).Select(shown => new PanelGroupView(area, shown))];
         stack = new(Views, bottom);
-        stack.Resized += Keep;
+        stack.Resized += Resize;
+        foreach (var edge in stack.Edges)
+            area.Edges.Watch(edge);
         Edge = new(!bottom);
         Background = Colours.Panel;
         BorderBrush = Colours.Line;
@@ -241,12 +245,12 @@ internal sealed class PanelRowView : Border
         return base.MeasureOverride(available);
     }
 
-    private void Keep(double?[] sizes)
+    private void Resize(double?[] sizes)
     {
         var place = Place;
         double?[] all = new double?[area.Layout[place.Side][place.Row].Groups.Length];
         for (int i = 0; i < Views.Length; i++)
             all[Views[i].Place.Group] = sizes[i];
-        area.Change(layout => layout.SetSizes(place.Side, place.Row, all));
+        area.Layout = area.Layout.SetSizes(place.Side, place.Row, all);
     }
 }

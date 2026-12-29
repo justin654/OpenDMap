@@ -9,6 +9,12 @@ internal static class WindowPlace
     public static void Take(Window window, Settings settings)
     {
         window.Closing += (_, _) => Keep(window, settings); // once it is closed it has no place any more
+        window.PropertyChanged += (_, e) =>
+        {
+            // a minimised one comes back as it was before
+            if (e.Property == Window.WindowStateProperty && window.WindowState != WindowState.Minimized)
+                settings.Maximized = window.WindowState == WindowState.Maximized;
+        };
         window.Width = Math.Max(settings.Width, window.MinWidth);
         window.Height = Math.Max(settings.Height, window.MinHeight);
         bool fits = true;
@@ -33,7 +39,6 @@ internal static class WindowPlace
 
     private static void Keep(Window window, Settings settings)
     {
-        settings.Maximized = window.WindowState == WindowState.Maximized;
         if (window.WindowState == WindowState.Normal)
         {
             (settings.Width, settings.Height) = (window.Width, window.Height);

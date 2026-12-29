@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using OpenDMap.Editing;
 
@@ -21,15 +22,26 @@ internal sealed class WindowKeys
         this.window = window;
         this.acts = acts;
         window.MenuBar.AltIsTaken = () => AltIsTaken;
+        window.AddHandler(InputElement.KeyDownEvent, HoldBack, RoutingStrategies.Tunnel);
         // the release of an arrow key won't come here any more
         window.AddHandler(InputElement.LostFocusEvent, (_, _) => ReleaseArrows());
         window.Deactivated += (_, _) =>
         {
-            window.Area.Drag.Cancel();
+            window.Area.CancelDrag();
             window.View.SpaceHeld = false;
             ReleaseArrows();
             window.Open?.Tools.Finish();
         };
+    }
+
+    /// <summary>While a panel or an edge is dragged there is only Esc, also in lists and fields.</summary>
+    private void HoldBack(object? sender, KeyEventArgs e)
+    {
+        if (!window.Area.IsDragging)
+            return;
+        if (e.Key == Key.Escape)
+            window.Area.CancelDrag();
+        e.Handled = true;
     }
 
     /// <summary>Gives true if it did something, or if nothing else may happen now.</summary>
@@ -142,14 +154,11 @@ internal sealed class WindowKeys
     }
 
     /// <summary>
-    /// Ends one thing at a time: a panel being dragged, slow work, a mouse action, typing, placing, the stamp in the hand, and last the
-    /// selection.
+    /// Ends one thing at a time: slow work, a mouse action, typing, placing, the stamp in the hand, and last the selection.
     /// </summary>
     private void Escape(bool typing)
     {
         var tools = window.Open?.Tools;
-        if (window.Area.Drag.Cancel())
-            return;
         if (window.Slow.Runs)
             window.Slow.Stop();
         else if (tools?.Active == true)

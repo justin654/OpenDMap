@@ -9,9 +9,9 @@ namespace OpenDMap.App;
 internal sealed class PanelFile
 {
     // everything may be missing or wrong in a file, and the records of a layout can't hold that
-    private sealed record Everything(string? Workspace, Dictionary<string, JsonElement>? Layouts);
+    private sealed record Everything(JsonElement Workspace, JsonElement Layouts);
     private sealed record Layout(List<Row?>? Left, List<Row?>? Right, List<Row?>? Bottom, List<string?>? Closed);
-    private sealed record Row(double? Size, List<Group?>? Groups);
+    private sealed record Row(double? Size, List<double>? Squeezed, List<Group?>? Groups);
     private sealed record Group(List<string?>? Panels, string? Front, bool? Open, double? Size);
 
     private static readonly JsonSerializerOptions Written = new()
@@ -34,10 +34,12 @@ internal sealed class PanelFile
         {
             if (JsonSerializer.Deserialize<Everything>(File.ReadAllBytes(file)) is not { } read)
                 return found;
-            found.Workspace = Named<Workspace>(read.Workspace) ?? found.Workspace;
-            foreach (var (name, layout) in read.Layouts ?? [])
-                if (Named<Workspace>(name) is { } workspace && Sound(layout, workspace) is { } sound)
-                    found.Kept[workspace] = sound;
+            if (read.Workspace.ValueKind == JsonValueKind.String)
+                found.Workspace = Named<Workspace>(read.Workspace.GetString()) ?? found.Workspace;
+            if (read.Layouts.ValueKind == JsonValueKind.Object)
+                foreach (var layout in read.Layouts.EnumerateObject())
+                    if (Named<Workspace>(layout.Name) is { } workspace && Sound(layout.Value, workspace) is { } sound)
+                        found.Kept[workspace] = sound;
         }
         catch (Exception e) when (FileProblems.OnDisk(e) || e is JsonException)
         {
@@ -48,11 +50,12 @@ internal sealed class PanelFile
 
     public void Save()
     {
-        var layouts = Kept.ToDictionary(k => $"{k.Key}", k => JsonSerializer.SerializeToElement(ToWrite(k.Value), Written));
+        var layouts = Kept.ToDictionary(k => $"{k.Key}", k => ToWrite(k.Value));
+        var all = new Everything(JsonSerializer.SerializeToElement($"{Workspace}"), JsonSerializer.SerializeToElement(layouts, Written));
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            File.WriteAllText(file, JsonSerializer.Serialize(new Everything($"{Workspace}", layouts), Written));
+            File.WriteAllText(file, JsonSerializer.Serialize(all, Written));
         }
         catch (Exception e) when (FileProblems.OnDisk(e))
         {
@@ -77,7 +80,8 @@ internal sealed class PanelFile
     }
 
     private static ImmutableArray<PanelRow> RowsOf(List<Row?>? rows, double usual) => [.. (rows ?? []).OfType<Row>()
-        .Select(r => new PanelRow([.. (r.Groups ?? []).OfType<Group>().Select(GroupOf)], r.Size ?? usual))];
+        .Select(r => new PanelRow([.. (r.Groups ?? []).OfType<Group>().Select(GroupOf)], r.Size ?? usual,
+            r.Squeezed is [var all, var width] ? new(all, width) : null))];
 
     private static PanelGroup GroupOf(Group group)
     {
@@ -95,7 +99,8 @@ internal sealed class PanelFile
         return new(Rows(layout.Left), Rows(layout.Right), Rows(layout.Bottom), Names(layout.Closed));
 
         static List<Row?> Rows(ImmutableArray<PanelRow> rows) => [.. rows.Select(r =>
-            new Row(r.Size, [.. r.Groups.Select(g => new Group(Names(g.Panels), $"{g.Front}", g.Open, g.Size))]))];
+            new Row(r.Size, r.Squeezed is { } less ? [less.All, less.Width] : null,
+                [.. r.Groups.Select(g => new Group(Names(g.Panels), $"{g.Front}", g.Open, g.Size))]))];
         static List<string?> Names(IEnumerable<PanelKind> kinds) => [.. kinds.Select(k => $"{k}")];
     }
 }

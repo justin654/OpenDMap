@@ -197,7 +197,7 @@ public sealed class PaintHabitTests
         await b.Texture("grass000");
         b.Click(b.At(6, 14));
         await b.Texture("road000");
-        b.Size(1100, 420);
+        b.Size(620, 760); // so that there is something to scroll
         var list = b.Get<TexturePanel>("Textures").GetVisualDescendants().OfType<ListBox>().Single();
         list.Scroll!.Offset = new(0, 10);
         b.Window.UpdateLayout();

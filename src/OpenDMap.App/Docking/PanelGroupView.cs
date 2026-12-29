@@ -116,8 +116,12 @@ internal sealed class PanelGroupView : DockPanel
 
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
-        bool grabs = e.GetCurrentPoint(Head).Properties.IsLeftButtonPressed && !IsTool(e.GetPosition(tools));
-        pressed = (grabs ? e.GetPosition(Head) : null, TabAt(e.Source));
+        pressed = default;
+        if (IsTool(e.GetPosition(tools)))
+            return;
+        area.EndTyping();
+        if (e.GetCurrentPoint(Head).Properties.IsLeftButtonPressed)
+            pressed = (e.GetPosition(Head), TabAt(e.Source));
     }
 
     private void OnMoved(object? sender, PointerEventArgs e)

@@ -1,7 +1,10 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenDMap.App;
 using OpenDMap.Editing;
@@ -113,7 +116,7 @@ public sealed class DockingTests
         void Same()
         {
             var off = b.At(cell.Item1, cell.Item2) - at;
-            Assert.True(Math.Abs(off.X) <= 1 && Math.Abs(off.Y) <= 1, $"{off}"); // the map lies on whole pixels
+            Assert.True(Math.Abs(off.X) < 0.01 && Math.Abs(off.Y) < 0.01, $"{off}");
         }
         Fold(b, PanelKind.Library);
         Same();
@@ -134,7 +137,7 @@ public sealed class DockingTests
     {
         b.Key(Key.T);
         await b.Texture("road000");
-        b.Size(1100, 520);
+        b.Size(620, 760); // so that there is something to scroll
         var chosen = PaintWindow.Tool(b).Source;
         var scroll = b.Get<TexturePanel>("Textures").GetVisualDescendants().OfType<ListBox>().Single().Scroll!;
         scroll.Offset = new(0, 10);
@@ -166,6 +169,45 @@ public sealed class DockingTests
         b.Key(Key.B);
         Assert.Equal(ToolKind.Blocked, b.Map.Tools.Kind); // the field with the keys is gone
         await Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task A_click_on_a_header_ends_typing() => WindowFixture.On("plain", (b, _) =>
+    {
+        foreach (var kind in (PanelKind[])[PanelKind.Layers, PanelKind.Maps]) // the click on Maps changes nothing else
+        {
+            Hand.Type(b.Window, b.Get<TextBox>("GoBox"), "5");
+            Hand.Click(b.Window, Tab(b, kind));
+            b.Key(Key.V);
+            b.Key(Key.B);
+            Assert.Equal((ToolKind.Blocked, "5"), (b.Map.Tools.Kind, b.Get<TextBox>("GoBox").Text));
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Rows_that_are_gone_are_forgotten() => WindowFixture.On("plain", (b, _) =>
+    {
+        var gone = new List<WeakReference>();
+        for (int i = 0; i < 40; i++)
+            Move(i % 2 == 0);
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.InRange(gone.Count(row => row.IsAlive), 0, 20); // the last ones may still be about to be drawn
+        return Task.CompletedTask;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void Move(bool left)
+        {
+            gone.AddRange(Area(b).Rows.Where(r => r.Side != PanelSide.Bottom).Select(r => new WeakReference(r)));
+            var to = left ? new PanelDrop(DropKind.Row, new(PanelSide.Left, 0, 0), 0) : new(DropKind.Group, new(PanelSide.Right, 0, 0), 2);
+            Area(b).Change(layout => layout.Move([PanelKind.Layers], to));
+            b.Window.CaptureRenderedFrame()?.Dispose();
+        }
     });
 
     [Fact]
@@ -226,6 +268,20 @@ public sealed class DockingTests
             Assert.NotEqual(-9000, b.Window.Position.X);
             Assert.Equal(150, Area(b).Layout.Bottom[0].Size); // there isn't much room, so the panels begin small
             Assert.False(b.InFront(PanelKind.SmallMap));
+        }
+    });
+
+    [Fact]
+    public Task A_minimised_window_comes_back_as_it_was_before() => Headless.Run(async () =>
+    {
+        using var folder = new TestFolder();
+        foreach (var state in (WindowState[])[WindowState.Maximized, WindowState.Normal])
+        {
+            using var b = new WindowFixture(null, folder.Path);
+            b.Window.WindowState = state;
+            b.Window.WindowState = WindowState.Minimized;
+            await b.Close();
+            Assert.Equal(state == WindowState.Maximized, Settings.Load(folder.In("settings.json")).Maximized);
         }
     });
 

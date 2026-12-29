@@ -15,8 +15,9 @@ public readonly record struct MapWindow(double X, double Y, double Zoom, int Wid
     internal SKRectI Screen(double left, double top, double right, double bottom) =>
         new(ScreenX(left), ScreenY(top), ScreenX(right), ScreenY(bottom));
     public (double X, double Y) MapAt(double x, double y) => (X + x / Zoom, Y + y / Zoom);
+    /// <summary>If the middle lies on a whole screen pixel the corner does too, also with an odd width.</summary>
     public static MapWindow Around(double x, double y, double zoom, int width, int height) =>
-        new(x - width / 2.0 / zoom, y - height / 2.0 / zoom, zoom, width, height);
+        new(x - width / 2 / zoom, y - height / 2 / zoom, zoom, width, height);
     public bool Sees(SKRectI r) => r.Right > X && r.Bottom > Y && r.Left < Right && r.Top < Bottom;
 
     /// <summary>From cells to the screen; a cell's top corner is at its whole numbers.</summary>

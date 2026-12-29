@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenDMap.App;
 using OpenDMap.Editing;
@@ -116,11 +117,43 @@ public sealed class PanelDragTests
         return Task.CompletedTask;
     });
 
+    /// <summary>Also those that a list would take before the window gets them.</summary>
+    [Fact]
+    public Task Keys_do_nothing_while_something_is_dragged() => WindowFixture.On("plain", (b, _) =>
+    {
+        b.Key(Key.V);
+        b.Editor.Selection = [b.State.Objects[0].Id];
+        Dispatcher.UIThread.RunJobs(); // its fields push Layers down
+        var (state, tool, maps) = (b.State, b.Map.Tools.Kind, b.Get<ListBox>("MapList"));
+        var (side, edge) = (new Point(Map(b).Left + 10, 300), new Point(Map(b).Right, 300));
+        foreach (var (from, to) in ((Point, Point)[])[(Grip(b, PanelKind.Layers), side), (edge, edge - new Point(50, 0))])
+        {
+            int map = maps.SelectedIndex;
+            Hold(b, from, to);
+            Assert.True(Area(b).IsDragging);
+            foreach (var key in (Key[])[Key.Delete, Key.B, Key.F8, Key.LeftAlt])
+                b.Key(key);
+            b.Key(Key.F, RawInputModifiers.Alt);
+            maps.ContainerFromIndex(map)!.Focus();
+            b.Key(map == 0 ? Key.Down : Key.Up);
+            Assert.Equal((state, tool, map, 1), (b.State, b.Map.Tools.Kind, maps.SelectedIndex, b.Editor.Selection.Count));
+            Assert.Empty(b.Entries);
+            Assert.True(Area(b).IsDragging);
+            b.Key(Key.Escape);
+            b.Up(to);
+            Assert.Equal(Usual, Area(b).Layout.ToString());
+            b.View.Focus();
+        }
+        b.Key(Key.Delete);
+        Assert.NotSame(state, b.State);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task Another_layout_ends_a_drag() => WindowFixture.On("plain", (b, _) =>
     {
         Hold(b, Grip(b, PanelKind.Layers), new(Map(b).Left + 10, 300));
-        b.Key(Key.P); // brings the library to the front
+        b.Reveal(PanelKind.Library); // as an import does when it is done
         Assert.False(Area(b).Drag.Active);
         b.Up(new(Map(b).Left + 10, 300));
         Assert.Equal(Usual, Area(b).Layout.ToString());

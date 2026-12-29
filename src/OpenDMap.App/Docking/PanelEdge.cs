@@ -11,7 +11,7 @@ internal sealed class PanelEdge : Border
     public const double Wide = 5;
 
     private readonly bool sideways;
-    private Point? from;
+    private (IPointer Pointer, Point From)? held;
 
     /// <param name="sideways">It is dragged to the left and right, not up and down.</param>
     public PanelEdge(bool sideways)
@@ -25,6 +25,9 @@ internal sealed class PanelEdge : Border
     public event Action? Began;
     /// <summary>How far it is from where it was when that began.</summary>
     public event Action<double>? Moved;
+    public event Action? Ended;
+
+    public void LetGo() => held?.Pointer.Capture(null);
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -33,27 +36,29 @@ internal sealed class PanelEdge : Border
             return;
         e.Handled = true;
         e.Pointer.Capture(this);
-        from = e.GetPosition(null);
+        held = (e.Pointer, e.GetPosition(null));
         Began?.Invoke();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (from is { } start)
-            Moved?.Invoke(sideways ? e.GetPosition(null).X - start.X : e.GetPosition(null).Y - start.Y);
+        if (held is var (_, from))
+            Moved?.Invoke(sideways ? e.GetPosition(null).X - from.X : e.GetPosition(null).Y - from.Y);
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        from = null;
-        e.Pointer.Capture(null);
+        LetGo();
     }
 
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
-        from = null;
+        if (held is null)
+            return;
+        held = null;
+        Ended?.Invoke();
     }
 }

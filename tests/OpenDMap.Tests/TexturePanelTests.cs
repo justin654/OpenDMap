@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenDMap.App;
 using OpenDMap.Client;
@@ -167,6 +168,32 @@ public sealed class TexturePanelTests : IDisposable
         Assert.Equal(["Empty", "Original", "road000"], s.Tips);
         return Task.CompletedTask;
     });
+
+    /// <summary>As high as it is below the map on a laptop.</summary>
+    [Fact]
+    public Task A_low_panel_shows_textures_too() => WithPanel((s, client) =>
+    {
+        s.Panel.Textures = s.Textures;
+        High(106);
+        Control[] Seen() => [.. s.Squares.Where(q => q.TranslatePoint(new(0, q.Bounds.Height), s.Window)!.Value.Y <= 106)];
+        Assert.Equal(["Empty", "Original", "snow", "logo"], Seen().Take(4).Select(q => ToolTip.GetTip(q)));
+        Assert.Empty(s.Heads);
+        Hand.Type(s.Window, s.Search, "road");
+        s.Update();
+        Assert.Equal(["Empty", "Original", "road000"], Seen().Select(q => ToolTip.GetTip(q)));
+        Hand.Press(s.Window, Key.Enter);
+        Assert.Equal(["chosen road000 Texture"], s.Raised);
+        High(600);
+        Assert.Equal(["road"], s.Heads);
+        return Task.CompletedTask;
+
+        void High(double height)
+        {
+            s.Window.Height = height;
+            Dispatcher.UIThread.RunJobs();
+            s.Update();
+        }
+    }, 600);
 
     [Fact]
     public Task It_can_be_used_by_keys_alone() => WithPanel((s, client) =>

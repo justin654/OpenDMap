@@ -70,6 +70,8 @@ internal sealed class TextureGrid : ListBox
 
     public TexturePart[] Parts { get; private set; } = [];
     public Thumbnails? Pictures { get; set; }
+    /// <summary>There is no room for a line, a heading and another line.</summary>
+    public bool IsLow => Bounds.Height < 160;
     public bool AtTop => Scroll is not { Offset.Y: > 0 };
 
     public event Action<TextureEntry>? Chosen;

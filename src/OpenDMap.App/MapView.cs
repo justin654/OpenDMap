@@ -42,6 +42,9 @@ public sealed class MapView : Control
     private int asked;
     private bool moving = true, spaceHeld;
 
+    /// <summary>The middle in screen pixels, as it would be without a border of the map and between two pixels too.</summary>
+    private (double X, double Y) wanted;
+
     /// <summary>The map pixel in the middle of the view, and the screen pixels a map pixel takes.</summary>
     public (double X, double Y) Middle { get; private set; }
     public double Zoom { get; private set; } = 1;
@@ -156,10 +159,24 @@ public sealed class MapView : Control
     public void CenterOn(double x, double y, double? zoom = null)
     {
         Zoom = Math.Clamp(zoom ?? Zoom, MinZoom, MaxZoom);
-        // whole screen pixels, so pictures stay sharp while moving
-        var all = map is null ? default : new SKRectI(0, 0, map.State.Places.PixelWidth, map.State.Places.PixelHeight);
-        Middle = (Math.Round(Math.Clamp(x, all.Left, all.Right) * Zoom) / Zoom,
-            Math.Round(Math.Clamp(y, all.Top, all.Bottom) * Zoom) / Zoom);
+        var (atX, atY) = OnMap(x * Zoom, y * Zoom);
+        wanted = (atX + Window.Width % 2 / 2.0, atY + Window.Height % 2 / 2.0); // the middle of an odd width is between two pixels
+        ShowMiddle();
+    }
+
+    /// <summary>The nearest whole screen pixel of the map, so that pictures stay sharp while moving.</summary>
+    private (double X, double Y) OnMap(double x, double y)
+    {
+        return (Nearest(x, map?.State.Places.PixelWidth ?? 0), Nearest(y, map?.State.Places.PixelHeight ?? 0));
+
+        // halves go down, also those that are not quite one
+        double Nearest(double at, int size) => Math.Floor(Math.Clamp(at, 0, size * Zoom) + 0.49);
+    }
+
+    private void ShowMiddle()
+    {
+        var (x, y) = OnMap(wanted.X, wanted.Y);
+        Middle = (x / Zoom, y / Zoom);
         if (map is not null)
             map.Hits.Zoom = Zoom;
         InvalidateVisual();
@@ -183,7 +200,9 @@ public sealed class MapView : Control
         var by = to.Center - from.Center;
         if (pointer is { } at)
             pointer = at - (to.TopLeft - from.TopLeft);
-        CenterOn(Middle.X + by.X * Scale / Zoom, Middle.Y + by.Y * Scale / Zoom);
+        // not from the middle that is shown, or what is lost by the rounding would add up while an edge is dragged
+        wanted = (wanted.X + by.X * Scale, wanted.Y + by.Y * Scale);
+        ShowMiddle();
     }
 
     /// <summary>Moves the view by a part of the window, as the arrow keys do.</summary>

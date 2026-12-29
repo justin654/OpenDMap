@@ -12,7 +12,7 @@ The tools stand at the left edge of the window, what you can set for the one in 
 icon for its name and key. All that can be done stands in the menus too, with its key.
 
 Everything else is in panels at the right and below the map. A click on the name of a panel folds it or brings it to the front, a
-right click closes it, and **Window** brings it back. The edges between them can be dragged.
+right click closes it, and **Window** brings it back. The edges between them can be dragged; Esc puts them back.
 
 Drag a panel by its name to put it somewhere else: above, below or beside another one, on the names of others to share their place,
 or to an empty edge of the map. What is orange is where it will land; Esc leaves it where it was. Drag the free part beside the names

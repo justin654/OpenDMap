@@ -21,6 +21,7 @@ public sealed class PanelArea : Panel
     {
         Panels.ForEachItem(LogicalChildren.Add, panel => LogicalChildren.Remove(panel), () => { });
         Drag = new(this);
+        Edges = new(this);
         Children.Add(Drag);
     }
 
@@ -39,6 +40,8 @@ public sealed class PanelArea : Panel
     public AvaloniaList<DockedPanel> Panels { get; } = [];
 
     internal PanelDrag Drag { get; }
+    internal EdgeDrag Edges { get; }
+    internal bool IsDragging => Drag.Active || Edges.Active;
     internal IReadOnlyList<PanelRowView> Rows => rows;
 
     /// <summary>Gets the keys if the control that had them is gone.</summary>
@@ -74,6 +77,19 @@ public sealed class PanelArea : Panel
         Drag.Begin(panels, header, e);
     }
 
+    internal void CancelDrag()
+    {
+        if (!Drag.Cancel())
+            Edges.Cancel();
+    }
+
+    /// <summary>A header was pressed, and the letters after that are for the tools again.</summary>
+    internal void EndTyping()
+    {
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox)
+            Home?.Focus();
+    }
+
     internal void Change(Func<PanelLayout, PanelLayout> by)
     {
         Changing?.Invoke();
@@ -93,14 +109,19 @@ public sealed class PanelArea : Panel
             Children.RemoveAll([old, old.Edge]);
         }
         foreach (var added in rows.Except(before))
-        {
-            added.Edge.Began += () => sizesBefore = [.. rows.Select(SizeOf)];
-            added.Edge.Moved += by => Resize(added, by);
-            Children.AddRange([added, added.Edge]);
-        }
+            Add(added);
         foreach (var row in rows)
             row.Show(Layout);
         InvalidateMeasure(); // a row alone would keep the height it had when it was folded
+    }
+
+    // a method of its own, or the handlers would hold on to the rows before
+    private void Add(PanelRowView row)
+    {
+        row.Edge.Began += () => sizesBefore = [.. rows.Select(SizeOf)];
+        row.Edge.Moved += by => Resize(row, by);
+        Edges.Watch(row.Edge);
+        Children.AddRange([row, row.Edge]);
     }
 
     protected override Size MeasureOverride(Size available)
@@ -158,23 +179,28 @@ public sealed class PanelArea : Panel
 
     private static double SizeOf(PanelRowView row) => row.Side == PanelSide.Bottom ? row.Bounds.Height : row.Bounds.Width;
 
-    /// <summary>All sides keep the width they have now, for in a small window it may be less than what was chosen.</summary>
+    /// <summary>In a window too small for all sides the others stay as they are, but not for good: they have their own size again in a
+    /// larger one.</summary>
     private void Resize(PanelRowView dragged, double by)
     {
         int which = rows.IndexOf(dragged);
         if (which < 0 || which >= sizesBefore.Length)
             return;
         double before = sizesBefore[which];
-        var sizes = rows.Select((row, i) => (row.Place, Size: sizesBefore[i])).Where(s => s.Place.Side != PanelSide.Bottom).ToList();
-        if (dragged.Side == PanelSide.Bottom)
-            sizes = [(dragged.Place, PanelRoom.BottomHeight(before - by, Bounds.Height))];
-        else
+        var (side, row, _) = dragged.Place;
+        if (side == PanelSide.Bottom)
         {
-            double room = Bounds.Width - PanelLimits.LeastMapWidth - sizes.Sum(s => s.Size) + before;
-            double wanted = Math.Min(dragged.Side == PanelSide.Left ? before + by : before - by, PanelLimits.MostSide);
-            double least = Math.Min(before, PanelLimits.LeastSide); // in a small window it may have less already
-            sizes[which] = (dragged.Place, Math.Max(least, Math.Min(wanted, room)));
+            Layout = Layout.SetSize(side, row, PanelRoom.BottomHeight(before - by, Bounds.Height));
+            return;
         }
-        Change(layout => sizes.Aggregate(layout, (l, s) => l.SetSize(s.Place.Side, s.Place.Row, s.Size)));
+        var others = rows.Zip(sizesBefore).Where(r => r.First != dragged && r.First.Side != PanelSide.Bottom).ToList();
+        double room = Bounds.Width - PanelLimits.LeastMapWidth - others.Sum(o => o.Second);
+        double wanted = Math.Min(side == PanelSide.Left ? before + by : before - by, PanelLimits.MostSide);
+        double least = Math.Min(before, PanelLimits.LeastSide); // in a small window it may have less already
+        var after = Layout.SetSize(side, row, Math.Max(least, Math.Min(wanted, room)));
+        foreach (var (other, width) in others)
+            if (after[other.Side][other.Place.Row].Size > width + 1)
+                after = after.Squeeze(other.Side, other.Place.Row, new(Bounds.Width, width));
+        Layout = after;
     }
 }

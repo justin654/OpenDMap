@@ -30,7 +30,8 @@ public sealed class PanelFileTests : IDisposable
         Assert.Equal(Workspace.Objects, file.Workspace);
         file.Workspace = Workspace.Cells;
         var layout = UsualPanels.For(Workspace.Objects, 1000).Move([Layers], new(DropKind.Row, new(Left, 0, 0), 0)).Close(Maps)
-            .SetOpen(new(Bottom, 0, 0), false).SetSize(Left, 0, 401.5).SetSizes(Right, 0, [null, 77]).ToFront(Textures);
+            .SetOpen(new(Bottom, 0, 0), false).SetSize(Left, 0, 401.5).SetSizes(Right, 0, [null, 77]).ToFront(Textures)
+            .Squeeze(Right, 0, new(956, 250.5));
         file.Kept[Workspace.Objects] = layout;
         file.Save();
 
@@ -41,7 +42,7 @@ public sealed class PanelFileTests : IDisposable
         Assert.Equal(layout.Closed, read.Closed);
         foreach (var side in PanelLayout.Sides)
         {
-            Assert.Equal(layout[side].Select(r => r.Size), read[side].Select(r => r.Size));
+            Assert.Equal(layout[side].Select(r => (r.Size, r.Squeezed)), read[side].Select(r => (r.Size, r.Squeezed)));
             Assert.Equal(layout[side].SelectMany(r => r.Groups).Select(g => (g.Front, g.Open, g.Size)),
                 read[side].SelectMany(r => r.Groups).Select(g => (g.Front, g.Open, g.Size)));
         }
@@ -92,6 +93,18 @@ public sealed class PanelFileTests : IDisposable
         Assert.Equal(Textures, layout.Bottom[0].Groups[1].Front);
         Assert.Equal(UsualPanels.SideWidth, Repaired("'Left':[{'Groups':[{'Panels':['Layers']}]}]").Left[0].Size);
     }
+
+    [Theory, InlineData("7"), InlineData("null"), InlineData("{}"), InlineData("\"Castle\"")]
+    public void A_workspace_that_is_wrong_leaves_the_layouts_alone(string workspace)
+    {
+        var file = Read("{\"Workspace\":" + workspace + ",\"Layouts\":{\"Objects\":{\"Closed\":[\"Maps\"]}}}");
+        Assert.Equal(Workspace.Objects, file.Workspace);
+        Assert.Equal([Maps], Assert.Single(file.Kept).Value.Closed);
+    }
+
+    [Fact]
+    public void Layouts_that_are_wrong_leave_the_workspace_alone() =>
+        Assert.Equal(Workspace.Cells, Read("{\"Workspace\":\"Cells\",\"Layouts\":[7]}").Workspace);
 
     [Fact]
     public void A_layout_that_is_wrong_leaves_the_others_alone()

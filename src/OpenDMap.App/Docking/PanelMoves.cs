@@ -68,7 +68,15 @@ internal static class PanelMoves
         layout.Change(side, row, r => r with { Groups = [.. r.Groups.Select((g, i) => g with { Size = sizes[i] ?? g.Size })] });
 
     public static PanelLayout SetSize(this PanelLayout layout, PanelSide side, int row, double size) =>
-        layout.Change(side, row, r => r with { Size = size });
+        layout.Change(side, row, r => r with { Size = size, Squeezed = null });
+
+    public static PanelLayout Squeeze(this PanelLayout layout, PanelSide side, int row, SqueezedWidth to) =>
+        layout.Change(side, row, r => r with { Squeezed = to });
+
+    /// <summary>With all sizes of another layout that has the same groups.</summary>
+    public static PanelLayout WithSizes(this PanelLayout layout, PanelLayout other) =>
+        PanelLayout.Sides.Aggregate(layout, (all, side) => all.With(side, [.. layout[side].Zip(other[side], (row, sized) =>
+            sized with { Groups = [.. row.Groups.Zip(sized.Groups, (group, its) => group with { Size = its.Size })] })]));
 
     private static PanelLayout Change(this PanelLayout layout, PanelSide side, int row, Func<PanelRow, PanelRow> by) =>
         layout.With(side, layout[side].SetItem(row, by(layout[side][row])));
