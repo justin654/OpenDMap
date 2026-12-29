@@ -23,7 +23,7 @@ public sealed class DockingTests
         b.Window.UpdateLayout();
         int gone = 0;
         b.View.DetachedFromVisualTree += (_, _) => gone++;
-        var find = b.Get<LibraryPanel>("Things").GetVisualDescendants().OfType<TextBox>().First();
+        var find = b.Get<LibraryPanel>("Things").Tools.Search;
         Hand.Type(b.Window, find, "tree");
         foreach (var kind in Enum.GetValues<PanelKind>())
         {
@@ -165,7 +165,7 @@ public sealed class DockingTests
             Assert.Equal(ToolKind.Select, b.Map.Tools.Kind);
         }
         Hand.Type(b.Window, b.Get<MapPicker>("Maps").GetVisualDescendants().OfType<TextBox>().FirstOrDefault()
-            ?? b.Get<LibraryPanel>("Things").GetVisualDescendants().OfType<TextBox>().First(), "b");
+            ?? b.Get<LibraryPanel>("Things").Tools.Search, "b");
         Fold(b, PanelKind.Library);
         b.Key(Key.B);
         Assert.Equal(ToolKind.Blocked, b.Map.Tools.Kind); // the field with the keys is gone
@@ -298,6 +298,25 @@ public sealed class DockingTests
         b.Drag(from, from + new Point(64, 32));
         Assert.True(b.InFront(PanelKind.Properties));
         Assert.NotSame(thing.Thing, b.State.Objects.Single(p => p.Id == thing.Id).Thing);
+        return Task.CompletedTask;
+    });
+
+    [Theory, InlineData(1400, 860), InlineData(1093, 534), InlineData(920, 520)]
+    public Task The_tools_of_the_pictures_fit_into_the_header(int width, int height) => WindowFixture.On("plain", (b, _) =>
+    {
+        b.Size(width, height);
+        b.Window.Workspaces.Show(height);
+        foreach (var (kind, tools) in ((PanelKind, BrowserTools)[])[(PanelKind.Textures, b.Get<TexturePanel>("Textures").Tools),
+            (PanelKind.Library, b.Get<LibraryPanel>("Things").Tools)])
+        {
+            b.Reveal(kind);
+            Dispatcher.UIThread.RunJobs();
+            b.Window.UpdateLayout();
+            var slot = (Control)tools.GetVisualParent()!;
+            var line = (Control)slot.GetVisualParent()!;
+            Assert.True(tools.Bounds.Right <= slot.Bounds.Width && tools.Search.Bounds.Width > 90 && slot.Bounds.Right <= line.Bounds.Width,
+                $"{kind}: {tools.Bounds} in {slot.Bounds} of {line.Bounds}");
+        }
         return Task.CompletedTask;
     });
 }

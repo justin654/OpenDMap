@@ -178,7 +178,7 @@ public sealed class PanelDragTests
     {
         b.Reveal(PanelKind.Library);
         b.Window.UpdateLayout();
-        var find = b.Get<LibraryPanel>("Things").GetVisualDescendants().OfType<TextBox>().First();
+        var find = b.Get<LibraryPanel>("Things").Tools.Search;
         var at = Place(b, find).Center;
         Drop(b, at, new(Map(b).Left + 10, 300));
         Assert.Equal(Usual, Area(b).Layout.ToString());

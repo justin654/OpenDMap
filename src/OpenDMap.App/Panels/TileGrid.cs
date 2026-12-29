@@ -73,6 +73,7 @@ internal sealed class TileGrid : ScrollViewer
     public void Show(int count)
     {
         at = (-1, false);
+        pressed = null;
         sheet.Show(count);
     }
 
@@ -106,7 +107,8 @@ internal sealed class TileGrid : ScrollViewer
             Chosen?.Invoke(at.Number);
     }
 
-    private static Tile? TileAt(object? source) => (source as Visual)?.FindAncestorOfType<Tile>(true);
+    private Tile? TileAt(object? source) =>
+        (source as Visual)?.FindAncestorOfType<Tile>(true) is { } tile && sheet.Tiles.Contains(tile) ? tile : null;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {

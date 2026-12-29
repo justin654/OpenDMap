@@ -232,8 +232,7 @@ public sealed class JourneyTests : JourneyTestBase
     private static async Task Fill(WindowFixture b)
     {
         b.Press("PlaceButton");
-        foreach (var (name, x, y) in new[] { ("Tree", 18, 14), ("map/scene/house.scene", 23, 17), ("fire", 20, 18),
-            ("sound/water.wav", 17, 17) })
+        foreach (var (name, x, y) in new[] { ("Tree", 18, 14), ("house", 23, 17), ("fire", 20, 18), ("water", 17, 17) })
         {
             await b.Pick(name);
             b.Click(b.At(x, y));

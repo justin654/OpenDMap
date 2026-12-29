@@ -51,7 +51,8 @@ public sealed partial class MainWindow : Window
         this.settings = settings;
         Dialogs = dialogs;
         InitializeComponent();
-        foreach (var (kind, tools) in ((PanelKind, Control)[])[(PanelKind.Layers, LayerPanel.HeadTools), (PanelKind.Textures, Textures.Tools)])
+        foreach (var (kind, tools) in ((PanelKind, Control)[])[(PanelKind.Layers, LayerPanel.HeadTools),
+            (PanelKind.Textures, Textures.Tools), (PanelKind.Library, Things.Tools)])
             Area.Panels.Single(p => p.Kind == kind).Tools = tools;
         WindowPlace.Take(this, settings);
         Workspaces = new(Area, Path.Combine(Path.GetDirectoryName(settings.File)!, "panels.json"), Height);
@@ -144,7 +145,8 @@ public sealed partial class MainWindow : Window
         Things.DeleteWanted += Importing.Delete;
         Textures.ImportWanted += () => Commands.Run(() => Importing.Pick(ImportKind.Texture));
         Textures.DeleteWanted += Importing.Delete;
-        Textures.SizeChosen += size => settings.TileSize = size;
+        Textures.SizeChosen += ShowSize;
+        Things.SizeChosen += ShowSize;
         PaintOptions.TexturesWanted += () => Workspaces.Reveal(PanelKind.Textures, open: true);
         Painting.Wanted += () =>
         {
@@ -334,9 +336,16 @@ public sealed partial class MainWindow : Window
         Layers.On = settings.Layers;
         View.Moving = settings.Moving;
         CellOptions.Settings = PaintOptions.Settings = settings;
-        Textures.TileSize = settings.TileSize;
+        ShowSize(settings.TileSize);
         Things.Recent = settings.Recent;
         Textures.Recent = settings.RecentTextures;
+    }
+
+    /// <summary>Both panels have pictures of one size.</summary>
+    private void ShowSize(double size)
+    {
+        Things.TileSize = Textures.TileSize = size;
+        settings.TileSize = Textures.TileSize; // what they allow
     }
 
     private void KeepSettings()

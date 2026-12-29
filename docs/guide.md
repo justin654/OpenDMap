@@ -49,8 +49,9 @@ Paint changes only what is seen. Cells stay blocked or free as they are.
 
 ## Place things
 
-**Place** (P) opens the library: the client's pictures, scenes, effects and sounds. Click one, then click on the map as often as
-you like. The right button stops. Or drag one from the library onto the map.
+**Place** (P) opens the library: the client's pictures, scenes, effects and sounds, in groups. Click one, then click on the map as
+often as you like. The right button stops. Or drag one from the library onto the map. **In this map** has all that is on it, and
+**Recent** what was placed last.
 
 With **Select** (V):
 

@@ -136,6 +136,9 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="BorderBrush" Value="{x:Static app:Colours.Line}" />
   </Style>
+  <Style Selector="app|Tile app|Icon">
+    <Setter Property="TextElement.Foreground" Value="{x:Static app:Colours.TextSoft}" />
+  </Style>
   <Style Selector="app|Tile:pointerover app|ThumbnailBox">
     <Setter Property="BorderBrush" Value="{x:Static app:Colours.Mark}" />
   </Style>

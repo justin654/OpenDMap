@@ -66,6 +66,8 @@ public sealed class MouseTests
         await Until(() => b.Map.Tools.Kind == ToolKind.Place);
         Assert.Equal("Tree", Assert.IsType<CoverObject>(b.Map.Tools.Place.Thing).Key.Value);
         Assert.True(b.InFront(PanelKind.Library));
+        b.Window.UpdateLayout();
+        Assert.Equal(["Tree"], Browser.Chosen(b.Get<LibraryPanel>("Things")));
         await Task.Delay(100);
         b.Picture("tiny-more");
         b.Click(b.At(15, 12));
@@ -140,7 +142,7 @@ public sealed class MouseTests
         Assert.Equal(ToolKind.Select, b.Map.Tools.Kind);
 
         // used last, so it comes first
-        Assert.Equal("Leaf", panel.GetVisualDescendants().OfType<ListBox>().Single().Items.OfType<LibraryItem>().First().Name);
+        Assert.Equal("Leaf", Browser.Names(panel)[0]);
 
         b.Key(Key.X); // an exit
         b.Click(b.At(16, 10));

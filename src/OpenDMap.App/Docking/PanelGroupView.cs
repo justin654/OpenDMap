@@ -185,6 +185,7 @@ internal sealed class HeadLine : Panel
             below = false; // they can be narrower
             tools.Measure(available.WithWidth(beside));
         }
+        InvalidateArrange(); // other tools can leave this as large as it was, and then nobody asks for it
         return new(available.Width, below ? tabs.DesiredSize.Height + tools.DesiredSize.Height
             : Math.Max(tabs.DesiredSize.Height, tools.DesiredSize.Height));
     }

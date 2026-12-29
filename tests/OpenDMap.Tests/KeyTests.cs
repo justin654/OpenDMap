@@ -119,10 +119,8 @@ public sealed class KeyTests
         b.Reveal(PanelKind.Library);
         await Until(() => b.Get<LibraryPanel>("Things").Library is not null);
         b.Window.UpdateLayout();
-        var list = b.Get<LibraryPanel>("Things").GetVisualDescendants().OfType<ListBox>().Single();
-        list.SelectedIndex = list.ItemCount - 1;
-        b.Window.UpdateLayout();
-        list.ContainerFromIndex(list.ItemCount - 1)!.Focus();
+        Browser.Grid(b.Get<LibraryPanel>("Things")).Focus();
+        b.Key(Key.End);
         b.Key(Key.Down);
         b.Key(Key.Delete);
         Assert.Same(before, b.State);

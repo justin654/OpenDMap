@@ -234,15 +234,10 @@ internal sealed class WindowFixture : IDisposable
     {
         var panel = Get<LibraryPanel>("Things");
         await Until(() => panel.Library is not null, "the library");
-        Window.UpdateLayout();
-        var list = panel.GetVisualDescendants().OfType<ListBox>().Single();
-        var item = list.Items.OfType<LibraryItem>().Single(i => i.Name == name);
-        list.ScrollIntoView(item);
-        Window.UpdateLayout();
-        Hand.Click(Window, list.ContainerFromItem(item)!);
+        Hand.Click(Window, Browser.Find(Window, panel, name));
     }
 
-    /// <summary>A click on a texture of the panel, by the name in its tip.</summary>
+    /// <summary>A click on a texture of the panel, by its name.</summary>
     public async Task Texture(string name)
     {
         var panel = Get<TexturePanel>("Textures");

@@ -1,9 +1,3 @@
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Controls.Templates;
-using Avalonia.Input;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.VisualTree;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
@@ -11,39 +5,24 @@ using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
-/// <summary>The searchable list of everything that can be placed.</summary>
-public sealed class LibraryPanel : SearchPanel
+/// <summary>Everything that can be placed.</summary>
+internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
 {
-    private static readonly (string Text, LibraryKind? Kind)[] Kinds =
-        [("Everything", null), (OwnGroup, null), ("Pictures", LibraryKind.Picture), ("Scenes", LibraryKind.Scene),
-            ("Effects", LibraryKind.Effect), ("Sounds", LibraryKind.Sound), ("Exit", LibraryKind.Exit)];
+    private static readonly (string Group, LibraryKind Kind)[] kinds = [("Pictures", LibraryKind.Picture), ("Scenes", LibraryKind.Scene),
+        ("Effects", LibraryKind.Effect), ("Sounds", LibraryKind.Sound)];
 
-    private readonly ListBox list = new() { Background = Brushes.Transparent, Margin = new(-6, 6, -6, 0) };
-    private IReadOnlyList<LibraryItem> shown = [];
     /// <summary>The map's own objects, by the keys of <see cref="KeyOf"/>.</summary>
     private Dictionary<string, (LibraryItem Item, OwnThing Thing)> own = [];
+    /// <summary>Those of the client.</summary>
     private Dictionary<string, LibraryItem> known = [];
-    /// <summary>The row the left button went down on, and where.</summary>
-    private (LibraryItem Item, Point At)? pressed;
+    /// <summary>How many of each kind there are, without the map's own.</summary>
+    private Dictionary<LibraryKind, int> counts = [];
+    /// <summary>The key of what is being placed.</summary>
+    private string? inHand;
 
-    public LibraryPanel() : base([.. Kinds.Select(k => k.Text)])
-    {
-        list.ItemTemplate = new FuncDataTemplate<LibraryItem>((_, _) => new Row(this), true);
-        // not SelectionChanged: a click on the selected item must count too
-        list.Tapped += (_, e) => Choose(ItemAt(e.Source));
-        // the rows mark these events as handled
-        list.AddHandler(PointerPressedEvent, OnListPressed, handledEventsToo: true);
-        list.AddHandler(PointerMovedEvent, OnListMoved, handledEventsToo: true);
-        list.KeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Enter)
-                Choose(list.SelectedItem as LibraryItem);
-        };
-        list.ContextRequested += OnMenu;
-        Search.KeyDown += OnSearchKey;
-        LayOut(list);
-        Fill();
-    }
+    public LibraryPanel() : base(full: false) => Fill();
+
+    public event Action<LibraryItem>? Chosen;
 
     /// <summary>Null while the client's maps are looked through.</summary>
     public Library? Library
@@ -53,6 +32,7 @@ public sealed class LibraryPanel : SearchPanel
         {
             field = value;
             known = (value?.Find("") ?? []).ToDictionary(KeyOf);
+            Count();
             Fill();
         }
     }
@@ -64,11 +44,11 @@ public sealed class LibraryPanel : SearchPanel
         set
         {
             field = value;
-            Fill(true);
+            Fill(again: true);
         }
     }
 
-    /// <summary>The map as it is now, for "On this map", for what it can hold and for what was imported.</summary>
+    /// <summary>The map as it is now, for what is on it, for what it can hold and for what was imported.</summary>
     public MapState? Map
     {
         get;
@@ -76,169 +56,115 @@ public sealed class LibraryPanel : SearchPanel
         {
             bool other = field?.Version != value?.Version, imported = field?.Own != value?.Own;
             field = value;
-            AllowImport(value is not null);
+            Tools.Import.Allow(value is not null);
             if (imported)
+            {
                 own = (value?.Own ?? []).Where(t => t.Kind == OwnKind.Object).Select(t => (Item: LibraryItem.Of(t.OnMap())!, Thing: t))
                     .DistinctBy(o => KeyOf(o.Item)).ToDictionary(o => KeyOf(o.Item));
-            if (other || imported || OnMap.IsChecked == true && this.IsAttachedToVisualTree())
+                Count();
+            }
+            if (other || imported || Group == InMap && this.IsAttachedToVisualTree())
                 Fill(other);
         }
     }
 
-    /// <summary>It moves to the top, but only when the list is filled again: not under the mouse.</summary>
+    /// <summary>It is being placed. It moves to the front when that ends: not under the mouse.</summary>
     public void Used(MapThing thing)
     {
-        if (LibraryItem.Of(thing) is { } item)
-            Settings.PutFirst(Recent, KeyOf(item), 12);
+        if (LibraryItem.Of(thing) is not { } item)
+            return;
+        inHand = KeyOf(item);
+        Remember(inHand);
+        Mark();
     }
-
-    private static string KeyOf(LibraryItem item) => $"{item.Kind}|{GameText.PathKey(item.Table)}|{GameText.PathKey(item.Name)}";
-
-    public event Action<LibraryItem>? Chosen;
-    /// <summary>The mouse begins to drag it out of the list.</summary>
-    public event Action<LibraryItem, PointerEventArgs>? Dragged;
 
     /// <summary>Called when placing ends.</summary>
     public void PutAway()
     {
-        list.SelectedItem = null;
-        Fill();
+        inHand = null;
+        Mark();
+        ShowUsed();
     }
 
-    /// <summary>Searches for a thing and selects it.</summary>
+    /// <summary>Searches for a thing and brings it into view.</summary>
     public void Show(LibraryItem item)
     {
-        OnMap.IsChecked = false;
-        Groups.SelectedIndex = Array.FindIndex(Kinds, k => k.Kind == item.Kind);
-        Search.Text = item.Name;
-        list.SelectedItem = shown.FirstOrDefault(i => KeyOf(i) == KeyOf(item));
-        if (list.SelectedItem is not null)
-            list.ScrollIntoView(list.SelectedItem);
+        LookFor(kinds.FirstOrDefault(k => k.Kind == item.Kind).Group ?? All, item.Name);
+        ScrollToLast(i => KeyOf(i) == KeyOf(item));
     }
 
-    private protected override void ScrollToTop()
+    private static string KeyOf(LibraryItem item) => $"{item.Kind}|{GameText.PathKey(item.Table)}|{GameText.PathKey(item.Name)}";
+
+    protected override void Choose(LibraryItem item) => Chosen?.Invoke(item);
+    protected override bool IsChosen(LibraryItem item) => inHand is not null && KeyOf(item) == inHand;
+    protected override OwnThing? OwnOf(LibraryItem item) => own.TryGetValue(KeyOf(item), out var mine) ? mine.Thing : null;
+    protected override string? WhyNotDelete(OwnThing thing) => OwnPictures.WhyNotDelete(Map!, thing);
+
+    protected override TileLook LookOf(LibraryItem item)
     {
-        if (shown.Count > 0)
-            list.ScrollIntoView(shown[0]);
-    }
-
-    /// <summary>What is on the map may have changed while the panel could not be seen.</summary>
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        Fill();
-    }
-
-    private static LibraryItem? ItemAt(object? source) => (source as StyledElement)?.DataContext as LibraryItem;
-
-    private void OnSearchKey(object? sender, KeyEventArgs e)
-    {
-        if (e.Key is not (Key.Enter or Key.Down) || shown.Count == 0)
-            return;
-        list.SelectedIndex = 0;
-        list.ContainerFromIndex(0)?.Focus();
-        if (e.Key == Key.Enter)
-            Choose(shown[0]);
-        e.Handled = true;
-    }
-
-    private void OnListPressed(object? sender, PointerPressedEventArgs e) =>
-        pressed = e.GetCurrentPoint(list).Properties.IsLeftButtonPressed && ItemAt(e.Source) is { } item
-            ? (item, e.GetPosition(list)) : null;
-
-    private void OnListMoved(object? sender, PointerEventArgs e)
-    {
-        if (pressed is not var (item, from) || !e.GetCurrentPoint(list).Properties.IsLeftButtonPressed
-            || Point.Distance(from, e.GetPosition(list)) < 5)
-            return;
-        pressed = null;
-        Dragged?.Invoke(item, e);
-    }
-
-    private void OnMenu(object? sender, ContextRequestedEventArgs e)
-    {
-        var item = ItemAt(e.Source) ?? list.SelectedItem as LibraryItem;
-        if (item is null || Map is not { } map || !own.TryGetValue(KeyOf(item), out var mine))
-            return;
-        ShowMenu(list.ContainerFromItem(item) ?? list, map, mine.Thing);
-        e.Handled = true;
-    }
-
-    private void Choose(LibraryItem? item)
-    {
-        if (item is not null)
-            Chosen?.Invoke(item);
-    }
-
-    private protected override void Fill(bool again)
-    {
-        var (group, kind) = Kinds[Math.Max(0, Groups.SelectedIndex)];
-        var found = Library?.Find(Search.Text ?? "", kind, OnMap.IsChecked == true ? Map : null) ?? [];
-        if (!IsSearching && Recent.Count > 0)
+        var from = Pictures;
+        return new(item.Title, TipFor(item))
         {
-            LibraryItem[] first = [.. Recent.Select(k => known.GetValueOrDefault(k)).OfType<LibraryItem>()
-                .Where(i => found.Contains(i, ReferenceEqualityComparer.Instance))];
-            found = [.. first, .. found.Where(i => !first.Contains(i, ReferenceEqualityComparer.Instance))];
-        }
-        // another map of the client may have the own ones already
-        var others = group == OwnGroup ? [] : found.Where(i => !own.ContainsKey(KeyOf(i)));
-        found = [.. kind is null or LibraryKind.Picture ? FoundOwn() : [], .. others];
-        ShowNote(Library is null && group != OwnGroup ? Problem ?? (Pictures is null ? null : "Reading all maps…")
-            : found.Count == 0 ? "Nothing found" : null);
-        // setting the same list again would lose the place it was scrolled to
-        if (!again && found.SequenceEqual(shown, ReferenceEqualityComparer.Instance))
-            return;
-        shown = found;
-        list.ItemsSource = found;
+            Word = item.Kind == LibraryKind.Exit ? item.Title : null,
+            Sign = item.Kind switch { LibraryKind.Effect => Icons.Effects, LibraryKind.Sound => Icons.Sounds, _ => null },
+            Picture = from is null || item.Kind is not (LibraryKind.Picture or LibraryKind.Scene) ? null
+                : (size, stop) => from.Get(item, stop, size),
+        };
     }
 
-    /// <summary>The map's own objects. They don't have to wait for the client's library.</summary>
-    private IEnumerable<LibraryItem> FoundOwn()
+    private string TipFor(LibraryItem item)
     {
-        var there = OnMap.IsChecked == true ? Map?.Lying.Concat(Map.Objects).Select(p => LibraryItem.Of(p.Thing)).OfType<LibraryItem>()
-            .Select(KeyOf).ToHashSet() : null;
-        return Matching(own.Where(o => there?.Contains(o.Key) != false).Select(o => o.Value.Item), i => i.Name);
+        if (OwnOf(item) is not null)
+            return $"{item.Name}\n{OwnGroup}";
+        string kind = item.Kind == LibraryKind.Exit ? "" : $"{item.Kind}, ";
+        string uses = item.Uses switch { 0 => "on no map", 1 => "once", _ => $"{item.Uses:N0} times" };
+        string lying = item.Example is not CoverObject { OnGround: true } ? ""
+            : Map is { Version: < 1006 } ? ", standing here" : ", lying";
+        return string.Join('\n', ((string[])[item.Name, item.Table, kind + uses + lying]).Where(line => line.Length > 0));
     }
 
-    private sealed class Row : Grid
+    protected override string? NoteFor(int found) =>
+        Library is null && Group != OwnGroup ? Problem ?? (Pictures is null ? null : "Reading all maps…")
+        : found == 0 ? "Nothing found" : null;
+
+    private void Count() => counts = known.Where(k => !own.ContainsKey(k.Key)).CountBy(k => k.Value.Kind).ToDictionary();
+
+    protected override IReadOnlyList<TileGroup> GroupsNow() =>
+        [new(All, own.Count + counts.Values.Sum()), new(InMap, null), new(OwnGroup, own.Count),
+            new(RecentGroup, UsedLast().Count()), .. kinds.Select(k => new TileGroup(k.Group, counts.GetValueOrDefault(k.Kind) + (k.Kind == LibraryKind.Picture ? own.Count : 0)))];
+
+    protected override IEnumerable<LibraryItem> Found()
     {
-        private readonly LibraryPanel panel;
-        private readonly ThumbnailBox picture = new(44);
-        private readonly TextBlock name = new() { TextTrimming = TextTrimming.CharacterEllipsis },
-            about = new() { Classes = { "dim" }, TextTrimming = TextTrimming.CharacterEllipsis };
-
-        public Row(LibraryPanel panel)
+        var mine = own.Values.Select(o => o.Item).Where(i => HasWords(i.Name));
+        return Group switch
         {
-            this.panel = panel;
-            ColumnDefinitions = new("Auto,*");
-            var texts = new StackPanel { Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                Children = { name, about } };
-            SetColumn(texts, 1);
-            Children.AddRange([picture, texts]);
-            Background = Brushes.Transparent; // so that a click between the texts counts too
-        }
+            All when !IsSearching => UsedLast().Union(mine.Concat(OfClient()), ReferenceEqualityComparer.Instance).Cast<LibraryItem>(),
+            All => mine.Concat(OfClient()),
+            InMap => OnMap(mine),
+            OwnGroup => mine,
+            RecentGroup => UsedLast().Where(i => HasWords(KeyOf(i))),
+            var group => Of(kinds.First(k => k.Group == group).Kind),
+        };
 
-        protected override void OnDataContextChanged(EventArgs e)
-        {
-            base.OnDataContextChanged(e);
-            var item = DataContext as LibraryItem;
-            picture.Show(panel.Pictures, item);
-            if (item is null)
-                return;
-            name.Text = item.Kind is LibraryKind.Scene or LibraryKind.Sound ? GameText.NameOf(item.Name) : item.Name;
-            bool own = panel.own.ContainsKey(KeyOf(item));
-            string kind = item.Kind switch
-            {
-                LibraryKind.Picture => "Picture",
-                LibraryKind.Scene => "Scene",
-                LibraryKind.Effect => "Effect",
-                _ => "Sound",
-            };
-            string uses = item.Uses switch { 0 => "on no map", 1 => "once", _ => $"{item.Uses} times" };
-            string lying = item.Example is not CoverObject { OnGround: true } ? ""
-                : panel.Map is { Version: < 1006 } ? ", standing here" : ", lying";
-            about.Text = own ? OwnGroup : item.Kind == LibraryKind.Exit ? uses : $"{kind}, {uses}{lying}";
-            ToolTip.SetTip(this, item.Table.Length > 0 && !own ? $"{item.Name}\n{item.Table}" : item.Name);
-        }
+        IEnumerable<LibraryItem> Of(LibraryKind kind) => kind == LibraryKind.Picture ? mine.Concat(OfClient(kind)) : OfClient(kind);
     }
+
+    /// <summary>Another map of the client may have the user's own ones already.</summary>
+    private IEnumerable<LibraryItem> OfClient(LibraryKind? kind = null, MapState? onlyOn = null)
+    {
+        var found = Library?.Find(SearchText, kind, onlyOn) ?? [];
+        return own.Count == 0 ? found : found.Where(i => !own.ContainsKey(KeyOf(i)));
+    }
+
+    /// <summary>One kind after the other. The map's own objects don't have to wait for the client's library.</summary>
+    private IEnumerable<LibraryItem> OnMap(IEnumerable<LibraryItem> mine)
+    {
+        if (Map is not { } map)
+            return [];
+        var there = map.Lying.Concat(map.Objects).Select(p => LibraryItem.Of(p.Thing)).OfType<LibraryItem>().Select(KeyOf).ToHashSet();
+        return mine.Where(i => there.Contains(KeyOf(i))).Concat(OfClient(onlyOn: map)).OrderBy(i => i.Kind);
+    }
+
+    private IEnumerable<LibraryItem> UsedLast() =>
+        Recent.Select(key => own.TryGetValue(key, out var mine) ? mine.Item : known.GetValueOrDefault(key)).OfType<LibraryItem>();
 }

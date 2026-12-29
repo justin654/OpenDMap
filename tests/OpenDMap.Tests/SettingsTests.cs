@@ -12,6 +12,8 @@ public sealed class SettingsTests
         Assert.Equal(TileGrid.UsualSide, new Settings().TileSize);
         using (var b = new WindowFixture(null, folder.Path))
         {
+            b.Get<LibraryPanel>("Things").Tools.Size.Value = 100;
+            Assert.Equal(100, b.Get<TexturePanel>("Textures").Tools.Size.Value); // one size for both
             b.Get<TexturePanel>("Textures").Tools.Size.Value = 120;
             await b.Close();
         }
@@ -23,6 +25,7 @@ public sealed class SettingsTests
             File.WriteAllText(file, JsonSerializer.Serialize(new Settings { TileSize = written }));
             using var b = new WindowFixture(null, folder.Path);
             Assert.Equal(shown, b.Get<TexturePanel>("Textures").Tools.Size.Value);
+            Assert.Equal(shown, b.Get<LibraryPanel>("Things").Tools.Size.Value);
         }
     });
 }

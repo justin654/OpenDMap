@@ -133,7 +133,7 @@
             <app:TexturePanel x:Name="Textures" />
           </app:DockedPanel>
           <app:DockedPanel Kind="Library" Title="Library" Least="110">
-            <app:LibraryPanel x:Name="Things" Margin="12,8" />
+            <app:LibraryPanel x:Name="Things" />
           </app:DockedPanel>
           <app:DockedPanel Kind="Maps" Title="Maps" Least="110">
             <app:MapPicker x:Name="Maps" Margin="12,8" />

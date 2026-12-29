@@ -22,18 +22,8 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
     /// <summary>False until something is painted with: then null doesn't mean the original.</summary>
     private bool any;
     private PaintSource? marked;
-    /// <summary>The textures used last are in another order now, but the panel is scrolled down and must not jump.</summary>
-    private bool late;
 
-    public TexturePanel() : base(full: true)
-    {
-        WhenAtTop(() =>
-        {
-            if (late)
-                FillAnew();
-        });
-        Fill();
-    }
+    public TexturePanel() : base(full: true) => Fill();
 
     /// <summary>Null is the original.</summary>
     public event Action<PaintSource?>? Chosen;
@@ -97,12 +87,10 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
     /// <summary>It moves to the front. Only textures are remembered: the hole and the original are always there.</summary>
     public void Used(PaintSource? source)
     {
-        if (source is not { Kind: PaintKind.Texture } || Recent.FirstOrDefault() == KeyOf(source.Paths))
+        if (source is not { Kind: PaintKind.Texture })
             return;
-        Settings.PutFirst(Recent, KeyOf(source.Paths), 12);
-        late = true;
-        if (AtTop)
-            FillAnew();
+        Remember(KeyOf(source.Paths));
+        ShowUsed();
     }
 
     /// <summary>All paths of a texture or family; a path can't have the | between them.</summary>
@@ -174,12 +162,6 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
         RecentGroup => Searched(UsedLast()),
         var folder => Searched(all.Where(e => e.Item!.Group == folder)),
     });
-
-    private void FillAnew()
-    {
-        late = false;
-        Fill();
-    }
 
     private IEnumerable<TextureEntry> Searched(IEnumerable<TextureEntry> from) => !IsSearching ? from
         : from.Where(e => e.Item is { } item ? TextureLibrary.Has(item, SearchText) : HasWords(e.Name));

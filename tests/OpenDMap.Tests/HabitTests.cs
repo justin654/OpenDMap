@@ -174,7 +174,7 @@ public sealed class HabitTests
             b.Key(Key.F, Ctrl);
             b.Window.KeyTextInput(text);
         }
-        Assert.Equal("bush", panel.GetVisualDescendants().OfType<TextBox>().First().Text);
+        Assert.Equal("bush", panel.Tools.Search.Text);
     });
 
     [Fact]
@@ -235,13 +235,7 @@ public sealed class HabitTests
         b.Press("PlaceButton");
         var panel = b.Get<LibraryPanel>("Things");
         await Until(() => panel.Library is not null, "the library");
-        b.Window.UpdateLayout();
-        var list = panel.GetVisualDescendants().OfType<ListBox>().Single();
-        var bush = list.Items.OfType<LibraryItem>().Single(i => i.Name == "Bush");
-        list.ScrollIntoView(bush);
-        b.Window.UpdateLayout();
-        var row = list.ContainerFromItem(bush)!;
-        var from = row.TranslatePoint(new(60, 20), b.Window)!.Value;
+        var from = Browser.Find(b.Window, panel, "Bush").TranslatePoint(new(40, 20), b.Window)!.Value;
         var before = b.State;
 
         b.Drag(from, from + new Point(0, 9)); // not onto the map

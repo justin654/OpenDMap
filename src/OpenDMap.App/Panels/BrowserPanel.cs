@@ -17,6 +17,8 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     private readonly TileGrid grid;
     private readonly TextBlock note = new() { Classes = { "dim" }, TextWrapping = TextWrapping.Wrap, Margin = new(12, 8, 12, 0) };
     private T[] shown = [];
+    /// <summary>What was used last is in another order now, but the pictures mustn't jump while one looks further down.</summary>
+    private bool late;
 
     /// <param name="full">The pictures cover their whole place.</param>
     protected BrowserPanel(bool full)
@@ -25,6 +27,7 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
         grid.Chosen += number => Choose(shown[number]);
         grid.Dragged += (number, e) => Dragged?.Invoke(shown[number], e);
         grid.MenuWanted += ShowMenu;
+        grid.ScrollChanged += (_, _) => ShowUsed();
         groups.Changed += Renew;
         Tools.Search.TextChanged += (_, _) => Renew();
         Tools.Search.KeyDown += OnSearchKey;
@@ -55,7 +58,7 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     public event Action<double>? SizeChosen;
 
     /// <summary>About how wide a picture is.</summary>
-    public double TileSize { set => Tools.Size.Value = value; }
+    public double TileSize { get => Tools.Size.Value; set => Tools.Size.Value = value; }
 
     /// <summary>Why there is nothing to choose from.</summary>
     public string? Problem
@@ -82,7 +85,6 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     protected string Group => groups.Chosen;
     protected string SearchText => Tools.Search.Text ?? "";
     protected bool IsSearching => !string.IsNullOrWhiteSpace(SearchText);
-    protected bool AtTop => grid.Offset.Y == 0;
 
     protected abstract IReadOnlyList<TileGroup> GroupsNow();
     /// <summary>What the chosen group has of what is searched for.</summary>
@@ -113,9 +115,7 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     public void ShowNew()
     {
         LookFor(All, "");
-        int last = Array.FindLastIndex(shown, t => OwnOf(t) is not null);
-        if (last >= 0)
-            grid.ScrollTo(last);
+        ScrollToLast(t => OwnOf(t) is not null);
     }
 
     protected void LookFor(string group, string text)
@@ -128,6 +128,7 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     /// <param name="again">Also if they are the same as before, since they look different now.</param>
     protected void Fill(bool again = false)
     {
+        late = false;
         groups.Show(GroupsNow());
         T[] found = [.. Found()];
         bool same = found.SequenceEqual(shown);
@@ -140,11 +141,24 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
 
     protected void Mark() => grid.Mark();
 
-    protected void WhenAtTop(Action action) => grid.ScrollChanged += (_, _) =>
+    /// <summary>This was used last. <see cref="ShowUsed"/> brings it to the front.</summary>
+    protected void Remember(string key)
     {
-        if (AtTop)
-            action();
-    };
+        late |= Recent.FirstOrDefault() != key;
+        Settings.PutFirst(Recent, key, 12);
+    }
+
+    protected void ShowUsed()
+    {
+        if (late && grid.Offset.Y == 0)
+            Fill();
+    }
+
+    protected void ScrollToLast(Predicate<T> which)
+    {
+        if (Array.FindLastIndex(shown, which) is >= 0 and var number)
+            grid.ScrollTo(number);
+    }
 
     /// <summary>What is on the map may have changed while the panel could not be seen.</summary>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

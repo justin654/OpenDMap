@@ -11,6 +11,7 @@ internal sealed class TileSheet(bool full) : Panel
     private const double Gap = 8, NamedFrom = 72;
 
     private Size tile;
+    /// <summary>The tiles still show what was there before.</summary>
     private bool stale;
 
     public int Count { get; private set; }
@@ -46,7 +47,8 @@ internal sealed class TileSheet(bool full) : Panel
     /// <summary>The tiles have other places now. With the one that was first in view.</summary>
     public event Action<int>? Moved;
 
-    public IEnumerable<Tile> Tiles => Children.Cast<Tile>().Where(t => t.Number >= 0);
+    /// <summary>Those that show something. None while they wait for being filled anew: their numbers mean other things by now.</summary>
+    public IEnumerable<Tile> Tiles => stale ? [] : Children.Cast<Tile>().Where(t => t.Number >= 0);
 
     public void Show(int count)
     {
@@ -86,7 +88,7 @@ internal sealed class TileSheet(bool full) : Panel
     {
         int first = FirstInView;
         int end = Math.Min(Count, (int)Math.Ceiling(Math.Max(0, View.Top + View.Height) / (tile.Height + Gap)) * Columns);
-        var there = Tiles.Where(t => t.Number >= first && t.Number < end).ToDictionary(t => t.Number);
+        var there = Children.Cast<Tile>().Where(t => t.Number >= first && t.Number < end).ToDictionary(t => t.Number);
         var free = new Queue<Tile>(Children.Cast<Tile>().Except(there.Values));
         for (int number = first; number < end; number++)
         {
