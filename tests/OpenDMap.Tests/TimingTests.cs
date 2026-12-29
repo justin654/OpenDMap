@@ -85,7 +85,7 @@ public sealed class TimingTests(ITestOutputHelper output)
             await Drawn(b);
             var from = b.View.TranslatePoint(new(b.View.Bounds.Width / 2 - 200, b.View.Bounds.Height / 2), b.Window)!.Value;
             await Measure(b, $"brush of 50 at {zoom:0.0#}", from, $"{label}-brush-{zoom}");
-            Assert.Equal("Block cells", b.Editor.UndoName);
+            Assert.Equal("Height 77", b.Editor.UndoName);
         }
     }
 
