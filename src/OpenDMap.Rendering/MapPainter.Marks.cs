@@ -56,17 +56,14 @@ public sealed partial class MapPainter
         }
         foreach (var place in frames.Values)
             if (window.Sees(place))
-                DrawFrame(canvas, window.Screen(place), Selected);
+                DrawFrame(canvas, window, window.Screen(place), Selected);
     }
 
-    /// <summary>Light on dark, so it is seen on any ground.</summary>
-    private static void DrawFrame(SKCanvas canvas, SKRect at, SKColor colour)
+    private static void DrawFrame(SKCanvas canvas, MapWindow window, SKRect at, SKColor colour)
     {
-        using var paint = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 3, Color = SKColors.Black.WithAlpha(160) };
-        canvas.DrawRect(at, paint);
-        paint.StrokeWidth = 1;
-        paint.Color = colour;
-        canvas.DrawRect(at, paint);
+        using var line = new SKPath();
+        line.AddRect(at);
+        Outline.Draw(canvas, line, window.Line, colour, smooth: false);
     }
 
     private void DrawCells(SKCanvas canvas, MapWindow window, ImmutableArray<(int X, int Y)> cells)
@@ -91,21 +88,20 @@ public sealed partial class MapPainter
             DrawCells(canvas, window, preview.Cells);
         if (preview.Stamp is var (pick, cellX, cellY))
         {
-            using var paint = new SKPaint { Style = SKPaintStyle.Stroke, Color = SKColors.White, IsAntialias = true };
-            DrawOutline(canvas, window, new(cellX, cellY, cellX + pick.CellsX - 1, cellY + pick.CellsY - 1), paint);
+            using var line = Around(window, new(cellX, cellY, cellX + pick.CellsX - 1, cellY + pick.CellsY - 1));
+            Outline.Draw(canvas, line, window.Line, SKColors.White);
         }
         if (preview.Brush is { } brush && scene.Pixels?.Base is { } ground)
             PaintPreview.DrawBrush(canvas, window, ground.Place, brush);
         if (preview.Area is { } area)
         {
             using var paint = new SKPaint { Color = SKColors.White.WithAlpha(60), IsAntialias = true };
-            DrawOutline(canvas, window, area, paint);
-            paint.Style = SKPaintStyle.Stroke;
-            paint.Color = SKColors.White;
-            DrawOutline(canvas, window, area, paint);
+            using var line = Around(window, area);
+            canvas.DrawPath(line, paint);
+            Outline.Draw(canvas, line, window.Line, SKColors.White);
         }
         if (preview.Box is { } box)
-            DrawFrame(canvas, window.Screen(box.Left, box.Top, box.Right, box.Bottom), SKColors.White);
+            DrawFrame(canvas, window, window.Screen(box.Left, box.Top, box.Right, box.Bottom), SKColors.White);
     }
 
     private void DrawMarkers(SKCanvas canvas, MapWindow window, MapLayers layers)

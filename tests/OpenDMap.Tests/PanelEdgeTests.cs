@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -92,6 +93,41 @@ public sealed class PanelEdgeTests
         Assert.Equal((270, 328), (Left(), Right()));
         b.Size(1920, 860);
         Assert.Equal((270, 600), (Left(), Right()));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Four_rows_of_panels_fit_in_the_smallest_window() => WindowFixture.On("cave", (b, _) =>
+    {
+        b.Size(1920, 1000);
+        b.Editor.Selection = [b.State.Objects[0].Id];
+        PanelKind[] rows = [PanelKind.SmallMap, PanelKind.Layers, PanelKind.History, PanelKind.Properties];
+        Area(b).Change(layout => layout.Move([PanelKind.SmallMap], new(DropKind.Row, new(PanelSide.Left, 0, 0), 0)));
+        Area(b).Change(layout => layout.Move([PanelKind.Layers], new(DropKind.Row, new(PanelSide.Left, 1, 0), 1)));
+        Area(b).Change(layout => layout.Move([PanelKind.History], new(DropKind.Row, new(PanelSide.Right, 1, 0), 1)));
+        Assert.Equal("Left SmallMap | Layers  Right Properties | History  Bottom Textures+Library+Maps", Area(b).Layout.ToString());
+        b.Window.UpdateLayout();
+        double[] Widths() => [.. rows.Select(kind => Group(b, kind).Bounds.Width)];
+        double[] wide = Widths();
+        b.Size(920, 520);
+        b.Picture("four-rows");
+        Assert.All(Widths(), width => Assert.InRange(width, 140, 180));
+        Assert.True(Map(b) is { Width: >= PanelLimits.LeastMapWidth, Height: >= PanelLimits.LeastMapHeight }, $"{Map(b)}");
+        var (tab, find) = (Place(b, Tab(b, PanelKind.Maps)), Place(b, b.Get<TextBox>("SearchBox")));
+        Assert.True(find.Top >= tab.Bottom && find.Right <= Map(b).Right, $"{tab} {find}"); // there is no room beside the tabs
+        Assert.All(b.Fields, field => Assert.True(field.Bounds.Width >= 36, $"{field.Bounds}"));
+        double at = 44;
+        foreach (var kind in rows)
+        {
+            var place = Place(b, Group(b, kind));
+            at = kind == PanelKind.History ? Map(b).Right : at;
+            Assert.InRange(place.X - at, 0, 1); // a line between two rows
+            Assert.Equal(72, place.Y);
+            at = place.Right;
+        }
+        Assert.Equal(920, at);
+        b.Size(1920, 1000);
+        Assert.Equal(wide, Widths());
         return Task.CompletedTask;
     });
 }

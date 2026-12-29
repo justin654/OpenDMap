@@ -88,10 +88,10 @@ internal sealed class PaintPreview : IDisposable
             {
                 using var core = new SKPath();
                 Ellipse(core, brush.Width * (1 - brush.Soft));
-                Stroke(canvas, core, 0.5f, 140);
+                Outline.Draw(canvas, core, window.Line / 2f, SKColors.White.WithAlpha(140));
             }
         }
-        Stroke(canvas, line, 1, 255);
+        Outline.Draw(canvas, line, window.Line, SKColors.White);
         using var dots = new SKPaint { IsAntialias = true };
         // so small from far away that they don't run together
         float radius = (float)Math.Clamp(window.Zoom * 16, 1, 4);
@@ -108,17 +108,6 @@ internal sealed class PaintPreview : IDisposable
             float wide = (float)(width / 2 * window.Zoom);
             path.AddOval(new(middle.X - wide, middle.Y - wide / 2, middle.X + wide, middle.Y + wide / 2));
         }
-    }
-
-    private static void Stroke(SKCanvas canvas, SKPath line, float width, byte alpha)
-    {
-        using var paint = new SKPaint { Style = SKPaintStyle.Stroke, IsAntialias = true };
-        paint.StrokeWidth = width + 2;
-        paint.Color = SKColors.Black.WithAlpha((byte)(alpha * 5 / 8));
-        canvas.DrawPath(line, paint);
-        paint.StrokeWidth = width;
-        paint.Color = SKColors.White.WithAlpha(alpha);
-        canvas.DrawPath(line, paint);
     }
 
     /// <summary>Call only when nothing draws from it any more.</summary>

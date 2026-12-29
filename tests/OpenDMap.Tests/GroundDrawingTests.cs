@@ -28,10 +28,10 @@ public sealed class GroundDrawingTests : IDisposable
 
     /// <summary>The whole ground.</summary>
     private static SKColor[] Draw(MapPainter painter, MapScene scene, GroundPaint? paint, MapLayers layers = MapLayers.Ground,
-        ToolPreview? preview = null, params ImmutableHashSet<int> hidden)
+        ToolPreview? preview = null, int line = 1, params ImmutableHashSet<int> hidden)
     {
         var place = scene.GroundPlace;
-        var window = new MapWindow(place.Left, place.Top, 1, place.Width, place.Height);
+        var window = new MapWindow(place.Left, place.Top, 1, place.Width, place.Height, line);
         using var bitmap = new SKBitmap(new SKImageInfo(window.Width, window.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var canvas = new SKCanvas(bitmap);
         painter.Draw(canvas, window, App.OpenMap.Still(scene, paint) with { Preview = preview ?? ToolPreview.None }, layers, 0, hidden);
@@ -39,11 +39,11 @@ public sealed class GroundDrawingTests : IDisposable
     }
 
     private static SKColor[] Draw(GameFiles files, MapScene scene, GroundPaint? paint, MapLayers layers = MapLayers.Ground,
-        ToolPreview? preview = null)
+        ToolPreview? preview = null, int line = 1)
     {
         using var pictures = new PictureStore(files) { Wait = true };
         using var painter = new MapPainter(pictures);
-        return Draw(painter, scene, paint, layers, preview);
+        return Draw(painter, scene, paint, layers, preview, line);
     }
 
     /// <summary>One tile of a picture of the whole ground, as <see cref="GroundPixels.Tile"/> gives it.</summary>
@@ -96,7 +96,8 @@ public sealed class GroundDrawingTests : IDisposable
         Assert.NotEqual(Seen(scene, [ids[1]]), Seen(scene, [.. ids]));
         Assert.Equal(Draw(mud.Files, scene, null, MapLayers.Pictures), Seen(scene));
 
-        SKColor[] Seen(MapScene of, params ImmutableHashSet<int> hidden) => Draw(painter, of, null, MapLayers.Pictures, null, hidden);
+        SKColor[] Seen(MapScene of, params ImmutableHashSet<int> hidden) =>
+            Draw(painter, of, null, MapLayers.Pictures, hidden: hidden);
     }
 
     /// <summary>What is seen is what will be installed.</summary>
@@ -313,6 +314,32 @@ public sealed class GroundDrawingTests : IDisposable
         var corners = Changed(new(500, 400, 200, 0, [(3, 4), (4, 4)]));
         Assert.True(corners.IsSupersetOf([(192, 256), (256, 256)]));
         Assert.DoesNotContain((400, 400), corners); // no rim beside them
+    }
+
+    /// <summary>Dark, light and dark again across each side.</summary>
+    [Theory, InlineData(1), InlineData(2)]
+    public void Area_and_stamp_have_an_outline_that_is_seen_on_snow(int line)
+    {
+        mud.Tiny.Write("data/red.tga", TinyClient.Tga(256, 256, 0xFFFFFFFF));
+        var all = Enumerable.Range(0, mud.None.Columns * mud.None.Rows).Select(i => (i % mud.None.Columns, i / mud.None.Columns, First));
+        var snow = mud.With(Red).WithTiles([.. all]);
+        var (places, ground) = (mud.State.Places, mud.Ground.Place);
+        var scene = MapScene.Build(mud.State with { Paint = snow }, mud.Files, 128);
+        Assert.All(Draw(mud.Files, scene, snow), c => Assert.Equal(SKColors.White, c));
+        var (x, y) = places.CellAt(ground.Left + ground.Width / 2, ground.Top + ground.Height / 2);
+        CellRect area = new(x, y, x + 3, y + 1);
+        var pick = GroundPick.Of(mud.State with { Paint = snow }, mud.Ground, area, mud.Files);
+        foreach (var preview in (ToolPreview[])[ToolPreview.None with { Area = area }, ToolPreview.None with { Stamp = new(pick, x, y) }])
+        {
+            var seen = Draw(mud.Files, scene, snow, preview: preview, line: line);
+            foreach (var (cellX, cellY) in ((double, double)[])[(x + 2, y), (x + 2, y + 2), (x, y + 1), (x + 4, y + 1)])
+            {
+                int right = (int)(places.PixelWidth / 2 + (cellX - cellY) * 32 - ground.Left);
+                int down = (int)((cellX + cellY) * 16 - ground.Top);
+                var across = Enumerable.Range(down - 6, 13).Select(row => seen[row * ground.Width + right].Green > 200 ? 'o' : '#');
+                Assert.Matches($"^o+#+o{{{line},{line + 1}}}#+o+$", string.Concat(across));
+            }
+        }
     }
 
     [Theory, InlineData("mud"), InlineData("blend")]

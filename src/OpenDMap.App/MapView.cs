@@ -161,7 +161,8 @@ public sealed class MapView : Control
     private double Scale => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
 
     public MapWindow Window =>
-        MapWindow.Around(Middle.X, Middle.Y, Zoom, (int)Math.Ceiling(Bounds.Width * Scale), (int)Math.Ceiling(Bounds.Height * Scale));
+        MapWindow.Around(Middle.X, Middle.Y, Zoom, (int)Math.Ceiling(Bounds.Width * Scale), (int)Math.Ceiling(Bounds.Height * Scale))
+            with { Line = Scale < 1.5 ? 1 : 2 };
 
     public void ShowWhole()
     {

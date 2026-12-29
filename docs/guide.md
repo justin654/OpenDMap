@@ -6,24 +6,36 @@ Nothing in the client changes until you press **Install**. Your work goes into a
 
 1. **Open a client folder…**: the folder with `Conquer.exe`. The last one opens by itself the next time, the ones before it are
    under **File**, **Recent clients**.
-2. Pick a map by its name or number.
+2. Click a map in the panel **Maps**. **Find** looks for a name or a number.
 
 The tools stand at the left edge of the window, what you can set for the one in your hand stands above the map. Rest the mouse on an
 icon for its name and key. All that can be done stands in the menus too, with its key.
 
-Everything else is in panels at the right and below the map. A click on the name of a panel folds it or brings it to the front, a
-right click closes it, and **Window** brings it back. The edges between them can be dragged; Esc puts them back.
-
-Drag a panel by its name to put it somewhere else: above, below or beside another one, on the names of others to share their place,
-or to an empty edge of the map. What is orange is where it will land; Esc leaves it where it was. Drag the free part beside the names
-to move all of them.
-
 Move the view by dragging with **Move view** (H), or with any tool by dragging with the middle button. The mouse wheel zooms.
 A click on the small map goes there. Below it are a slider and a box for the zoom in percent.
 
+## Arrange the window
+
+**Paint**, **Objects** and **Cells**, at the top right, are three workspaces (Ctrl+1, Ctrl+2, Ctrl+3). Each has the panels for its
+work and gives you the tool of it that you used last. **Objects** shows the library and what is selected, **Paint** the textures,
+**Cells** leaves the most room for the map.
+
+- Click the name of a panel to fold it, and again to open it. Where several share a place, that brings one to the front, and the
+  small arrow before them folds them.
+- Right click a name and choose **Close** to put a panel away. The menu **Window** brings it back.
+- Drag the edges between the panels and the map. Esc puts an edge back while you drag it.
+- Drag a panel by its name to put it somewhere else: above, below or beside another one, on the names of others to share their
+  place, or to an empty edge of the map. What is orange is where it will land; Esc leaves it where it was. Drag the free part beside
+  the names to move all of them.
+- F9 folds what is below the map and opens it again. F11 leaves only the map, and brings the panels back.
+
+Each workspace keeps what you change in it, also for the next start. **Window**, **Reset workspace** gives the one you see its first
+arrangement back.
+
 ## Paint a road
 
-1. Take **Paint** (T). The client's textures come up below the map.
+1. Take **Paint** (T). The client's textures are in the panel **Textures** below the map. If it is folded, click the picture of the
+   texture above the map.
 2. Click a texture. The groups beside them are the folders of the client; **In this map** has those that are on it already, the most
    used first. **Find** and the slider for the size of the pictures are at the right above them.
 3. Drag with **Brush** over the map. For a straight piece click where it begins, then hold Shift and click where it ends.
@@ -49,8 +61,8 @@ Paint changes only what is seen. Cells stay blocked or free as they are.
 
 ## Place things
 
-**Place** (P) opens the library: the client's pictures, scenes, effects and sounds, in groups. Click one, then click on the map as
-often as you like. The right button stops. Or drag one from the library onto the map. **In this map** has all that is on it, and
+Take **Place** (P). The panel **Library** has the client's pictures, scenes, effects and sounds, in groups. Click one, then click on the
+map as often as you like. The right button stops. Or drag one from the library onto the map. **In this map** has all that is on it, and
 **Recent** what was placed last.
 
 With **Select** (V):
@@ -61,8 +73,9 @@ With **Select** (V):
 | Move | Drag. Arrow keys: one cell. Shift+arrow: ten. Ctrl+arrow: one pixel |
 | Copy | Ctrl+drag, or Ctrl+C and Ctrl+V, also into another map |
 | Change numbers | **Properties**, then Enter. With several things selected all of them get the number |
+| Place more of it | Right click, **More of this** |
 
-Effects and sounds are hidden at first. Turn them on in the panel **Layers**.
+The panel **Layers** shows what is on the map. A click on an eye hides or shows it. Effects and sounds are hidden at first.
 
 ## Your own picture as an object
 
@@ -75,7 +88,7 @@ Effects and sounds are hidden at first. Turn them on in the panel **Layers**.
 - **Lying** objects lie flat below the players. Only maps with file format 1006 can hold them; with nothing selected,
   **Properties** says which one the map has.
 
-It stays in the library under **Own**. The right button there deletes it, if the map doesn't use it any more.
+It stays in the library under **Own**. Right click it there and choose **Delete**, if the map doesn't use it any more.
 
 ## Your own picture on the ground
 
@@ -92,8 +105,8 @@ Press Ctrl+P and choose:
 3. In the panel **Layers**, press **+**. Choose a sky, or **Import…** for a picture of your own.
 4. **Map**, **Block where there is no ground** (Ctrl+K), so that nobody walks on the sky.
 
-Click a background in **Layers** for its numbers. **Speed** says how fast it goes along when the view moves: 100 is as fast as the
-ground, less looks further away. **Moves** lets it drift by itself.
+Click a background in **Layers** for its numbers, across and down. **Speed** says how fast it goes along when the view moves: 100 is
+as fast as the ground, less looks further away. **Moves** lets it drift by itself.
 
 In the list the front one is on top. Drag a background above **Ground** to lay it over the ground.
 
@@ -116,7 +129,7 @@ Buildings and bridges have cells of their own, which cover the map's. What you c
 
 ## Exits
 
-**Place an exit** (X), then click a cell. Each exit has a number under **Properties**. Where it leads is set on the server.
+Take **Place an exit** (X), then click a cell. Each exit has a number in the panel **Properties**. Where it leads is set on the server.
 
 ## Make a new map
 

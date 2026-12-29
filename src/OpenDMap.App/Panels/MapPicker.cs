@@ -35,7 +35,7 @@ public sealed class MapPicker : UserControl
     /// <summary>For the header of the panel.</summary>
     public TextBox Search { get; } = new()
     {
-        Name = "SearchBox", PlaceholderText = "Find", Classes = { "low" }, Width = 190, Margin = new(12, 0, 6, 0),
+        Name = "SearchBox", PlaceholderText = "Find", Classes = { "low" }, MinWidth = 190, Width = 190, Margin = new(12, 0, 6, 0),
     };
     public event Action<MapItem>? Picked;
 

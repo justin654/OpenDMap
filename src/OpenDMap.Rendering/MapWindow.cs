@@ -4,7 +4,8 @@ using SkiaSharp;
 namespace OpenDMap.Rendering;
 
 /// <summary>The map pixel at the top left, and how many screen pixels a map pixel takes.</summary>
-public readonly record struct MapWindow(double X, double Y, double Zoom, int Width, int Height)
+/// <param name="Line">How many screen pixels wide the lines on the map are.</param>
+public readonly record struct MapWindow(double X, double Y, double Zoom, int Width, int Height, int Line = 1)
 {
     internal double Right => X + Width / Zoom;
     internal double Bottom => Y + Height / Zoom;

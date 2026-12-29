@@ -190,18 +190,18 @@ public sealed class PropertyPanel : UserControl
         rows.Children.Add(new DockPanel { Height = LineHeight, HorizontalSpacing = 8, Children = { sign, name } });
     }
 
-    /// <summary>The name at the left, and what belongs to it side by side.</summary>
+    /// <summary>The name at the left, and what belongs to it side by side. In a narrow panel the name gives way.</summary>
     private static Grid RowOf(string name, Control[] parts, string? tip = null)
     {
         var label = new TextBlock { Classes = { "dim" }, Text = name, VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(label, tip);
-        var row = new Grid { ColumnDefinitions = [new(94, GridUnitType.Pixel)], RowDefinitions = [new(LineHeight, GridUnitType.Pixel),
-            new(GridLength.Auto)], ColumnSpacing = Gap, Children = { label } };
+        var row = new Grid { ColumnDefinitions = [new(GridLength.Star) { MaxWidth = 94 }], ColumnSpacing = Gap,
+            RowDefinitions = [new(LineHeight, GridUnitType.Pixel), new(GridLength.Auto)], Children = { label } };
         foreach (var part in parts)
         {
             Grid.SetColumn(part, row.ColumnDefinitions.Count);
-            row.ColumnDefinitions.Add(new(GridLength.Star));
+            row.ColumnDefinitions.Add(new(1d / parts.Length, GridUnitType.Star) { MinWidth = 36 });
             row.Children.Add(part);
         }
         return row;

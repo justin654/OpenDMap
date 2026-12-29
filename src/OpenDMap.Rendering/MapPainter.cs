@@ -7,8 +7,8 @@ namespace OpenDMap.Rendering;
 /// <summary>Use one for each map and thread that draws.</summary>
 public sealed partial class MapPainter : IDisposable
 {
-    internal static readonly SKColor ExitColour = new(80, 200, 255), EffectColour = new(255, 190, 60), SoundColour = new(150, 255, 130);
-    private static readonly SKColor Selected = new(255, 230, 0), Missing = new(255, 90, 90);
+    internal static readonly SKColor ExitColour = new(80, 200, 255), EffectColour = new(224, 150, 255), SoundColour = new(150, 255, 130);
+    private static readonly SKColor Selected = new(255, 160, 48), Missing = new(255, 90, 90);
     private readonly PictureStore pictures;
     private readonly GroundPainter ground;
     private readonly CellPainter cells = new();
@@ -107,19 +107,20 @@ public sealed partial class MapPainter : IDisposable
     private void DrawEdge(SKCanvas canvas, MapWindow window)
     {
         using var paint = new SKPaint { Style = SKPaintStyle.Stroke, Color = new(255, 255, 255, 150), IsAntialias = true };
-        DrawOutline(canvas, window, new(0, 0, places.Width - 1, places.Height - 1), paint);
+        using var line = Around(window, new(0, 0, places.Width - 1, places.Height - 1));
+        canvas.DrawPath(line, paint);
     }
 
-    private void DrawOutline(SKCanvas canvas, MapWindow window, CellRect cells, SKPaint paint)
+    private SKPath Around(MapWindow window, CellRect cells)
     {
-        using var line = new SKPath();
+        var line = new SKPath();
         line.MoveTo(cells.Left, cells.Top);
         line.LineTo(cells.Right + 1, cells.Top);
         line.LineTo(cells.Right + 1, cells.Bottom + 1);
         line.LineTo(cells.Left, cells.Bottom + 1);
-        line.LineTo(cells.Left, cells.Top);
+        line.Close();
         line.Transform(window.CellMatrix(places));
-        canvas.DrawPath(line, paint);
+        return line;
     }
 
     public void Dispose()

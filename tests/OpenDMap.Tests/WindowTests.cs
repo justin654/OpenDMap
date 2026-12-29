@@ -174,6 +174,14 @@ public sealed class WindowTests
         return Task.CompletedTask;
     });
 
+    [Theory, InlineData(1, 1), InlineData(1.25, 1), InlineData(1.5, 2), InlineData(2, 2)]
+    public Task Lines_on_the_map_are_as_wide_as_the_screen_needs(double scale, int line) => WindowFixture.On("plain", (b, _) =>
+    {
+        b.Window.SetRenderScaling(scale);
+        Assert.Equal(line, b.View.Window.Line);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public Task The_window_remembers_how_it_was_left() => Headless.Run(async () =>
     {
