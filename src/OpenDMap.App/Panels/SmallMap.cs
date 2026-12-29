@@ -19,7 +19,7 @@ public sealed class SmallMap : Border
 
     public SmallMap()
     {
-        Background = Brushes.Black;
+        Background = Colours.Well;
         Height = 150;
         ClipToBounds = true;
         Cursor = new(StandardCursorType.Hand);

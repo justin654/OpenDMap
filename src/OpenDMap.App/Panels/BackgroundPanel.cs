@@ -385,7 +385,7 @@ public sealed class BackgroundPanel : UserControl
             name.Classes.Set("dim", !isBack);
             ToolTip.SetTip(this, isBack ? line.File : null);
             bool several = !line.First || !line.Last;
-            BorderBrush = several ? Colours.Group : null;
+            BorderBrush = several ? Colours.Edge : null;
             BorderThickness = new(1, line.First ? 1 : 0, 1, line.Last ? 1 : 0);
             Padding = isBack ? new(8, 3) : new(8, 4);
             Margin = new(0, line.First && several ? 2 : 0, 0, line.Last && several ? 2 : 0);

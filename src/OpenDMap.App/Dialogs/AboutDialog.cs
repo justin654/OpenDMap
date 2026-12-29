@@ -29,7 +29,7 @@ public sealed class AboutDialog : Dialog
     private static TabItem Tab(string name, string file) => new()
     {
         Header = name,
-        Content = new ScrollViewer { Content = new SelectableTextBlock { Text = EmbeddedText.Read(file), FontSize = 12,
+        Content = new ScrollViewer { Content = new SelectableTextBlock { Text = EmbeddedText.Read(file),
             TextWrapping = TextWrapping.Wrap } },
     };
 }

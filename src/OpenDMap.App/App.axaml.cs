@@ -6,7 +6,11 @@ namespace OpenDMap.App;
 
 public sealed class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        Resources.MergedDictionaries.Add(new FluentLook());
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {

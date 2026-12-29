@@ -97,7 +97,7 @@ internal sealed class ImportPreview : Control
     {
         var all = new Rect(0, 0, Width, Height);
         // also where nothing shows, or the mouse would miss it there
-        context.FillRectangle(part is not null ? Brushes.Transparent : frames.Length > 0 ? Brushes.Black : Colours.Picture, all);
+        context.FillRectangle(part is not null ? Brushes.Transparent : frames.Length > 0 ? Brushes.Black : Colours.Well, all);
         if (frames.Length == 0)
             return;
         var picture = frames[frame % frames.Length];
@@ -105,7 +105,7 @@ internal sealed class ImportPreview : Control
         {
             double zoom = Math.Min(Width / area.Width, Height / area.Height);
             var box = all.CenterRect(new(area * zoom));
-            context.FillRectangle(Colours.Picture, box);
+            context.FillRectangle(Colours.Well, box);
             var first = (place * zoom).Translate(box.Position);
             using (context.PushClip(box))
                 foreach (var at in repeats ? Tiles(first, box) : [first])

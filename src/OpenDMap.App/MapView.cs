@@ -371,7 +371,7 @@ public sealed class MapView : Control
     public override void Render(DrawingContext context)
     {
         // without a background the mouse would miss the empty parts
-        context.FillRectangle(Brushes.Black, new Rect(Bounds.Size));
+        context.FillRectangle(map is null ? Colours.Canvas : Brushes.Black, new Rect(Bounds.Size));
         if (map is not null)
             context.Custom(new DrawMap(new Rect(Bounds.Size), map, Window, layers, moving ? clock.ElapsedMilliseconds : 0, Redraw));
     }

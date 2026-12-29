@@ -1,60 +1,11 @@
-<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:app="using:OpenDMap.App"
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="OpenDMap.App.App" RequestedThemeVariant="Dark">
-  <Application.Resources>
-    <SolidColorBrush x:Key="SystemControlErrorTextForegroundBrush" Color="#EE8A80" /> <!-- the theme's own is yellow -->
-  </Application.Resources>
   <Application.Styles>
     <FluentTheme DensityStyle="Compact">
       <FluentTheme.Palettes>
-        <ColorPaletteResources x:Key="Dark" Accent="#D9973B" RegionColor="#16191D" />
+        <ColorPaletteResources x:Key="Dark" Accent="#D9973B" RegionColor="#262626" ErrorText="#EE8A80" />
       </FluentTheme.Palettes>
     </FluentTheme>
-    <Style Selector="TextBlock.head">
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Margin" Value="0,14,0,4" />
-      <Setter Property="Foreground" Value="{x:Static app:Colours.Accent}" />
-    </Style>
-    <Style Selector="TextBlock.dim">
-      <Setter Property="Foreground" Value="#9AA3AD" />
-      <Setter Property="FontSize" Value="12" />
-    </Style>
-    <Style Selector="TextBlock.problem">
-      <Setter Property="Foreground" Value="{DynamicResource SystemControlErrorTextForegroundBrush}" />
-    </Style>
-    <!-- neither can be read on that colour -->
-    <Style Selector="ListBoxItem:selected TextBlock.dim, ListBoxItem:selected TextBlock.problem">
-      <Setter Property="Foreground" Value="White" />
-    </Style>
-    <Style Selector="Border.panel">
-      <Setter Property="Background" Value="{x:Static app:Colours.Panel}" />
-      <Setter Property="Padding" Value="12" />
-    </Style>
-    <Style Selector="TabItem">
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="Padding" Value="8,2" />
-    </Style>
-    <Style Selector="TabControl">
-      <Setter Property="Padding" Value="0,8,0,0" />
-    </Style>
-    <Style Selector=":is(Button).tool">
-      <Setter Property="Focusable" Value="False" />
-      <Setter Property="Padding" Value="9,5" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="ToolTip.ShowDelay" Value="500" />
-    </Style>
-    <Style Selector=":is(Button), :is(MenuItem)">
-      <Setter Property="ToolTip.ShowOnDisabled" Value="True" />
-    </Style>
-    <Style Selector="GridSplitter">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="MinWidth" Value="5" />
-      <Setter Property="Width" Value="5" />
-      <Setter Property="ResizeDirection" Value="Columns" />
-      <Setter Property="Focusable" Value="False" />
-    </Style>
-    <Style Selector="CheckBox">
-      <Setter Property="MinHeight" Value="26" />
-    </Style>
+    <StyleInclude Source="/Look/Controls.axaml" />
   </Application.Styles>
 </Application>

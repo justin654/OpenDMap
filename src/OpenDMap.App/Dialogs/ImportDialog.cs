@@ -76,7 +76,7 @@ public sealed class ImportDialog : Dialog
     private bool One => files.Length == 1 || Together;
     private (int Width, int Height) GroundSize => OpenMap.Whole(map.Scene) is var all ? (all.Width, all.Height) : default;
 
-    private static RadioButton Choice(string text) => new() { Content = text, MinHeight = 28 };
+    private static RadioButton Choice(string text) => new() { Content = text };
 
     private static NumberBox Number(string name, int value, int least, int most) =>
         new(name) { Value = value, Minimum = least, Maximum = most };

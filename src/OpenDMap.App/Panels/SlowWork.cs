@@ -19,12 +19,8 @@ public sealed class SlowWork : Border
 
     public SlowWork()
     {
-        Padding = new(14, 8);
-        CornerRadius = new(6);
-        BorderThickness = new(1);
+        Classes.Add("message");
         IsVisible = false;
-        Background = Colours.Panel;
-        BorderBrush = Colours.Accent;
         ToolTip.SetTip(cancel, "Cancel  Escape");
         cancel.Click += (_, _) => Stop();
         Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { name, bar, cancel } };

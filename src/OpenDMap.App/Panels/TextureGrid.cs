@@ -208,7 +208,7 @@ internal sealed class TextureGrid : ListBox
     {
         private readonly TextureGrid grid;
         private readonly ThumbnailBox picture = new(Usual, true);
-        private readonly TextBlock word = new() { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center,
+        private readonly TextBlock word = new() { HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center };
         // the dark line keeps the frame visible on a texture of the same colour
         private readonly Border chosen = new() { BorderThickness = new(3), CornerRadius = new(3), BorderBrush = Colours.Accent,

@@ -104,8 +104,8 @@ internal sealed class FindingsView : DockPanel
 
     private static Grid Row(Finding finding)
     {
-        var kind = new TextBlock { Text = finding.Severity == Severity.Problem ? "Problem" : "Hint", FontSize = 12,
-            Margin = new(0, 1, 0, 0), Classes = { finding.Severity == Severity.Problem ? "problem" : "dim" } };
+        var kind = new TextBlock { Text = finding.Severity == Severity.Problem ? "Problem" : "Hint",
+            Classes = { finding.Severity == Severity.Problem ? "problem" : "dim" } };
         var text = new StackPanel { Children = { Dialog.Text(finding.Text) } };
         if (finding.Cell is var (x, y))
             text.Children.Add(Dialog.Text($"Cell {x}, {y}", dim: true));

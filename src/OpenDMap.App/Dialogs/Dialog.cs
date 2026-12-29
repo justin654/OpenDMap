@@ -9,7 +9,6 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenDMap.Editing;
@@ -106,11 +105,10 @@ public abstract class Dialog : Window
         closer.Click += (_, _) => Cancel();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
             Children = { actions, closer } };
-        var bar = new Border { Background = Colours.Bottom, Padding = new(16, 12),
+        var bar = new Border { Background = Colours.Well, Padding = new(16, 12),
             Child = new StackPanel { Children = { progress, message, buttons } } };
         DockPanel.SetDock(bar, Dock.Bottom);
         Content = new DockPanel { Children = { bar, page } };
-        Styles.Add(new Style(x => x.OfType<ListBox>()) { Setters = { new Setter(BackgroundProperty, Colours.List) } });
         AddHandler(KeyDownEvent, TakeEnter, RoutingStrategies.Tunnel);
     }
 

@@ -20,7 +20,7 @@ internal sealed class ThumbnailBox : Border
         Width = size;
         Height = size;
         Padding = new(full ? 0 : 2);
-        Background = Colours.Picture;
+        Background = Colours.Well;
         CornerRadius = new(3);
         Child = image;
         if (full)
@@ -32,7 +32,7 @@ internal sealed class ThumbnailBox : Border
     }
 
     /// <summary>What is seen until the picture comes, or if there is none. Null is the usual dark.</summary>
-    public uint? Behind { set => Background = value is { } colour ? new SolidColorBrush(colour) : Colours.Picture; }
+    public uint? Behind { set => Background = value is { } colour ? new SolidColorBrush(colour) : Colours.Well; }
 
     public void Show(Thumbnails? from, LibraryItem? item) => Show(from is null || item is null ? null : stop => from.Get(item, stop));
 

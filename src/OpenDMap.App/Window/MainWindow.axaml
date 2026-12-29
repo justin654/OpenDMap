@@ -6,32 +6,33 @@
       <ColumnDefinition Width="*" MinWidth="300" />
       <ColumnDefinition Width="250" MinWidth="250" MaxWidth="500" />
     </Grid.ColumnDefinitions>
-    <Border Name="Toolbar" Grid.ColumnSpan="3" Background="{x:Static app:Colours.Panel}" Padding="10,7">
+    <Border Name="Toolbar" Grid.ColumnSpan="3" Classes="panel" Padding="10,7" BorderThickness="0,0,0,1">
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
           <Button Name="SaveButton" Classes="tool" Content="Save" />
           <Button Name="CheckButton" Classes="tool" Content="Check" />
           <Button Name="ExportButton" Classes="tool" Content="Export…" />
-          <Button Name="InstallButton" Classes="tool" Content="Install…" />
+          <Button Name="InstallButton" Classes="tool accent" Content="Install…" />
           <Button Name="MenuButton" Classes="tool" Content="Menu" />
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="4">
           <ToggleButton Name="MoveButton" Classes="tool" Content="Move view" />
           <ToggleButton Name="SelectButton" Classes="tool" Content="Select" />
           <ToggleButton Name="PlaceButton" Classes="tool" Content="Place" />
-          <Border Width="1" Background="{x:Static app:Colours.Line}" Margin="5,4" />
+          <Border Classes="divider" />
           <ToggleButton Name="PaintButton" Classes="tool" Content="Paint" />
           <ToggleButton Name="BlockedButton" Classes="tool" Content="Blocked" />
           <ToggleButton Name="HeightsButton" Classes="tool" Content="Heights" />
           <ToggleButton Name="GroundTypesButton" Classes="tool" Content="Ground types" />
-          <Border Width="1" Background="{x:Static app:Colours.Line}" Margin="5,4" />
+          <Border Classes="divider" />
           <Button Name="UndoButton" Classes="tool" Content="Undo" />
           <Button Name="RedoButton" Classes="tool" Content="Redo" />
         </StackPanel>
       </DockPanel>
     </Border>
 
-    <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{x:Static app:Colours.List}" Padding="12,0" Height="38">
+    <Border Grid.Row="1" Grid.ColumnSpan="3" Background="{x:Static app:Colours.Raised}" BorderBrush="{x:Static app:Colours.Line}"
+            BorderThickness="0,0,0,1" Padding="12,0" Height="40">
       <StackPanel Orientation="Horizontal" Spacing="14">
         <app:CellStrip x:Name="CellOptions" IsVisible="False" />
         <app:PaintStrip x:Name="PaintOptions" IsVisible="False" />
@@ -41,27 +42,27 @@
           <Button Name="PasteButton" Classes="tool" Content="Paste" />
           <Button Name="DuplicateButton" Classes="tool" Content="Duplicate" />
           <Button Name="DeleteButton" Classes="tool" Content="Delete" />
-          <Border Width="1" Background="{x:Static app:Colours.Line}" Margin="5,4" />
+          <Border Classes="divider" />
           <Button Name="AllButton" Classes="tool" Content="Select all" />
         </StackPanel>
         <Button Name="ExitButton" Classes="tool" Content="Place an exit" IsVisible="False" />
       </StackPanel>
     </Border>
 
-    <Border Name="LeftSide" Grid.Row="2" Classes="panel">
+    <Border Name="LeftSide" Grid.Row="2" Classes="panel" BorderThickness="0,0,1,0">
       <Grid RowDefinitions="Auto,Auto,*">
         <Button Name="OpenButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
                 Content="Open a client folder…" />
         <TextBlock Name="ClientText" Grid.Row="1" Classes="dim" Margin="0,8,0,4" TextTrimming="PrefixCharacterEllipsis" />
-        <TabControl Name="LeftTabs" Grid.Row="2" Margin="-6,0,-6,0">
+        <TabControl Name="LeftTabs" Grid.Row="2" Margin="-12,0">
           <TabItem Header="Maps">
-            <app:MapPicker x:Name="Maps" Margin="6,0" />
+            <app:MapPicker x:Name="Maps" Margin="12,0" />
           </TabItem>
           <TabItem Name="LibraryTab" Header="Library">
-            <app:LibraryPanel x:Name="Things" Margin="6,0" />
+            <app:LibraryPanel x:Name="Things" Margin="12,0" />
           </TabItem>
           <TabItem Name="TexturesTab" Header="Textures">
-            <app:TexturePanel x:Name="Textures" Margin="6,0" />
+            <app:TexturePanel x:Name="Textures" Margin="12,0" />
           </TabItem>
         </TabControl>
       </Grid>
@@ -79,7 +80,7 @@
       </StackPanel>
       <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12" Spacing="8">
         <app:SlowWork x:Name="Slow" HorizontalAlignment="Center" />
-        <Border Name="Bar" Padding="14,8" CornerRadius="6" Background="#2B3B2F" BorderBrush="#4C7A57" BorderThickness="1" IsVisible="False">
+        <Border Name="Bar" Classes="message" IsVisible="False">
           <DockPanel HorizontalSpacing="12">
             <Button Name="BarClose" DockPanel.Dock="Right" Classes="tool" Content="✕" ToolTip.Tip="Close" />
             <Button Name="BarButton" DockPanel.Dock="Right" Classes="tool" />
@@ -89,16 +90,16 @@
       </StackPanel>
     </Grid>
 
-    <Border Name="RightSide" Grid.Row="2" Grid.Column="2" Classes="panel">
+    <Border Name="RightSide" Grid.Row="2" Grid.Column="2" Classes="panel" BorderThickness="1,0,0,0">
       <DockPanel>
         <app:SmallMap x:Name="Overview" DockPanel.Dock="Bottom" Margin="0,8,0,0" />
-        <TabControl Name="RightTabs" Margin="-6,-6,-6,0" SelectedIndex="1">
+        <TabControl Name="RightTabs" Margin="-12,-12,-12,0" SelectedIndex="1">
           <TabItem Name="PropertiesTab" Header="Properties">
-            <app:PropertyPanel x:Name="Properties" Margin="6,0" />
+            <app:PropertyPanel x:Name="Properties" Margin="12,0" />
           </TabItem>
           <TabItem Name="ViewTab" Header="View">
             <ScrollViewer>
-              <StackPanel Margin="6,0,14,0">
+              <StackPanel Margin="12,0,20,0">
                 <TextBlock Classes="head" Margin="0,0,0,4" Text="Pictures" />
                 <CheckBox Name="BackgroundsBox" Content="Backgrounds" IsChecked="True" />
                 <CheckBox Name="GroundBox" Content="Ground" IsChecked="True" />
@@ -120,13 +121,14 @@
             </ScrollViewer>
           </TabItem>
           <TabItem Name="BackgroundsTab" Header="Backgrounds">
-            <app:BackgroundPanel x:Name="BackgroundPanel" Margin="6,0,0,0" />
+            <app:BackgroundPanel x:Name="BackgroundPanel" Margin="12,0,6,0" />
           </TabItem>
         </TabControl>
       </DockPanel>
     </Border>
 
-    <Border Grid.Row="3" Grid.ColumnSpan="3" Background="{x:Static app:Colours.Bottom}" Padding="12,5">
+    <Border Grid.Row="3" Grid.ColumnSpan="3" Background="{x:Static app:Colours.Well}" BorderBrush="{x:Static app:Colours.Line}"
+            BorderThickness="0,1,0,0" Padding="12,5">
       <Border.Styles>
         <!-- below there is no room, so the tip would lie on the button and take the click -->
         <Style Selector=":is(Control)">
@@ -138,11 +140,11 @@
         <DockPanel>
           <TextBlock Name="ToolText" DockPanel.Dock="Left" Classes="dim" VerticalAlignment="Center" Margin="0,0,28,0"
                      TextTrimming="CharacterEllipsis" />
-          <TextBlock Name="HintText" DockPanel.Dock="Left" FontSize="12" VerticalAlignment="Center" Margin="0,0,28,0"
+          <TextBlock Name="HintText" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,28,0"
                      TextTrimming="CharacterEllipsis" IsVisible="False" />
           <TextBlock Name="CellText" Classes="dim" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
         </DockPanel>
-        <TextBlock Name="ProblemText" Grid.Column="1" Classes="problem" FontSize="12" VerticalAlignment="Center" Margin="14,0,0,0"
+        <TextBlock Name="ProblemText" Grid.Column="1" Classes="problem" VerticalAlignment="Center" Margin="14,0,0,0"
                    Text="Autosave failed" IsVisible="False" />
         <TextBlock Name="ProjectText" Grid.Column="2" Classes="dim" VerticalAlignment="Center" Margin="14,0,0,0" MaxWidth="240"
                    TextTrimming="CharacterEllipsis" />
