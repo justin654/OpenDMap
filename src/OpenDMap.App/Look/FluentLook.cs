@@ -172,7 +172,7 @@ internal sealed class FluentLook : ResourceDictionary
             ("ControlContentThemeFontSize", 12), ("TabItemHeaderFontSize", 12), ("TabItemMinHeight", 28), ("TabStripItemMinHeight", 28),
             ("TextControlThemeMinHeight", 24), ("ComboBoxMinHeight", 24), ("MenuFlyoutThemeMinHeight", 24), ("MenuBarHeight", 32),
             ("SliderHorizontalHeight", 13), ("SliderHorizontalThumbWidth", 11), ("SliderHorizontalThumbHeight", 13),
-            ("SliderTrackThemeHeight", 3), ("ScrollBarSize", 12)])
+            ("SliderTrackThemeHeight", 3), ("ScrollBarSize", 12), ("FlyoutThemeMaxWidth", 700)])
             this[name] = size;
         foreach (var (name, space) in ((string, Thickness)[])[
             ("ButtonPadding", new(11, 3, 11, 4)), ("TextControlThemePadding", new(6, 3)), ("ComboBoxPadding", new(8, 3, 0, 3)),

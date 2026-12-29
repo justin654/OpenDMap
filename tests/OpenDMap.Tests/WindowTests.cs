@@ -103,7 +103,8 @@ public sealed class WindowTests
         b.Press("OpenButton");
         await Until(() => b.View.Map is null);
         await b.Ready();
-        Assert.Equal(other.Folder, b.Get<TextBlock>("ClientText").Text);
+        var title = b.Get<TextBlock>("TitleText");
+        Assert.Equal((Path.GetFileName(other.Folder), other.Folder), (title.Text, ToolTip.GetTip(title)));
         await b.Open("cave");
         Assert.Equal(1006, b.State.Version);
         Assert.Equal(2, b.State.Lying.Length);
@@ -139,8 +140,8 @@ public sealed class WindowTests
             Assert.Equal(keys.Count, keys.Distinct().Count());
         }
         var known = acts.Select(a => a.Tip()).ToHashSet();
-        // the menu's entries have keys; the bar speaks of an install, and Installs does the same; the swatch tells what is painted with
-        string[] others = ["MenuButton", "BarButton", "BarClose", "Swatch", "CancelWork"];
+        // the bar speaks of an install, and Installs does the same; the swatch tells what is painted with, the size opens a panel
+        string[] others = ["SizeButton", "BarButton", "BarClose", "Swatch", "CancelWork"];
         foreach (var button in b.Window.GetLogicalDescendants().OfType<Button>()
             .Where(x => x.Name is { } n && !n.StartsWith("PART_") && !others.Contains(n)))
         {

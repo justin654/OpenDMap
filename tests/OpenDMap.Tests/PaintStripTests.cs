@@ -25,13 +25,13 @@ public sealed class PaintStripTests
         Assert.All(wanted, w => Assert.Contains($"{w.Name}  {w.Key}", tips));
         Assert.Equal("Paint  T", ToolTip.GetTip(b.Get<Control>("PaintButton")));
         Assert.Equal("Add background  Ctrl+B", ToolTip.GetTip(b.Get<Control>("AddBackground")));
-        b.Press("MenuButton");
-        await Until(() => b.Entries.Length > 0, "the menu");
-        b.Picture("paint-menu");
-        foreach (var (name, key) in wanted.Where(w => w.Name is not ("Paint" or "Add background")))
+        foreach (var (name, key) in wanted)
+        {
+            await b.OpenMenu(b.Window.Acts.First(a => a.Name == name).Menu);
             Assert.Equal(KeyGesture.Parse(key), b.Entries.Single(e => ((string)e.Header!).TrimEnd('…') == name).InputGesture);
-        b.Key(Key.Escape);
-        await Until(() => b.Entries.Length == 0, "the menu to go");
+            b.Key(Key.Escape);
+            await Until(() => b.Entries.Length == 0, "the menu to go");
+        }
 
         b.Key(Key.T);
         Same("PaintBrush", "Brush  1");

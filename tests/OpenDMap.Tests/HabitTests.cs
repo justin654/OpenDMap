@@ -280,18 +280,10 @@ public sealed class HabitTests
     [Fact]
     public Task Everything_fits_into_a_narrow_window() => WindowFixture.On("plain", async (b, _) =>
     {
-        string[] always = ["SaveButton", "InstallButton", "MenuButton"];
-        b.Size(1400);
-        Assert.All([.. always, "CheckButton", "ExportButton"], n => Assert.True(Within(b, n, "Toolbar"), n));
-        b.Press("MenuButton");
-        await Until(() => b.Entries.Length > 0, "the menu");
-        Assert.DoesNotContain(b.Entries, e => (string)e.Header! == "Check");
-        b.Key(Key.Escape);
-        await Until(() => b.Entries.Length == 0, "the menu to go");
-
         b.Size(b.Window.MinWidth, b.Window.MinHeight);
         Assert.Equal(920, b.Window.ClientSize.Width);
-        Assert.All(always, n => Assert.True(Within(b, n, "Toolbar"), n));
+        Assert.All((string[])["MenuBar", "TitleText", "SaveButton", "CheckButton", "ExportButton", "InstallButton"],
+            n => Assert.True(Within(b, n, "Toolbar"), n));
         Assert.All((string[])["UndoButton", "RedoButton"], n => Assert.True(Within(b, n, "Options"), n));
         var rail = b.Get<Border>("Rail");
         var last = b.Get<Control>("ExitButton");
@@ -301,7 +293,7 @@ public sealed class HabitTests
         b.Picture("habit-narrow");
         await b.Menu("Check");
         Assert.Contains("check", b.Answers.Asked);
-        await b.Menu("Export…");
+        b.Press("ExportButton");
         await Until(() => b.Answers.Asked.Contains("export"), "the export");
     });
 

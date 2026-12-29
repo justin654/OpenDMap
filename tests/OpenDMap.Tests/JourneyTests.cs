@@ -300,7 +300,7 @@ public sealed class JourneyTests : JourneyTestBase
         b.Press("OpenButton");
         await Until(() => b.Window.OwnedWindows.Count == 1, "the question");
         await Click(Child(b.Window), "Save");
-        await Until(() => b.Get<TextBlock>("ClientText").Text == other.Folder, "the other client");
+        await Until(() => ToolTip.GetTip(b.Get<TextBlock>("TitleText")) as string == other.Folder, "the other client");
         Assert.True(File.Exists(In("meadow.odmap")));
         await Open(b, "meadow");
         Assert.Empty(b.Map.Scene.Missing);

@@ -49,7 +49,7 @@ public sealed partial class MainWindow : Window
         this.settings = settings;
         Dialogs = dialogs;
         InitializeComponent();
-        Status = new(View, GoBox, ToolText, HintText, CellText, ZoomText);
+        Status = new(this);
         Info = new(InfoHead, InfoText, MissingButton);
         Keys = new(this, acts);
         Commands = new(this);
@@ -260,10 +260,10 @@ public sealed partial class MainWindow : Window
     {
         acts.Update();
         SelectedText.Text = $"{Open?.Editor.Selection.Count} selected";
-        string name = Open?.Project.Info.Name ?? "";
-        bool unsaved = Open?.Editor.Unsaved == true;
-        Title = Open is null ? "OpenDMap" : $"{name}{(unsaved ? " *" : "")} - OpenDMap";
-        ProjectText.Text = unsaved ? $"{name}, not saved" : name;
+        string map = Open is null ? "" : $"{Open.Project.Info.Name}{(Open.Editor.Unsaved ? " *" : "")} - ";
+        Title = map + "OpenDMap";
+        TitleText.Text = Client is null ? "" : map + Client.Name;
+        Status.ShowMap();
         Info.AfterEdit();
         Status.ShowCell();
     }

@@ -1,0 +1,50 @@
+namespace OpenDMap.App;
+
+/// <summary>What stands in each menu of the window, and in which order. "-" is a line.</summary>
+internal static class Menus
+{
+    /// <summary>
+    /// The entries are the names of acts; three dots say that a dialog comes. Acts with the same name stand below each other, and
+    /// only the one that fits the tool is shown.
+    /// </summary>
+    public static readonly (string Name, string[] Entries)[] All =
+    [
+        ("File",
+        [
+            "New map…", "Copy under a new number…", "Open a client folder…", "Recent clients", "Open project…",
+            "Bring back unsaved work…",
+            "-", "Save", "Save as…",
+            "-", "Import pictures…",
+            "-", "Export…", "Export for a server…", "Install…", "Installs…",
+            "-", "Exit",
+        ]),
+        ("Edit",
+        [
+            "Undo", "Redo",
+            "-", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select all",
+            "-", "Find",
+        ]),
+        ("Map",
+        [
+            "Check", "Missing", "Go to a cell",
+            "-", "Add background…", "Change background…", "Move background up", "Move background down", "Delete background",
+            "-", "Block where there is no ground",
+        ]),
+        ("Tools",
+        [
+            "Move view", "Select", "Place",
+            "-", "Paint", "Blocked cells", "Heights", "Ground types",
+            "-", "Place an exit",
+            "-", "Brush", "Area", "Fill", "Stamp", "Fine", "Ground", "Cells", "Things", "Set", "Raise", "Lower",
+        ]),
+        ("View",
+        [
+            "Zoom in", "Zoom out", "Whole map", "True size",
+            "-", "Exits", "Effects", "Sounds", "Grid", "Blocked", "Heights", "Ground types", "Standing objects and scenes",
+            "Lying objects", "Ground", "Backgrounds",
+            "-", "Animate",
+        ]),
+        ("Window", ["History"]),
+        ("Help", ["Guide", "About"]),
+    ];
+}

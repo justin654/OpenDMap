@@ -21,7 +21,19 @@ internal sealed class Backgrounds
         panel.Entered += () => window.View.Focus();
     }
 
-    private void Edit(string step, Func<MapState, MapState> edit) => window.Open?.Editor.Apply(step, edit);
+    private void Edit(string step, Func<MapState, MapState> edit)
+    {
+        if (!Busy())
+            window.Open?.Editor.Apply(step, edit);
+    }
+
+    /// <summary>A change of the map now would throw away what the slow work is about to give.</summary>
+    private bool Busy()
+    {
+        if (window.Slow.Runs)
+            window.Hint(ActList.StillBusy);
+        return window.Slow.Runs;
+    }
 
     public async Task Add()
     {
@@ -90,7 +102,7 @@ internal sealed class Backgrounds
 
     private void SetRoll(int item, int across, int down)
     {
-        if (window.Open is not { } map || map.State.Find(item)?.Thing is not BackgroundObject background)
+        if (Busy() || window.Open is not { } map || map.State.Find(item)?.Thing is not BackgroundObject background)
             return;
         try
         {

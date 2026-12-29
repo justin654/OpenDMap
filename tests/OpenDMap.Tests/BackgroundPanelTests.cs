@@ -97,12 +97,12 @@ public sealed class BackgroundPanelTests
         Assert.Equal("(Objects and players), (Ground), [a]", b.Lines);
         b.Panel.Map = null;
         Assert.Equal("", b.Lines);
-        Assert.Equal(("No map open", "Nothing selected"), (b.Tip("AddBackground"), b.Tip("SpeedAcross")));
+        Assert.Equal(("No map open", "No background chosen"), (b.Tip("AddBackground"), b.Tip("SpeedAcross")));
         Assert.All((string[])["AddBackground", "ChangeBackground", "DeleteBackground", "BackgroundUp", "BackgroundDown"],
             button => Assert.False(b.Can(button)));
         b.Panel.Map = Map(1004);
         Assert.Equal("(Objects and players), (Ground)", b.Lines);
-        Assert.Equal((true, "Add background  Ctrl+B", "Nothing selected", null),
+        Assert.Equal((true, "Add background  Ctrl+B", "No background chosen", null),
             (b.Can("AddBackground"), b.Tip("AddBackground"), b.Tip("BackgroundUp"), b.Box("SpeedAcross").Value));
         return Task.CompletedTask;
     });

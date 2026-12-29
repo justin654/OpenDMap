@@ -111,6 +111,19 @@
     <Setter Property="Foreground" Value="{x:Static app:Colours.TextOff}" />
   </Style>
 
+  <!-- in the line at the bottom -->
+  <Style Selector="Button.low">
+    <Setter Property="Height" Value="20" />
+    <Setter Property="MinWidth" Value="20" />
+    <Setter Property="Foreground" Value="{x:Static app:Colours.TextDim}" />
+    <Setter Property="TextElement.FontFeatures" Value="tnum" />
+  </Style>
+  <Style Selector="TextBox.low">
+    <Setter Property="MinHeight" Value="19" />
+    <Setter Property="Padding" Value="6,1" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
   <!-- buttons side by side on one ground -->
   <Style Selector="Border.segments">
     <Setter Property="Background" Value="{x:Static app:Colours.Well}" />
@@ -131,6 +144,10 @@
   </Style>
   <Style Selector=":is(Button), :is(MenuItem)">
     <Setter Property="ToolTip.ShowOnDisabled" Value="True" />
+  </Style>
+  <!-- or entries with a tick are higher than the others -->
+  <Style Selector="MenuItem /template/ ContentControl#PART_ToggleIconPresenter">
+    <Setter Property="MaxHeight" Value="15" />
   </Style>
   <!-- dark letters look thinner than light ones -->
   <Style Selector="Button.accent">

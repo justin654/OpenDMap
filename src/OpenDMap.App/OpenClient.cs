@@ -20,6 +20,8 @@ internal sealed class OpenClient : IDisposable
     }
 
     public GameClient Files { get; }
+    /// <summary>The name of its folder.</summary>
+    public string Name => Path.GetFileName(Path.TrimEndingDirectorySeparator(Files.Root)) is { Length: > 0 } name ? name : Files.Root;
     public List<MapItem> Maps { get; set; }
     /// <summary>Maps with lying pictures wait for it.</summary>
     public Task<Library> Library { get; }

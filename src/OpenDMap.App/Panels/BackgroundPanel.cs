@@ -108,7 +108,20 @@ public sealed class BackgroundPanel : UserControl
             return;
         e.Handled = true; // also when nothing can be done: outside the list these keys mean something else
         if (button.IsEnabled)
-            button.RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+            Press(button);
+    }
+
+    private static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+
+    /// <summary>What its buttons do, for the menu Map.</summary>
+    internal Act[] Acts()
+    {
+        return [For(change, "Change background"), For(up, "Move background up", Key.Up), For(down, "Move background down", Key.Down),
+            For(delete, "Delete background")];
+
+        static Act For(Button button, string name, Key? key = null) => new("Map", name,
+            () => button.IsEnabled ? null : ToolTip.GetTip(button) as string, () => Press(button),
+            key is { } arrow ? [new KeyGesture(arrow, KeyModifiers.Alt)] : []);
     }
 
     public MapState? Map
@@ -250,7 +263,7 @@ public sealed class BackgroundPanel : UserControl
             list.ScrollIntoView(line);
 
         var (map, at) = (Map, Chosen);
-        string? why = at is null ? "Nothing selected" : null;
+        string? why = at is null ? "No background chosen" : null;
         Set(add, "Add background  Ctrl+B", map is null ? ActList.NoMap : null);
         Set(change, "Change background", why);
         Set(delete, "Delete  Delete", why);

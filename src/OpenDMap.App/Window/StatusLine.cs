@@ -5,21 +5,25 @@ using OpenDMap.Editing;
 
 namespace OpenDMap.App;
 
-/// <summary>The line at the bottom: what the tool does or a message in its place, the cell under the mouse, and the zoom.</summary>
+/// <summary>
+/// The line at the bottom: what the tool does or a message in its place, the cell under the mouse, the size of the map, the zoom, and
+/// whether the map is saved.
+/// </summary>
 internal sealed class StatusLine
 {
+    private readonly MainWindow window;
     private readonly MapView view;
-    private readonly TextBox goBox;
-    private readonly TextBlock tool, hint, cell, zoom;
     private readonly DispatcherTimer passing = new() { Interval = TimeSpan.FromSeconds(6) };
 
-    public StatusLine(MapView view, TextBox goBox, TextBlock tool, TextBlock hint, TextBlock cell, TextBlock zoom)
+    public StatusLine(MainWindow window)
     {
-        (this.view, this.goBox, this.tool, this.hint, this.cell, this.zoom) = (view, goBox, tool, hint, cell, zoom);
+        this.window = window;
+        view = window.View;
         passing.Tick += (_, _) => Hint(null);
         view.Pointed += ShowCell;
         view.ViewChanged += ShowZoom;
-        goBox.KeyDown += (_, e) =>
+        window.SizeButton.Click += (_, _) => window.RightTabs.SelectedItem = window.ViewTab;
+        window.GoBox.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter || view.Map is not { } map)
                 return;
@@ -29,7 +33,14 @@ internal sealed class StatusLine
     }
 
     /// <summary>What the mouse does with the tool.</summary>
-    public string Tool { set => tool.Text = value; }
+    public string Tool
+    {
+        set
+        {
+            window.ToolText.Text = value;
+            ToolTip.SetTip(window.ToolText, value); // it may not fit
+        }
+    }
 
     /// <summary>A few words in place of the tool's, for a moment or until the next ones. Null brings the tool's back.</summary>
     public void Hint(string? text, bool stay = false)
@@ -37,10 +48,10 @@ internal sealed class StatusLine
         passing.Stop();
         if (text is not null && !stay)
             passing.Start();
-        hint.Text = text;
-        ToolTip.SetTip(hint, text); // it may not fit
-        hint.IsVisible = text is not null;
-        tool.IsVisible = text is null;
+        window.HintText.Text = text;
+        ToolTip.SetTip(window.HintText, text);
+        window.HintText.IsVisible = text is not null;
+        window.ToolText.IsVisible = text is null;
     }
 
     /// <summary>Takes a passing message away early: after an edit it is out of date.</summary>
@@ -53,12 +64,20 @@ internal sealed class StatusLine
     public void ShowZoom()
     {
         double percent = view.Zoom * 100;
-        zoom.Text = view.Map is null ? "" : percent >= 10 ? $"{percent:0}%" : $"{percent:0.0}%";
+        window.ZoomText.Text = view.Map is null ? "" : percent >= 10 ? $"{percent:0}%" : $"{percent:0.0}%";
+    }
+
+    public void ShowMap()
+    {
+        var map = window.Open;
+        window.SizeButton.IsVisible = map is not null;
+        window.SizeButton.Content = map is null ? null : $"{map.State.Cells.Width} × {map.State.Cells.Height}";
+        window.SavedText.Text = map is null ? "" : map.Editor.Unsaved ? "Not saved" : "Saved";
     }
 
     public void ShowCell()
     {
-        cell.Text = view.Map is { } map && view.Mouse is var (x, y)
+        window.CellText.Text = view.Map is { } map && view.Mouse is var (x, y)
             && map.State.Places.CellAt(x, y) is var at && map.State.Places.Contains(at.X, at.Y) ? About(map, at.X, at.Y) : "";
     }
 
@@ -78,7 +97,7 @@ internal sealed class StatusLine
 
     private void GoToCell(OpenMap map)
     {
-        string[] parts = (goBox.Text ?? "").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
+        string[] parts = (window.GoBox.Text ?? "").Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 2 || !int.TryParse(parts[0], out int x) || !int.TryParse(parts[1], out int y)
             || !map.State.Places.Contains(x, y))
         {
@@ -86,7 +105,7 @@ internal sealed class StatusLine
             return;
         }
         view.LookAtCell(x, y);
-        goBox.Text = ""; // the next cell is typed anew
+        window.GoBox.Text = ""; // the next cell is typed anew
         view.Focus();
     }
 }

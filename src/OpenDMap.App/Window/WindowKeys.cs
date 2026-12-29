@@ -13,10 +13,14 @@ internal sealed class WindowKeys
     private readonly ActList acts;
     private readonly HashSet<Key> arrowsHeld = [];
 
+    /// <summary>With these tools Alt takes a texture or a value.</summary>
+    private bool AltIsTaken => window.Open?.Tools.Kind >= ToolKind.Paint;
+
     public WindowKeys(MainWindow window, ActList acts)
     {
         this.window = window;
         this.acts = acts;
+        window.MenuBar.AltIsTaken = () => AltIsTaken;
         // the release of an arrow key won't come here any more
         window.AddHandler(InputElement.LostFocusEvent, (_, _) => ReleaseArrows());
         window.Deactivated += (_, _) =>
@@ -30,6 +34,8 @@ internal sealed class WindowKeys
     /// <summary>Gives true if it did something, or if nothing else may happen now.</summary>
     public bool Down(KeyEventArgs e)
     {
+        if (window.MenuBar.IsOpen)
+            return false;
         bool typing = Within<TextBox>(e.Source), listed = Within<ListBox>(e.Source) || Within<ComboBox>(e.Source);
         bool dragging = window.Open?.Tools.Active == true;
         if (e.Key == Key.Escape)
@@ -56,7 +62,7 @@ internal sealed class WindowKeys
         {
             window.View.MoveTool(e.KeyModifiers & ~modifier);
             // or Windows waits for the letter of a menu
-            e.Handled |= modifier == KeyModifiers.Alt && tools?.Kind >= ToolKind.Paint;
+            e.Handled |= modifier == KeyModifiers.Alt && AltIsTaken;
         }
         else if (arrowsHeld.Remove(e.Key) && arrowsHeld.Count == 0)
             tools?.EndArrows();

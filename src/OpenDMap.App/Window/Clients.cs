@@ -8,6 +8,9 @@ namespace OpenDMap.App;
 internal sealed class Clients(MainWindow window, Settings settings)
 {
     public OpenClient? Open { get; private set; }
+    /// <summary>The folders opened before, newest first. Whether they are still there shows when one is opened.</summary>
+    public IEnumerable<string> Before =>
+        settings.Clients.Where(folder => !folder.Equals(Open?.Files.Root, StringComparison.OrdinalIgnoreCase));
 
     public async Task Pick()
     {
@@ -49,11 +52,9 @@ internal sealed class Clients(MainWindow window, Settings settings)
         window.ShowPictures();
         _ = ShowLibrary(opened);
         _ = ShowTextures(opened);
-        string root = opened.Files.Root;
-        settings.Opened(root);
+        settings.Opened(opened.Files.Root);
+        ToolTip.SetTip(window.TitleText, opened.Files.Root);
         window.OpenButton.Classes.Remove("accent"); // it was the first step, and that is done
-        window.ClientText.Text = root;
-        ToolTip.SetTip(window.ClientText, root);
         window.Maps.Clear();
         window.Maps.Maps = opened.Maps;
         window.LeftTabs.SelectedIndex = 0;

@@ -4,14 +4,19 @@ using Avalonia.Input;
 
 namespace OpenDMap.App;
 
-/// <summary>Something the user can do. Its button or menu entry, its tip and its keys all come from here.</summary>
+/// <summary>Something the user can do. Its button, its menu entry, its tip and its keys all come from here.</summary>
+/// <param name="Menu">The menu it stands in; <see cref="Menus"/> says where.</param>
 /// <param name="WhyNot">
 /// Gives null if it can be done now, and an empty text if it has no meaning now; then its keys may belong to another act.
 /// </param>
-internal sealed record Act(string Name, Func<string?> WhyNot, Action Do, KeyGesture[] Keys)
+internal sealed record Act(string Menu, string Name, Func<string?> WhyNot, Action Do, KeyGesture[] Keys)
 {
     /// <summary>What it would do right now, such as "Undo Place".</summary>
     public Func<string?>? Now { get; init; }
+    /// <summary>For an entry with a tick.</summary>
+    public Func<bool>? IsOn { get; init; }
+    /// <summary>For an entry that opens a menu of its own.</summary>
+    public Func<IEnumerable<Act>>? Inside { get; init; }
     /// <summary>These keys also work while something is typed.</summary>
     public bool InText { get; init; }
     /// <summary>Also while the mouse is dragging.</summary>
@@ -39,10 +44,13 @@ internal sealed class ActList
     public event Action<string>? Refused;
 
     /// <param name="control">Null if a panel has the button and sees to it by itself.</param>
-    public Act Add(Control? control, string name, Func<string?> whyNot, Action action, string keys,
-        bool inText = false, bool inDrag = false, bool notInLists = false, Func<string?>? now = null)
+    public Act Add(Control? control, string menu, string name, Func<string?> whyNot, Action action, string keys,
+        bool inText = false, bool inDrag = false, bool notInLists = false, Func<string?>? now = null, Func<bool>? isOn = null)
     {
-        var act = new Act(name, whyNot, action, KeysOf(keys)) { InText = inText, InDrag = inDrag, NotInLists = notInLists, Now = now };
+        var act = new Act(menu, name, whyNot, action, KeysOf(keys))
+        {
+            InText = inText, InDrag = inDrag, NotInLists = notInLists, Now = now, IsOn = isOn,
+        };
         acts.Add(act);
         if (control is not null)
             Tie(control, act);
@@ -55,12 +63,7 @@ internal sealed class ActList
     public void Tie(Control control, Act act)
     {
         controls.Add((control, act));
-        if (control is MenuItem item)
-        {
-            item.InputGesture = act.Keys[0];
-            item.Click += (_, _) => Use(act);
-        }
-        else if (control is Button button and not CheckBox)
+        if (control is Button button and not CheckBox)
             button.Click += (_, _) => Use(act);
     }
 
@@ -91,7 +94,7 @@ internal sealed class ActList
             if (Calm && why == StillBusy)
                 continue;
             control.IsEnabled = why is null;
-            ToolTip.SetTip(control, why is { Length: > 0 } ? why : control is MenuItem ? null : act.Tip());
+            ToolTip.SetTip(control, why is { Length: > 0 } ? why : act.Tip());
         }
     }
 }

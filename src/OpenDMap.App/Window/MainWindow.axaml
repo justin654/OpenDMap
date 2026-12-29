@@ -5,13 +5,15 @@
             BorderThickness="0,0,0,1">
       <DockPanel>
         <app:Icon Data="{x:Static app:Icons.Program}" Side="18" />
-        <Button Name="MenuButton" Classes="tool" Content="Menu" Margin="10,0,0,0" />
-        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="5">
-          <Button Name="SaveButton" Classes="tool" Content="Save" />
+        <app:MenuBar x:Name="MenuBar" Margin="4,0,0,0" />
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="5">
+          <Button Name="SaveButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Save}" /></Button>
           <Button Name="CheckButton" Classes="tool" Content="Check" />
           <Button Name="ExportButton" Classes="tool" Content="Export…" />
           <Button Name="InstallButton" Classes="tool accent" Content="Install…" />
         </StackPanel>
+        <TextBlock Name="TitleText" Classes="dim" Margin="16,0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
       </DockPanel>
     </Border>
 
@@ -88,11 +90,10 @@
           <ColumnDefinition Width="250" MinWidth="250" MaxWidth="500" />
         </Grid.ColumnDefinitions>
       <Border Name="LeftSide" Classes="panel" BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="Auto,Auto,*">
+        <Grid RowDefinitions="Auto,*">
           <Button Name="OpenButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
                   Content="Open a client folder…" />
-          <TextBlock Name="ClientText" Grid.Row="1" Classes="dim" Margin="0,8,0,4" TextTrimming="PrefixCharacterEllipsis" />
-          <TabControl Name="LeftTabs" Grid.Row="2" Margin="-12,0">
+          <TabControl Name="LeftTabs" Grid.Row="1" Margin="-12,8,-12,0">
             <TabItem Header="Maps">
               <app:MapPicker x:Name="Maps" Margin="12,0" />
             </TabItem>
@@ -167,8 +168,8 @@
       </Grid>
     </DockPanel>
 
-    <Border Grid.Row="3" Background="{x:Static app:Colours.Well}" BorderBrush="{x:Static app:Colours.Line}"
-            BorderThickness="0,1,0,0" Padding="12,5">
+    <Border Grid.Row="3" Name="StatusBar" Height="24" Padding="12,0" Background="{x:Static app:Colours.Well}"
+            BorderBrush="{x:Static app:Colours.Line}" BorderThickness="0,1,0,0">
       <Border.Styles>
         <!-- below there is no room, so the tip would lie on the button and take the click -->
         <Style Selector=":is(Control)">
@@ -176,26 +177,27 @@
           <Setter Property="ToolTip.VerticalOffset" Value="-4" />
         </Style>
       </Border.Styles>
-      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-        <DockPanel>
-          <TextBlock Name="ToolText" DockPanel.Dock="Left" Classes="dim" VerticalAlignment="Center" Margin="0,0,28,0"
-                     TextTrimming="CharacterEllipsis" />
-          <TextBlock Name="HintText" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,28,0"
-                     TextTrimming="CharacterEllipsis" IsVisible="False" />
-          <TextBlock Name="CellText" Classes="dim" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-        </DockPanel>
-        <TextBlock Name="ProblemText" Grid.Column="1" Classes="problem" VerticalAlignment="Center" Margin="14,0,0,0"
-                   Text="Autosave failed" IsVisible="False" />
-        <TextBlock Name="ProjectText" Grid.Column="2" Classes="dim" VerticalAlignment="Center" Margin="14,0,0,0" MaxWidth="240"
-                   TextTrimming="CharacterEllipsis" />
-        <Button Name="MissingButton" Grid.Column="3" Classes="tool" IsVisible="False" Margin="14,0,0,0" />
-        <TextBox Name="GoBox" Grid.Column="4" Width="100" PlaceholderText="Go to x, y" Margin="14,0,8,0" />
-        <Button Name="WholeButton" Grid.Column="5" Classes="tool" Content="Whole map" Margin="0,0,4,0" />
-        <Button Name="TrueSizeButton" Grid.Column="6" Classes="tool" Content="100%" Margin="0,0,4,0" />
-        <Button Name="OutButton" Grid.Column="7" Classes="tool" Content="−" />
-        <TextBlock Name="ZoomText" Grid.Column="8" Classes="dim" Width="44" TextAlignment="Center" VerticalAlignment="Center" />
-        <Button Name="InButton" Grid.Column="9" Classes="tool" Content="+" />
-      </Grid>
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+          <TextBlock Name="ProblemText" Classes="problem" VerticalAlignment="Center" Margin="0,0,6,0" Text="Autosave failed"
+                     IsVisible="False" />
+          <Button Name="SizeButton" Classes="tool icon low" ToolTip.Tip="View" />
+          <Button Name="MissingButton" Classes="tool icon low" IsVisible="False" />
+          <TextBox Name="GoBox" Classes="low" Width="84" PlaceholderText="Go to x, y" />
+          <Button Name="WholeButton" Classes="tool icon low" Content="Whole map" />
+          <Button Name="TrueSizeButton" Classes="tool icon low" Content="100%" />
+          <Button Name="OutButton" Classes="tool icon low" Content="−" />
+          <TextBlock Name="ZoomText" Classes="dim figures" Width="40" TextAlignment="Center" VerticalAlignment="Center" />
+          <Button Name="InButton" Classes="tool icon low" Content="+" />
+          <TextBlock Name="SavedText" Classes="dim" MinWidth="54" TextAlignment="Right" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Name="CellText" DockPanel.Dock="Right" Classes="dim figures" MinWidth="214" VerticalAlignment="Center"
+                   Margin="20,0,6,0" TextTrimming="CharacterEllipsis" />
+        <Panel>
+          <TextBlock Name="ToolText" Classes="dim" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <TextBlock Name="HintText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" IsVisible="False" />
+        </Panel>
+      </DockPanel>
     </Border>
   </Grid>
 </Window>

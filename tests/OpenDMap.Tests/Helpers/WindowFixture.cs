@@ -193,15 +193,25 @@ internal sealed class WindowFixture : IDisposable
         Hand.Click(Window, button);
     }
 
-    /// <summary>The entries of the menu that is open.</summary>
-    public MenuItem[] Entries => [.. Window.GetVisualDescendants().OfType<MenuItem>().Where(m => m.IsEffectivelyVisible)];
+    /// <summary>The entries of the menu that is open, without the heads in the bar.</summary>
+    public MenuItem[] Entries =>
+        [.. Window.GetVisualDescendants().OfType<MenuItem>().Where(m => m.IsEffectivelyVisible && m.Parent is not MenuBar)];
 
-    /// <summary>Something from the window's menu.</summary>
+    /// <summary>Opens a menu of the bar.</summary>
+    public async Task OpenMenu(string name)
+    {
+        Hand.Click(Window, Get<MenuBar>("MenuBar").Items.OfType<MenuItem>().Single(m => (string)m.Header! == "_" + name));
+        await Until(() => Entries.Length > 0, "the menu");
+    }
+
+    /// <summary>An entry of the menu that is open.</summary>
+    public MenuItem Entry(string text) => Entries.Single(e => (string)e.Header! == text);
+
+    /// <summary>Something from the bar, in whichever menu it stands.</summary>
     public async Task Menu(string entry)
     {
-        Press("MenuButton");
-        await Until(() => Entries.Length > 0, "the menu");
-        Hand.Click(Window, Entries.Single(e => (string)e.Header! == entry));
+        await OpenMenu(OpenDMap.App.Menus.All.Single(m => m.Entries.Contains(entry)).Name);
+        Hand.Click(Window, Entry(entry));
     }
 
     /// <summary>Clicks on a thing in the library.</summary>

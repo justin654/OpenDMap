@@ -4,11 +4,12 @@ Nothing in the client changes until you press **Install**. Your work goes into a
 
 ## Open a map
 
-1. **Open a client folder…**: the folder with `Conquer.exe`. The last one opens by itself the next time.
+1. **Open a client folder…**: the folder with `Conquer.exe`. The last one opens by itself the next time, the ones before it are
+   under **File**, **Recent clients**.
 2. Pick a map by its name or number.
 
 The tools stand at the left edge of the window, what you can set for the one in your hand stands above the map. Rest the mouse on an
-icon for its name and key.
+icon for its name and key. All that can be done stands in the menus too, with its key.
 
 Move the view by dragging with **Move view** (H), or with any tool by dragging with the middle button. The mouse wheel zooms.
 A click on the small map goes there.
@@ -76,10 +77,10 @@ Press Ctrl+P and choose:
 
 ## Put a sky behind an island
 
-1. **Menu**, **New map…**, with the ground **Empty**. Or make holes in a map with **Paint** and **Empty**.
+1. **File**, **New map…**, with the ground **Empty**. Or make holes in a map with **Paint** and **Empty**.
 2. Paint the island.
 3. Open **Backgrounds** at the right, then **Add…**. Choose a sky, or **Import…** for a picture of your own.
-4. **Menu**, **Block where there is no ground** (Ctrl+K), so that nobody walks on the sky.
+4. **Map**, **Block where there is no ground** (Ctrl+K), so that nobody walks on the sky.
 
 **Speed** says how fast the background goes along when the view moves: 100 is as fast as the ground, less looks further away.
 **Moves** lets it drift by itself.
@@ -109,7 +110,7 @@ Buildings and bridges have cells of their own, which cover the map's. What you c
 
 ## Make a new map
 
-In the **Menu**:
+In the menu **File**:
 
 - **New map…** makes an empty one, or one on the ground of another map.
 - **Copy under a new number…** copies the open map with all your changes and leaves the first one as it is.
@@ -128,20 +129,20 @@ The painted map gets a ground of its own. Other maps on the same ground keep the
 
 ## Undo an install
 
-Press **Put back** right after it. Later: **Menu**, **Installs…**, choose the install, then **Put the old files back**.
+Press **Put back** right after it. Later: **File**, **Installs…**, choose the install, then **Put the old files back**.
 
 The old files are kept in the folder `OpenDMap` inside the client. Without that folder they can't be put back.
 
 ## Give the map to your server
 
-**Menu**, **Export for a server…** writes the one `.DMap` file a server needs, with cells and exits. The server needs it after
+**File**, **Export for a server…** writes the one `.DMap` file a server needs, with cells and exits. The server needs it after
 every change to them, or it won't agree with the client about blocked cells. The number of a new map isn't in that file.
 
 ## Go back
 
-Ctrl+Z undoes, Ctrl+Y does it again. **Menu**, **History** lists all steps: click one to go there.
+Ctrl+Z undoes, Ctrl+Y does it again. **Window**, **History** lists all steps: click one to go there.
 
-After a crash, work that was not saved is offered the next time. **Menu**, **Bring back unsaved work…** shows it too.
+After a crash, work that was not saved is offered the next time. **File**, **Bring back unsaved work…** shows it too.
 
 ## All keys
 
