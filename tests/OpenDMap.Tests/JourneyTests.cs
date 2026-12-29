@@ -47,7 +47,7 @@ public sealed class JourneyTests : JourneyTestBase
         b.Get<SmallMap>("Overview").Delay = TimeSpan.FromMilliseconds(1);
         await Until(() => b.Get<Image>("OverviewImage").Source is not null, "the small map");
         int trees = TreesInOverview(b);
-        Assert.InRange(trees, 1, 1000);
+        Assert.InRange(trees, 1, 2000);
         b.Press("PlaceButton");
         await b.Pick("Tree");
         b.Move(b.At(14, 3));
@@ -297,7 +297,7 @@ public sealed class JourneyTests : JourneyTestBase
         Assert.Equal(state.ToFile().Write(), MapIn(other, other.FileOf("meadow")));
         b.Pickers.Client = other.Folder;
         b.Pickers.SavePlace = In("meadow.odmap");
-        b.Press("OpenButton");
+        await b.Menu("Open a client folder…");
         await Until(() => b.Window.OwnedWindows.Count == 1, "the question");
         await Click(Child(b.Window), "Save");
         await Until(() => ToolTip.GetTip(b.Get<TextBlock>("TitleText")) as string == other.Folder, "the other client");

@@ -24,7 +24,7 @@ public sealed class PaintWindowTests
         b.Get<CheckBox>("GroundBox").IsChecked = false;
         b.Press("PaintButton");
         Assert.True(b.Get<CheckBox>("GroundBox").IsChecked);
-        Assert.Equal(b.Get<TabItem>("TexturesTab"), b.Get<TabControl>("LeftTabs").SelectedItem);
+        Assert.True(b.InFront(PanelKind.Textures));
         Assert.Equal("Left: paint   Right: original   Shift: line   Alt: take", b.Said);
         await b.Texture("road000");
         Assert.Equal(PaintFixture.Road, Tool(b).Source);
@@ -172,7 +172,7 @@ public sealed class PaintWindowTests
     [Fact]
     public Task An_island_under_a_sky() => With("mud", async (b, _) =>
     {
-        b.Get<TabControl>("RightTabs").SelectedItem = b.Get<TabItem>("BackgroundsTab");
+        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
         b.Window.UpdateLayout();
         b.Press("DeleteBackground");
         await b.Ready();
@@ -188,7 +188,7 @@ public sealed class PaintWindowTests
         await b.Ready();
         Assert.Equal("Add background", b.Editor.UndoName);
         Assert.True(b.Get<CheckBox>("BackgroundsBox").IsChecked);
-        Assert.Equal(b.Get<TabItem>("BackgroundsTab"), b.Get<TabControl>("RightTabs").SelectedItem);
+        Assert.True(b.Get<BackgroundPanel>("BackgroundPanel").IsEffectivelyVisible);
         b.Window.UpdateLayout();
         b.Key(Key.T);
         await b.Texture("Empty");
@@ -222,7 +222,7 @@ public sealed class PaintWindowTests
     [Fact]
     public Task Effects_in_a_background_are_asked_about() => With("mud", async (b, _) =>
     {
-        b.Get<TabControl>("RightTabs").SelectedItem = b.Get<TabItem>("BackgroundsTab");
+        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
         var fire = new Placed(Placed.NewId(), new EffectObject { Name = new(64, "fire"), X = 5, Y = 6 }.FitTo(b.State.Version));
         b.Editor.Apply("Add", s => s with { Layers = [.. s.Layers.Select(l => l with { Items = l.Items.Add(fire) })] });
         var before = b.State;
@@ -336,7 +336,7 @@ public sealed class PaintWindowTests
         using var second = TinyClient.WithGrounds(TinyKind.Json);
         (b.Pickers.Client, b.Pickers.Over) = (second.Folder, true);
         var first = b.Window.Client;
-        b.Press("OpenButton");
+        await b.Menu("Open a client folder…");
         await Until(() => b.Window.Client is { } now && now != first, "the other client");
         await b.Open("mud");
         await Until(() => b.Get<TexturePanel>("Textures").Textures is not null, "the textures");

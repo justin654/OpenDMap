@@ -106,7 +106,10 @@ internal sealed class WindowFixture : IDisposable
         (Folder, ownFolder) = (folder ?? Directory.CreateTempSubdirectory("opendmap-window").FullName, folder is null);
         var autosave = realDialogs
             ? new Autosave(Autosaves) { Every = TimeSpan.FromMilliseconds(20), Quiet = TimeSpan.FromMilliseconds(40) } : new(Autosaves);
-        Window = new(Settings.Load(Path.Combine(Folder, "settings.json")), autosave, Pickers) { StartFolder = client };
+        var settings = Settings.Load(Path.Combine(Folder, "settings.json"));
+        if (!File.Exists(settings.File)) // so that the map is as high as it was before there were panels below it
+            (settings.Height, settings.X, settings.Y) = (settings.Height + UsualPanels.BottomHeight, 0, 0);
+        Window = new(settings, autosave, Pickers) { StartFolder = client };
         View = Get<MapView>("View");
         Window.Show();
     }
@@ -131,10 +134,21 @@ internal sealed class WindowFixture : IDisposable
     public T Get<T>(string name) where T : Control => Window.GetLogicalDescendants().OfType<T>().FirstOrDefault(c => c.Name == name)
         ?? throw new InvalidOperationException("There is no " + name);
 
-    public void Size(double width, double height = 600)
+    public void Size(double width, double height = 852)
     {
         (Window.Width, Window.Height) = (width, height);
         Dispatcher.UIThread.RunJobs();
+        Window.UpdateLayout();
+    }
+
+    internal void Reveal(PanelKind kind) => Window.Workspaces.Reveal(kind, open: true);
+    internal bool InFront(PanelKind kind) => Window.Workspaces.InFront(kind);
+
+    /// <summary>Two rows of panels as wide as they can be, one at each side.</summary>
+    internal void WideSides()
+    {
+        Window.Area.Change(layout => layout.Move([PanelKind.Layers], new(DropKind.Row, new(PanelSide.Left, 0, 0), 0))
+            .SetSize(PanelSide.Left, 0, PanelLimits.MostSide).SetSize(PanelSide.Right, 0, PanelLimits.MostSide));
         Window.UpdateLayout();
     }
 
@@ -233,8 +247,16 @@ internal sealed class WindowFixture : IDisposable
         var panel = Get<TexturePanel>("Textures");
         await Until(() => panel.Textures is not null, "the textures");
         Window.UpdateLayout();
-        Hand.Click(Window, panel.GetVisualDescendants().OfType<Control>()
-            .First(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) as string == name));
+        var list = panel.GetVisualDescendants().OfType<ListBox>().Single();
+        for (int line = 0; Shown() is null && line < list.ItemCount; line++)
+        {
+            list.ScrollIntoView(line);
+            Window.UpdateLayout();
+        }
+        Hand.Click(Window, Shown() ?? throw new InvalidOperationException("There is no texture " + name));
+
+        Control? Shown() => panel.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) as string == name);
     }
 
     /// <summary>Chooses a map in the list, whatever the window is doing.</summary>
@@ -247,6 +269,7 @@ internal sealed class WindowFixture : IDisposable
     /// <summary>One of the text boxes for the properties of what is selected.</summary>
     public TextBox Field(int which)
     {
+        Reveal(PanelKind.Properties);
         Window.UpdateLayout();
         return Get<PropertyPanel>("Properties").GetVisualDescendants().OfType<TextBox>().ElementAt(which);
     }

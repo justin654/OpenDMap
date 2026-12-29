@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenDMap.App;
 using OpenDMap.Editing;
@@ -75,10 +76,10 @@ public sealed class PaintHabitTests
     {
         await ImportSand(b);
         b.Pickers.Over = true; // don't save
-        b.Get<TabControl>("LeftTabs").SelectedIndex = 0;
+        b.Reveal(PanelKind.Maps);
         await b.Open(to);
         Assert.Equal((ToolKind.Paint, "sand"), (b.Map.Tools.Kind, Tool(b).SourceName));
-        Assert.Equal(0, b.Get<TabControl>("LeftTabs").SelectedIndex);
+        Assert.True(b.InFront(PanelKind.Maps));
         Assert.Empty(b.State.Own);
         b.Click(b.At(6, 14));
         Assert.Equal("Paint sand", b.Editor.UndoName);
@@ -211,8 +212,11 @@ public sealed class PaintHabitTests
 
     private static string? First(WindowFixture b)
     {
+        var panel = b.Get<TexturePanel>("Textures");
+        panel.GetVisualDescendants().OfType<ListBox>().Single().Scroll!.Offset = default;
+        Dispatcher.UIThread.RunJobs();
         b.Window.UpdateLayout();
-        var squares = b.Get<TexturePanel>("Textures").GetVisualDescendants().OfType<Control>()
+        var squares = panel.GetVisualDescendants().OfType<Control>()
             .Where(c => c.IsEffectivelyVisible).Select(c => ToolTip.GetTip(c) as string).Where(t => t is not null).ToArray();
         return squares[Array.IndexOf(squares, "Original") + 1];
     }
@@ -220,16 +224,15 @@ public sealed class PaintHabitTests
     [Fact]
     public Task Wide_sides_give_way_in_a_small_window() => With("mud", (b, _) =>
     {
-        var parts = b.Get<Grid>("Parts");
-        b.Size(1500);
-        (parts.ColumnDefinitions[0].Width, parts.ColumnDefinitions[2].Width) = (new(500), new(500));
+        b.Size(1700);
+        b.WideSides();
         b.Size(920, 520);
         foreach (string name in (string[])["SaveButton", "InstallButton", "MenuBar", "InButton", "SavedText"])
             Assert.True(b.Get<Control>(name).TranslatePoint(new(b.Get<Control>(name).Bounds.Width, 0), b.Window)!.Value.X <= 920, name);
         Assert.True(b.View.Bounds.Width >= 300);
         b.Picture("wide-sides");
-        b.Size(1500);
-        Assert.Equal((500.0, 500.0), (parts.ColumnDefinitions[0].ActualWidth, parts.ColumnDefinitions[2].ActualWidth));
+        b.Size(1700);
+        Assert.Equal(1700 - 44 - 2 * 600, b.View.Bounds.Width);
         return Task.CompletedTask;
     });
 }

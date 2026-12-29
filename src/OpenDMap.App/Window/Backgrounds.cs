@@ -39,7 +39,7 @@ internal sealed class Backgrounds
     {
         if (await Pick("Add background") is not { } file)
             return;
-        window.RightTabs.SelectedItem = window.BackgroundsTab;
+        window.ShowBackgrounds();
         window.Layers.Show(MapLayers.Backgrounds);
         Edit("Add background", s => LayerEdits.Add(s, file));
     }

@@ -25,7 +25,7 @@ public sealed class PropertyPanel : UserControl
 
     private sealed record Line(Field Field, TextBox Box);
 
-    private readonly StackPanel rows = new() { Spacing = 2 };
+    private readonly StackPanel rows = new() { Spacing = 2, Margin = new(0, 0, 12, 0) };
     private readonly List<Line> lines = [];
     private MapEditor? editor;
     /// <summary>What the rows were made for.</summary>

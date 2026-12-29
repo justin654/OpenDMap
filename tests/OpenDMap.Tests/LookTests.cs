@@ -206,6 +206,7 @@ public sealed class LookTests
     public Task The_window_is_grey_in_every_size(int width, int height) => PaintWindow.With("mud", (b, _) =>
     {
         b.Size(width, height);
+        b.Window.Workspaces.Show(height); // as if it had been opened like this
         b.Key(Key.V);
         b.Editor.Selection = [b.State.Objects[0].Id];
         b.Picture($"window-{width}x{height}-select");

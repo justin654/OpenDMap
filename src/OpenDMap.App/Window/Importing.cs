@@ -30,7 +30,7 @@ internal sealed class Importing
         });
     }
 
-    /// <summary>Asks for the pictures first. Without a kind it takes what fits the tabs that are open.</summary>
+    /// <summary>Asks for the pictures first. Without a kind it takes what fits the panel in front.</summary>
     public async Task Pick(ImportKind? kind = null)
     {
         if (await window.Dialogs.PickPictures(window) is { Count: > 0 } files)
@@ -61,23 +61,25 @@ internal sealed class Importing
             case ImportKind.Object:
                 map.Editor.Apply(step, WithAll);
                 window.ToolChoice.Place(first.OnMap(result.Lying));
-                window.LeftTabs.SelectedItem = window.LibraryTab;
+                window.Workspaces.Reveal(PanelKind.Library, open: true);
                 window.Things.ShowNew();
                 break;
             case ImportKind.Texture:
                 map.Editor.Apply(step, WithAll);
                 window.Painting.Choose(new(PaintKind.Texture, first.Files));
+                window.Workspaces.Reveal(PanelKind.Textures, open: true);
                 window.Textures.ShowNew();
                 break;
             case ImportKind.Stamp:
                 map.Editor.Apply(step, WithAll);
                 window.Painting.Stamp(first);
+                window.Workspaces.Reveal(PanelKind.Textures, open: true);
                 window.Textures.ShowNew();
                 break;
             case ImportKind.Background:
                 map.Editor.Apply(step, s => LayerEdits.Add(WithAll(s), first.Files[0]));
                 window.Layers.Show(MapLayers.Backgrounds);
-                window.RightTabs.SelectedItem = window.BackgroundsTab;
+                window.ShowBackgrounds();
                 break;
             case ImportKind.GroundPicture when map.Pixels is { } pixels:
                 window.Layers.Show(MapLayers.Ground);
@@ -101,9 +103,8 @@ internal sealed class Importing
         : at.FindAncestorOfType<TexturePanel>(true) is not null ? ImportKind.Texture
         : at.FindAncestorOfType<BackgroundPanel>(true) is not null ? ImportKind.Background : ImportKind.Object;
 
-    /// <summary>The likely kind with the tabs that are open.</summary>
-    private ImportKind KindNow => window.RightTabs.SelectedItem == window.BackgroundsTab ? ImportKind.Background
-        : window.LeftTabs.SelectedItem == window.TexturesTab ? ImportKind.Texture : ImportKind.Object;
+    /// <summary>The likely kind with the panels that can be seen.</summary>
+    private ImportKind KindNow => window.Workspaces.InFront(PanelKind.Textures) ? ImportKind.Texture : ImportKind.Object;
 
     private (int X, int Y)? CellAt(DragEventArgs e)
     {

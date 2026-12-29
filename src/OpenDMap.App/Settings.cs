@@ -21,9 +21,9 @@ public sealed class Settings
     public double Width { get; set; } = 1400;
     public double Height { get; set; } = 860;
     public bool Maximized { get; set; }
-    /// <summary>How wide the panels are.</summary>
-    public double Left { get; set; } = 280;
-    public double Right { get; set; } = 250;
+    /// <summary>Its corner in pixels of the screen. Null at the first start.</summary>
+    public int? X { get; set; }
+    public int? Y { get; set; }
     public MapLayers Layers { get; set; } = MapLayers.Pictures | MapLayers.Exits;
     public bool Moving { get; set; } = true;
 

@@ -18,6 +18,7 @@ public sealed partial class MainWindow : Window
     internal StatusLine Status { get; }
     internal MapInfo Info { get; }
     internal LayerBoxes Layers { get; }
+    internal Workspaces Workspaces { get; }
     internal WindowKeys Keys { get; }
     internal Commands Commands { get; }
     internal Clients Clients { get; }
@@ -49,6 +50,8 @@ public sealed partial class MainWindow : Window
         this.settings = settings;
         Dialogs = dialogs;
         InitializeComponent();
+        WindowPlace.Take(this, settings);
+        Workspaces = new(Area, Path.Combine(Path.GetDirectoryName(settings.File)!, "panels.json"), Height);
         Status = new(this);
         Info = new(InfoHead, InfoText, MissingButton);
         Keys = new(this, acts);
@@ -78,7 +81,9 @@ public sealed partial class MainWindow : Window
         ShowLayers();
         MovingBox.IsCheckedChanged += (_, _) => View.Moving = MovingBox.IsChecked == true;
         Overview.View = View;
-        Parts.SizeChanged += (_, e) => LimitSides(e.NewSize.Width);
+        Area.Home = View;
+        Area.Changing += Finish;
+        Area.MiddleMoved += View.Stay;
         acts.Refused += why =>
         {
             ToolChoice.Show(); // the click has switched the button all the same
@@ -92,7 +97,11 @@ public sealed partial class MainWindow : Window
             acts.Calm = Slow.Runs;
             acts.Update();
         };
-        Opened += async (_, _) => await Start();
+        Opened += async (_, _) =>
+        {
+            Workspaces.Show(ClientSize.Height);
+            await Start();
+        };
         Closed += (_, _) =>
         {
             Hint(null);
@@ -122,7 +131,7 @@ public sealed partial class MainWindow : Window
         Things.DeleteWanted += Importing.Delete;
         Textures.ImportWanted += () => Commands.Run(() => Importing.Pick(ImportKind.Texture));
         Textures.DeleteWanted += Importing.Delete;
-        PaintOptions.TexturesWanted += () => LeftTabs.SelectedItem = TexturesTab;
+        PaintOptions.TexturesWanted += () => Workspaces.Reveal(PanelKind.Textures, open: true);
         Painting.Wanted += () =>
         {
             if (Open is null)
@@ -206,7 +215,7 @@ public sealed partial class MainWindow : Window
             // when something gets selected its fields come to the front, but only then
             bool now = !map.Editor.Selection.IsEmpty;
             if (now && !any && map.Tools.Kind < ToolKind.Paint)
-                RightTabs.SelectedItem = PropertiesTab;
+                Workspaces.Reveal(PanelKind.Properties, open: false);
             any = now;
         };
     }
@@ -249,6 +258,12 @@ public sealed partial class MainWindow : Window
         BackgroundPanel.Finish();
     }
 
+    internal void ShowBackgrounds()
+    {
+        Workspaces.Reveal(PanelKind.Layers, open: true);
+        RightTabs.SelectedItem = BackgroundsTab;
+    }
+
     private void ShowLayers()
     {
         View.Layers = MapLayers.Edge | Layers.On;
@@ -262,6 +277,7 @@ public sealed partial class MainWindow : Window
         SelectedText.Text = $"{Open?.Editor.Selection.Count} selected";
         string map = Open is null ? "" : $"{Open.Project.Info.Name}{(Open.Editor.Unsaved ? " *" : "")} - ";
         Title = map + "OpenDMap";
+        OpenButton.IsVisible = Client is null;
         TitleText.Text = Client is null ? "" : map + Client.Name;
         Status.ShowMap();
         Info.AfterEdit();
@@ -299,41 +315,18 @@ public sealed partial class MainWindow : Window
 
     private void Remember()
     {
-        Width = Math.Max(settings.Width, MinWidth);
-        Height = Math.Max(settings.Height, MinHeight);
-        if (settings.Maximized)
-            WindowState = WindowState.Maximized;
-        SetWidth(Parts.ColumnDefinitions[0], settings.Left);
-        SetWidth(Parts.ColumnDefinitions[2], settings.Right);
         Layers.On = settings.Layers;
         MovingBox.IsChecked = settings.Moving;
         CellOptions.Settings = PaintOptions.Settings = settings;
         Things.Recent = settings.Recent;
         Textures.Recent = settings.RecentTextures;
-
-        static void SetWidth(ColumnDefinition side, double width) => side.Width = new(Math.Clamp(width, side.MinWidth, side.MaxWidth));
     }
 
     private void KeepSettings()
     {
-        settings.Maximized = WindowState == WindowState.Maximized;
-        if (WindowState == WindowState.Normal)
-        {
-            settings.Width = Width;
-            settings.Height = Height;
-        }
-        settings.Left = Parts.ColumnDefinitions[0].Width.Value;
-        settings.Right = Parts.ColumnDefinitions[2].Width.Value;
         settings.Layers = Layers.Wanted;
         settings.Moving = MovingBox.IsChecked == true;
         settings.Save();
-    }
-
-    /// <summary>In a small window, wide side panels would push buttons out of it.</summary>
-    private void LimitSides(double width)
-    {
-        const double most = 500;
-        foreach (var side in (ColumnDefinition[])[Parts.ColumnDefinitions[0], Parts.ColumnDefinitions[2]])
-            side.MaxWidth = Math.Clamp((width - Parts.ColumnDefinitions[1].MinWidth) / 2, side.MinWidth, most);
+        Workspaces.Save();
     }
 }

@@ -4,6 +4,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
 using OpenDMap.Rendering;
@@ -40,9 +41,7 @@ public sealed class LibraryPanel : SearchPanel
         };
         list.ContextRequested += OnMenu;
         Search.KeyDown += OnSearchKey;
-        OnMap.Margin = new(8, 0, 0, 0);
-        Grid.SetColumn(OnMap, 1);
-        LayOut(new Grid { ColumnDefinitions = new("*,Auto"), Margin = new(0, 6, 0, 0), Children = { Groups, OnMap } }, list);
+        LayOut(list);
         Fill();
     }
 
@@ -81,7 +80,7 @@ public sealed class LibraryPanel : SearchPanel
             if (imported)
                 own = (value?.Own ?? []).Where(t => t.Kind == OwnKind.Object).Select(t => (Item: LibraryItem.Of(t.OnMap())!, Thing: t))
                     .DistinctBy(o => KeyOf(o.Item)).ToDictionary(o => KeyOf(o.Item));
-            if (other || imported || OnMap.IsChecked == true && IsEffectivelyVisible)
+            if (other || imported || OnMap.IsChecked == true && this.IsAttachedToVisualTree())
                 Fill(other);
         }
     }
@@ -121,6 +120,13 @@ public sealed class LibraryPanel : SearchPanel
     {
         if (shown.Count > 0)
             list.ScrollIntoView(shown[0]);
+    }
+
+    /// <summary>What is on the map may have changed while the panel could not be seen.</summary>
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Fill();
     }
 
     private static LibraryItem? ItemAt(object? source) => (source as StyledElement)?.DataContext as LibraryItem;

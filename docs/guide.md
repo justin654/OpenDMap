@@ -11,12 +11,15 @@ Nothing in the client changes until you press **Install**. Your work goes into a
 The tools stand at the left edge of the window, what you can set for the one in your hand stands above the map. Rest the mouse on an
 icon for its name and key. All that can be done stands in the menus too, with its key.
 
+Everything else is in panels at the right and below the map. A click on the name of a panel folds it or brings it to the front, a
+right click closes it, and **Window** brings it back. The edges between them can be dragged.
+
 Move the view by dragging with **Move view** (H), or with any tool by dragging with the middle button. The mouse wheel zooms.
 A click on the small map goes there.
 
 ## Paint a road
 
-1. Take **Paint** (T). The client's textures open at the left.
+1. Take **Paint** (T). The client's textures come up below the map.
 2. Click a texture. **On this map** shows only those the map has already.
 3. Drag with **Brush** over the map. For a straight piece click where it begins, then hold Shift and click where it ends.
 
@@ -53,7 +56,7 @@ With **Select** (V):
 | Copy | Ctrl+drag, or Ctrl+C and Ctrl+V, also into another map |
 | Change numbers | **Properties**, then Enter |
 
-Effects and sounds are hidden at first. Turn them on under **View**.
+Effects and sounds are hidden at first. Turn them on in the panel **Layers**.
 
 ## Your own picture as an object
 
@@ -63,7 +66,8 @@ Effects and sounds are hidden at first. Turn them on under **View**.
 
 - A GIF moves, with up to 16 pictures. So do several files with **One animation**.
 - **See-through** makes one colour of the picture clear: choose **pick** and click that colour.
-- **Lying** objects lie flat below the players. Only maps with file format 1006 can hold them; the format stands under **View**.
+- **Lying** objects lie flat below the players. Only maps with file format 1006 can hold them; the format stands at the end
+  of the panel **Layers**.
 
 It stays in the library under **Own**. The right button there deletes it, if the map doesn't use it any more.
 
@@ -79,7 +83,7 @@ Press Ctrl+P and choose:
 
 1. **File**, **New map…**, with the ground **Empty**. Or make holes in a map with **Paint** and **Empty**.
 2. Paint the island.
-3. Open **Backgrounds** at the right, then **Add…**. Choose a sky, or **Import…** for a picture of your own.
+3. In the panel **Layers**, open **Backgrounds**, then **Add…**. Choose a sky, or **Import…** for a picture of your own.
 4. **Map**, **Block where there is no ground** (Ctrl+K), so that nobody walks on the sky.
 
 **Speed** says how fast the background goes along when the view moves: 100 is as fast as the ground, less looks further away.

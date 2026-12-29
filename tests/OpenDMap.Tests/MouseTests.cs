@@ -47,7 +47,7 @@ public sealed class MouseTests
         Assert.Equal(2, b.Editor.Selection.Count);
         b.Click(b.At(14, 3));
         Assert.Empty(b.Editor.Selection);
-        b.Drag(b.At(0, 15), b.At(19, 0));
+        b.Drag(b.At(2, 13), b.At(13, 2));
         Assert.True(b.Editor.Selection.IsEmpty); // a box without height
         b.Drag(b.At(8, 0), b.At(12, 15));
         Assert.NotEmpty(b.Editor.Selection);
@@ -65,7 +65,7 @@ public sealed class MouseTests
         Click(b.Window, b.Entries[4]);
         await Until(() => b.Map.Tools.Kind == ToolKind.Place);
         Assert.Equal("Tree", Assert.IsType<CoverObject>(b.Map.Tools.Place.Thing).Key.Value);
-        Assert.True(b.Get<TabItem>("LibraryTab").IsSelected);
+        Assert.True(b.InFront(PanelKind.Library));
         await Task.Delay(100);
         b.Picture("tiny-more");
         b.Click(b.At(15, 12));
@@ -145,7 +145,7 @@ public sealed class MouseTests
         b.Key(Key.X); // an exit
         b.Click(b.At(16, 10));
         Assert.Equal(new Exit(16, 10, 0), b.State.Exits[^1].Thing);
-        Assert.True(b.Get<TabItem>("PropertiesTab").IsSelected);
+        Assert.True(b.InFront(PanelKind.Properties));
         b.Picture("tiny-exit");
     });
 

@@ -116,7 +116,7 @@ public sealed class KeyTests
 
         // the keys of the list are its own too, at its end as well
         b.Editor.Selection = [b.Thing(5, 5).Id];
-        b.Get<TabItem>("LibraryTab").IsSelected = true;
+        b.Reveal(PanelKind.Library);
         await Until(() => b.Get<LibraryPanel>("Things").Library is not null);
         b.Window.UpdateLayout();
         var list = b.Get<LibraryPanel>("Things").GetVisualDescendants().OfType<ListBox>().Single();

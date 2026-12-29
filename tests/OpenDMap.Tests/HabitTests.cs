@@ -237,7 +237,10 @@ public sealed class HabitTests
         await Until(() => panel.Library is not null, "the library");
         b.Window.UpdateLayout();
         var list = panel.GetVisualDescendants().OfType<ListBox>().Single();
-        var row = list.ContainerFromItem(list.Items.OfType<LibraryItem>().Single(i => i.Name == "Bush"))!;
+        var bush = list.Items.OfType<LibraryItem>().Single(i => i.Name == "Bush");
+        list.ScrollIntoView(bush);
+        b.Window.UpdateLayout();
+        var row = list.ContainerFromItem(bush)!;
         var from = row.TranslatePoint(new(60, 20), b.Window)!.Value;
         var before = b.State;
 
@@ -301,8 +304,7 @@ public sealed class HabitTests
     public Task The_bar_after_an_install_keeps_its_buttons() => WindowFixture.On("plain", async (b, _) =>
     {
         b.Size(920);
-        var columns = b.Get<Grid>("Parts").ColumnDefinitions;
-        (columns[0].Width, columns[2].Width) = (new(340), new(250));
+        b.WideSides();
         b.Answers.OnInstall = (_, _, _) => InstallResult.Installed;
         b.Press("InstallButton");
         await Until(() => b.Get<Border>("Bar").IsVisible, "the bar");

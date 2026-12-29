@@ -37,7 +37,12 @@ public sealed class SmallMap : Border
         };
         SizeChanged += (_, e) =>
         {
-            if (e.WidthChanged && Map is not null)
+            if (!e.WidthChanged || Map is not { } map)
+                return;
+            Fit(map);
+            if (e.PreviousSize.Width < 1) // until now it could not be seen
+                _ = Draw();
+            else
                 DrawSoon();
         };
     }
@@ -100,10 +105,8 @@ public sealed class SmallMap : Border
         if (Map is not { } shown)
             return;
         var (scene, paint) = (shown.Scene, shown.State.Paint);
-        var all = OpenMap.Whole(scene);
-        double width = Bounds.Width, height = Math.Clamp(width * all.Height / all.Width, 60, 260);
-        Height = height;
-        ShowFrame();
+        Fit(shown);
+        double width = Bounds.Width, height = Height;
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         int mine = ++asked; // two may be drawn at once, and the older may finish last
         if (width < 1 || await Task.Run(() => shown.Overview(scene, paint, (int)(width * scale), (int)(height * scale))) is not { } png
@@ -111,6 +114,14 @@ public sealed class SmallMap : Border
             return;
         (image.Source as IDisposable)?.Dispose();
         image.Source = new Bitmap(new MemoryStream(png));
+        ShowFrame();
+    }
+
+    /// <summary>As high as its width asks for.</summary>
+    private void Fit(OpenMap map)
+    {
+        var all = OpenMap.Whole(map.Scene);
+        Height = Math.Clamp(Bounds.Width * all.Height / all.Width, 60, 260);
         ShowFrame();
     }
 

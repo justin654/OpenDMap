@@ -5,7 +5,7 @@ using Avalonia.VisualTree;
 
 namespace OpenDMap.App;
 
-/// <summary>Import, below a list of pictures, and the menu for one of the user's own things in it.</summary>
+/// <summary>Import, above a list of pictures, and the menu for one of the user's own things in it.</summary>
 internal sealed class ImportButton : Button
 {
     protected override Type StyleKeyOverride => typeof(Button);
@@ -13,9 +13,6 @@ internal sealed class ImportButton : Button
     public ImportButton()
     {
         Content = "Import…";
-        HorizontalAlignment = HorizontalAlignment.Stretch;
-        HorizontalContentAlignment = HorizontalAlignment.Center;
-        Margin = new(0, 8, 0, 0);
         Allow(false);
     }
 

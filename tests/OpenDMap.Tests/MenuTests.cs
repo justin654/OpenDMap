@@ -277,7 +277,7 @@ public sealed class MenuTests
         b.Press("SaveButton");
         await b.Ready();
         Assert.Equal(($"plain - {folder}", "Saved"), Said());
-        b.Get<TabItem>("PropertiesTab").IsSelected = true;
+        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
         Assert.Equal($"{b.State.Cells.Width} × {b.State.Cells.Height}", b.Get<Button>("SizeButton").Content);
         b.Press("SizeButton");
         Assert.True(b.Get<TabItem>("ViewTab").IsSelected);

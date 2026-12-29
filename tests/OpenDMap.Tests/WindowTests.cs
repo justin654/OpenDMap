@@ -96,11 +96,11 @@ public sealed class WindowTests
         using var other = new TinyClient(TinyKind.Packed);
         b.Block(1);
         (b.Answers.Client, b.Answers.Choice) = (other.Folder, 2);
-        b.Press("OpenButton");
+        await b.Menu("Open a client folder…");
         await b.Ready();
         Assert.True(b.State.Cells[1, 1].IsBlocked);
         b.Answers.Choice = 1;
-        b.Press("OpenButton");
+        await b.Menu("Open a client folder…");
         await Until(() => b.View.Map is null);
         await b.Ready();
         var title = b.Get<TextBlock>("TitleText");
@@ -182,10 +182,9 @@ public sealed class WindowTests
         using (var b = new WindowFixture(client.Folder, folder.Path))
         {
             await b.Open("plain");
-            (b.Window.Width, b.Window.Height) = (1100, 700);
-            b.Window.UpdateLayout();
-            var edge = b.Get<GridSplitter>("LeftEdge").TranslatePoint(new(2, 100), b.Window)!.Value;
-            b.Drag(edge, edge + new Point(60, 0));
+            b.Size(1100, 700);
+            var edge = b.View.TranslatePoint(new(b.View.Bounds.Width, 100), b.Window)!.Value;
+            b.Drag(edge, edge - new Point(60, 0));
             b.Get<CheckBox>("EffectsBox").IsChecked = true;
             b.Key(Key.E);
             b.Key(Key.D5);
@@ -200,7 +199,7 @@ public sealed class WindowTests
         {
             await b.Open("plain");
             Assert.Equal((1100, 700), (b.Window.Width, b.Window.Height));
-            Assert.Equal(340, b.Get<Grid>("Parts").ColumnDefinitions[0].Width.Value);
+            Assert.Equal(368, b.Window.Area.Layout.Right.Single().Size);
             Assert.True(b.Get<CheckBox>("EffectsBox").IsChecked);
             Assert.False(b.Get<CheckBox>("HeightsBox").IsChecked); // only the tool had turned it on
             b.Key(Key.E);

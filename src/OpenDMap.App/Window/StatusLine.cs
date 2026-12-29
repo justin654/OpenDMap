@@ -22,7 +22,11 @@ internal sealed class StatusLine
         passing.Tick += (_, _) => Hint(null);
         view.Pointed += ShowCell;
         view.ViewChanged += ShowZoom;
-        window.SizeButton.Click += (_, _) => window.RightTabs.SelectedItem = window.ViewTab;
+        window.SizeButton.Click += (_, _) =>
+        {
+            window.Workspaces.Reveal(PanelKind.Layers, open: true);
+            window.RightTabs.SelectedItem = window.ViewTab;
+        };
         window.GoBox.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter || view.Map is not { } map)

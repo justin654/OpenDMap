@@ -131,6 +131,10 @@ internal sealed class WindowActs
     [
         new("File", "Recent clients", () => Recent().Any() ? null : "", () => { }, []) { Inside = Recent },
         new("File", "Exit", () => null, window.Close, []),
+        .. window.Area.Panels.Select(p => new Act("Window", p.Title, () => null, () => window.Workspaces.Switch(p.Kind), [])
+        {
+            IsOn = () => window.Workspaces.InFront(p.Kind),
+        }),
         .. window.BackgroundPanel.Acts().Select(a => a with { WhyNot = () => NoOpenMap() ?? a.WhyNot() }),
     ];
 
@@ -152,9 +156,11 @@ internal sealed class WindowActs
         }, "Ctrl+G", inText: true);
         acts.Add(window.Maps.Search, "Edit", "Find", () => window.Client is null ? "No client folder open" : null, () =>
         {
-            if (window.LeftTabs.SelectedItem == window.LibraryTab)
+            var panel = window.Workspaces.ToFindIn(window.Open?.Tools.Kind);
+            window.Workspaces.Reveal(panel, open: true);
+            if (panel == PanelKind.Library)
                 window.Things.Find();
-            else if (window.LeftTabs.SelectedItem == window.TexturesTab)
+            else if (panel == PanelKind.Textures)
                 window.Textures.Find();
             else
                 window.Maps.Find();

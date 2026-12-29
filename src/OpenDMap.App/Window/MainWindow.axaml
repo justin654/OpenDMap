@@ -83,89 +83,78 @@
         </StackPanel>
       </Border>
 
-      <Grid Name="Parts">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="280" MinWidth="200" MaxWidth="500" />
-          <ColumnDefinition Width="*" MinWidth="300" />
-          <ColumnDefinition Width="250" MinWidth="250" MaxWidth="500" />
-        </Grid.ColumnDefinitions>
-      <Border Name="LeftSide" Classes="panel" BorderThickness="0,0,1,0">
-        <Grid RowDefinitions="Auto,*">
-          <Button Name="OpenButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Classes="accent"
-                  Content="Open a client folder…" />
-          <TabControl Name="LeftTabs" Grid.Row="1" Margin="-12,8,-12,0">
-            <TabItem Header="Maps">
-              <app:MapPicker x:Name="Maps" Margin="12,0" />
-            </TabItem>
-            <TabItem Name="LibraryTab" Header="Library">
-              <app:LibraryPanel x:Name="Things" Margin="12,0" />
-            </TabItem>
-            <TabItem Name="TexturesTab" Header="Textures">
-              <app:TexturePanel x:Name="Textures" Margin="12,0" />
-            </TabItem>
-          </TabControl>
-        </Grid>
-      </Border>
-
-      <GridSplitter Name="LeftEdge" HorizontalAlignment="Right" />
-      <GridSplitter Name="RightEdge" Grid.Column="2" HorizontalAlignment="Left" ZIndex="1" />
-
-      <Grid Grid.Column="1">
-        <app:MapView x:Name="View" />
-        <StackPanel Name="Message" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" IsHitTestVisible="False">
-          <TextBlock Name="MessageHead" FontSize="20" HorizontalAlignment="Center" Text="No client folder open" />
-          <TextBlock Name="MessageText" Classes="dim" MaxWidth="460" TextWrapping="Wrap" TextAlignment="Center"
-                     Text="The folder with Conquer.exe" />
-        </StackPanel>
-        <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12" Spacing="8">
-          <app:SlowWork x:Name="Slow" HorizontalAlignment="Center" />
-          <Border Name="Bar" Classes="message" IsVisible="False">
-            <DockPanel HorizontalSpacing="12">
-              <Button Name="BarClose" DockPanel.Dock="Right" Classes="tool" Content="✕" ToolTip.Tip="Close" />
-              <Button Name="BarButton" DockPanel.Dock="Right" Classes="tool" />
-              <TextBlock Name="BarText" VerticalAlignment="Center" TextWrapping="Wrap" />
-            </DockPanel>
-          </Border>
-        </StackPanel>
-      </Grid>
-
-      <Border Name="RightSide" Grid.Column="2" Classes="panel" BorderThickness="1,0,0,0">
-        <DockPanel>
-          <app:SmallMap x:Name="Overview" DockPanel.Dock="Bottom" Margin="0,8,0,0" />
-          <TabControl Name="RightTabs" Margin="-12,-12,-12,0" SelectedIndex="1">
-            <TabItem Name="PropertiesTab" Header="Properties">
-              <app:PropertyPanel x:Name="Properties" Margin="12,0" />
-            </TabItem>
-            <TabItem Name="ViewTab" Header="View">
-              <ScrollViewer>
-                <StackPanel Margin="12,0,20,0">
-                  <TextBlock Classes="head" Margin="0,0,0,4" Text="Pictures" />
-                  <CheckBox Name="BackgroundsBox" Content="Backgrounds" IsChecked="True" />
-                  <CheckBox Name="GroundBox" Content="Ground" IsChecked="True" />
-                  <CheckBox Name="LyingBox" Content="Lying objects" IsChecked="True" />
-                  <CheckBox Name="StandingBox" Content="Standing objects and scenes" IsChecked="True" />
-                  <CheckBox Name="MovingBox" Content="Animate" IsChecked="True" />
-                  <TextBlock Classes="head" Text="Cells" />
-                  <CheckBox Name="GridBox" Content="Grid" />
-                  <CheckBox Name="BlockedBox" Content="Blocked" />
-                  <CheckBox Name="HeightsBox" Content="Heights" />
-                  <CheckBox Name="GroundTypesBox" Content="Ground types" />
-                  <TextBlock Classes="head" Text="Markers" />
-                  <CheckBox Name="ExitsBox" Content="Exits" IsChecked="True" />
-                  <CheckBox Name="EffectsBox" Content="Effects" />
-                  <CheckBox Name="SoundsBox" Content="Sounds" />
-                  <TextBlock Name="InfoHead" Classes="head" Text="Map" IsVisible="False" />
-                  <TextBlock Name="InfoText" Classes="dim" TextWrapping="Wrap" />
-                </StackPanel>
-              </ScrollViewer>
-            </TabItem>
-            <TabItem Name="BackgroundsTab" Header="Backgrounds">
-              <app:BackgroundPanel x:Name="BackgroundPanel" Margin="12,0,6,0" />
-            </TabItem>
-          </TabControl>
-        </DockPanel>
-      </Border>
-      </Grid>
+      <app:PanelArea x:Name="Area">
+        <app:PanelArea.Middle>
+          <Grid>
+            <app:MapView x:Name="View" />
+            <StackPanel Name="Message" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16">
+              <StackPanel Spacing="6" IsHitTestVisible="False">
+                <TextBlock Name="MessageHead" FontSize="20" HorizontalAlignment="Center" Text="No client folder open" />
+                <TextBlock Name="MessageText" Classes="dim" MaxWidth="460" TextWrapping="Wrap" TextAlignment="Center"
+                           Text="The folder with Conquer.exe" />
+              </StackPanel>
+              <Button Name="OpenButton" HorizontalAlignment="Center" Classes="accent" Content="Open a client folder…" />
+            </StackPanel>
+            <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12" Spacing="8">
+              <app:SlowWork x:Name="Slow" HorizontalAlignment="Center" />
+              <Border Name="Bar" Classes="message" IsVisible="False">
+                <DockPanel HorizontalSpacing="12">
+                  <Button Name="BarClose" DockPanel.Dock="Right" Classes="tool" Content="✕" ToolTip.Tip="Close" />
+                  <Button Name="BarButton" DockPanel.Dock="Right" Classes="tool" />
+                  <TextBlock Name="BarText" VerticalAlignment="Center" TextWrapping="Wrap" />
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </app:PanelArea.Middle>
+        <app:PanelArea.Panels>
+          <app:DockedPanel Kind="SmallMap" Title="Small map" Fits="True">
+            <app:SmallMap x:Name="Overview" Margin="8" />
+          </app:DockedPanel>
+          <app:DockedPanel Kind="Properties" Title="Properties" Fits="True" Least="166">
+            <app:PropertyPanel x:Name="Properties" Margin="12,4,0,8" />
+          </app:DockedPanel>
+          <app:DockedPanel Kind="Layers" Title="Layers" Least="120">
+            <TabControl Name="RightTabs">
+              <TabItem Name="ViewTab" Header="View">
+                <ScrollViewer>
+                  <StackPanel Margin="12,0,20,8">
+                    <TextBlock Classes="head" Margin="0,0,0,4" Text="Pictures" />
+                    <CheckBox Name="BackgroundsBox" Content="Backgrounds" IsChecked="True" />
+                    <CheckBox Name="GroundBox" Content="Ground" IsChecked="True" />
+                    <CheckBox Name="LyingBox" Content="Lying objects" IsChecked="True" />
+                    <CheckBox Name="StandingBox" Content="Standing objects and scenes" IsChecked="True" />
+                    <CheckBox Name="MovingBox" Content="Animate" IsChecked="True" />
+                    <TextBlock Classes="head" Text="Cells" />
+                    <CheckBox Name="GridBox" Content="Grid" />
+                    <CheckBox Name="BlockedBox" Content="Blocked" />
+                    <CheckBox Name="HeightsBox" Content="Heights" />
+                    <CheckBox Name="GroundTypesBox" Content="Ground types" />
+                    <TextBlock Classes="head" Text="Markers" />
+                    <CheckBox Name="ExitsBox" Content="Exits" IsChecked="True" />
+                    <CheckBox Name="EffectsBox" Content="Effects" />
+                    <CheckBox Name="SoundsBox" Content="Sounds" />
+                    <TextBlock Name="InfoHead" Classes="head" Text="Map" IsVisible="False" />
+                    <TextBlock Name="InfoText" Classes="dim" TextWrapping="Wrap" />
+                  </StackPanel>
+                </ScrollViewer>
+              </TabItem>
+              <TabItem Name="BackgroundsTab" Header="Backgrounds">
+                <app:BackgroundPanel x:Name="BackgroundPanel" Margin="12,0,6,0" />
+              </TabItem>
+            </TabControl>
+          </app:DockedPanel>
+          <app:DockedPanel Kind="Textures" Title="Textures" Least="110">
+            <app:TexturePanel x:Name="Textures" Margin="12,8" />
+          </app:DockedPanel>
+          <app:DockedPanel Kind="Library" Title="Library" Least="110">
+            <app:LibraryPanel x:Name="Things" Margin="12,8" />
+          </app:DockedPanel>
+          <app:DockedPanel Kind="Maps" Title="Maps" Least="110">
+            <app:MapPicker x:Name="Maps" Margin="12,8" />
+          </app:DockedPanel>
+        </app:PanelArea.Panels>
+      </app:PanelArea>
     </DockPanel>
 
     <Border Grid.Row="3" Name="StatusBar" Height="24" Padding="12,0" Background="{x:Static app:Colours.Well}"

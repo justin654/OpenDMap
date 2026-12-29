@@ -33,7 +33,7 @@ public sealed class BusyWindowTests
         else if (leave == "client")
         {
             b.Answers.Client = other.Folder;
-            b.Press("OpenButton");
+            await b.Menu("Open a client folder…");
         }
         else
             b.Window.Close();

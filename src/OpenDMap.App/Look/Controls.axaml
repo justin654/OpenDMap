@@ -17,11 +17,6 @@
     <Setter Property="Foreground" Value="{x:Static app:Colours.White}" />
   </Style>
 
-  <Style Selector="Border.panel">
-    <Setter Property="Background" Value="{x:Static app:Colours.Panel}" />
-    <Setter Property="BorderBrush" Value="{x:Static app:Colours.Line}" />
-    <Setter Property="Padding" Value="12" />
-  </Style>
   <Style Selector="Border.divider">
     <Setter Property="Background" Value="{x:Static app:Colours.Edge}" />
     <Setter Property="Width" Value="26" />
@@ -48,7 +43,7 @@
     </Setter>
   </Style>
   <!-- along the whole upper edge, over the padding of the tab -->
-  <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe">
+  <Style Selector="TabItem:selected /template/ Border#PART_SelectedPipe, TabStripItem:selected /template/ Border#PART_SelectedPipe">
     <Setter Property="VerticalAlignment" Value="Top" />
     <Setter Property="Margin" Value="-12,0" />
   </Style>
@@ -165,11 +160,37 @@
     <Setter Property="MinHeight" Value="24" />
   </Style>
 
-  <Style Selector="GridSplitter">
+  <!-- of a panel, or of several with their tabs -->
+  <Style Selector="Border.header">
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Background" Value="{x:Static app:Colours.Well}" />
+    <Setter Property="BorderBrush" Value="{x:Static app:Colours.Line}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+  <Style Selector="Border.header TabStripItem">
+    <Setter Property="MinHeight" Value="27" />
+  </Style>
+  <Style Selector="Border.header.single">
+    <Setter Property="Background" Value="{x:Static app:Colours.Raised}" />
+  </Style>
+  <Style Selector="Button.fold">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="0" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="MinWidth" Value="5" />
-    <Setter Property="Width" Value="5" />
-    <Setter Property="ResizeDirection" Value="Columns" />
-    <Setter Property="Focusable" Value="False" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{x:Static app:Colours.TextSoft}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.header.single TabStripItem">
+    <Setter Property="Padding" Value="4,0" />
+  </Style>
+  <Style Selector="Border.header.single TabStripItem /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.header.single TabStripItem:selected /template/ Border#PART_SelectedPipe">
+    <Setter Property="IsVisible" Value="False" />
   </Style>
 </Styles>

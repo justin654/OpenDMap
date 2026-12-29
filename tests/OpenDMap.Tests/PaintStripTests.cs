@@ -185,15 +185,14 @@ public sealed class PaintStripTests
         await b.Texture("Original");
         Assert.Equal("Original", ToolTip.GetTip(b.Get<Control>("Swatch")));
         b.Size(920, 520);
-        b.Get<TabControl>("RightTabs").SelectedItem = b.Get<TabItem>("BackgroundsTab");
+        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
+        b.Window.Area.Change(layout => layout.SetSize(PanelSide.Right, 0, PanelLimits.LeastSide));
         b.Window.UpdateLayout();
-        b.Picture("backgrounds-250");
-        Assert.Equal(250, b.Get<Border>("RightSide").Bounds.Width);
-        AssertWhole(b.Get<Border>("RightSide"));
-        double[] tabs = [.. b.Get<TabControl>("RightTabs").GetLogicalChildren().OfType<TabItem>().Select(t => t.Bounds.Top)];
-        Assert.Single(tabs.Distinct());
-        double[] left = [.. b.Get<TabControl>("LeftTabs").GetLogicalChildren().OfType<TabItem>().Select(t => t.Bounds.Top)];
-        Assert.Single(left.Distinct());
+        b.Picture("backgrounds-narrow");
+        var layers = b.Get<TabControl>("RightTabs");
+        Assert.InRange(layers.Bounds.Width, 200, PanelLimits.LeastSide);
+        AssertWhole(layers);
+        Assert.Single(layers.GetLogicalChildren().OfType<TabItem>().Select(t => t.Bounds.Top).Distinct());
     });
 
     [Fact]

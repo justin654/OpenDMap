@@ -10,10 +10,10 @@ public abstract class SearchPanel : UserControl
 {
     private protected const string OwnGroup = "Own";
 
-    private protected readonly TextBox Search = new() { PlaceholderText = "Find by name" };
-    private protected readonly ComboBox Groups = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private protected readonly TextBox Search = new() { PlaceholderText = "Find by name", Width = 130 };
+    private protected readonly ComboBox Groups = new() { Width = 190 };
     private protected readonly CheckBox OnMap = new() { Content = "On this map" };
-    private readonly TextBlock note = new() { Classes = { "dim" }, TextWrapping = TextWrapping.Wrap, Margin = new(0, 10, 0, 0) };
+    private readonly TextBlock note = new() { Classes = { "dim" }, TextWrapping = TextWrapping.Wrap };
     private readonly ImportButton import = new();
 
     private protected SearchPanel(string[] groups)
@@ -75,9 +75,10 @@ public abstract class SearchPanel : UserControl
 
     private protected void Fill() => Fill(false);
 
-    private protected void LayOut(Control filters, Control list)
+    private protected void LayOut(Control list)
     {
-        var parts = new Grid { RowDefinitions = new("Auto,Auto,Auto,*,Auto"), Children = { Search, filters, note, list, import } };
+        var filters = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { Search, Groups, OnMap, import } };
+        var parts = new Grid { RowDefinitions = new("Auto,Auto,*"), RowSpacing = 6, Children = { filters, note, list } };
         for (int i = 0; i < parts.Children.Count; i++)
             Grid.SetRow(parts.Children[i], i);
         Content = parts;

@@ -42,8 +42,8 @@ internal sealed class ToolChoice
     /// <summary>By its button or key: the keys are for the map from now on, not for a search box.</summary>
     public void TakeByHand(ToolKind kind)
     {
+        window.View.Focus(); // first, for a panel that has the keys isn't covered by another one
         Choose(kind);
-        window.View.Focus();
     }
 
     public void Choose(ToolKind kind)
@@ -56,7 +56,7 @@ internal sealed class ToolChoice
         if (kind != ToolKind.Place)
             window.Things.PutAway();
         if (kind is ToolKind.Place or ToolKind.Paint)
-            window.LeftTabs.SelectedItem = kind == ToolKind.Place ? window.LibraryTab : window.TexturesTab;
+            window.Workspaces.Reveal(kind == ToolKind.Place ? PanelKind.Library : PanelKind.Textures, open: false);
         Taken();
     }
 

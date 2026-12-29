@@ -54,10 +54,9 @@ internal sealed class Clients(MainWindow window, Settings settings)
         _ = ShowTextures(opened);
         settings.Opened(opened.Files.Root);
         ToolTip.SetTip(window.TitleText, opened.Files.Root);
-        window.OpenButton.Classes.Remove("accent"); // it was the first step, and that is done
         window.Maps.Clear();
         window.Maps.Maps = opened.Maps;
-        window.LeftTabs.SelectedIndex = 0;
+        window.Workspaces.Reveal(PanelKind.Maps, open: true);
         window.Hint(null);
         ShowMapCount();
         window.UpdateState(); // without a client the box can't take the focus

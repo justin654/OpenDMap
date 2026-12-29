@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
 using OpenDMap.Rendering;
@@ -41,9 +42,7 @@ public sealed class TexturePanel : SearchPanel
             ShowMenu(square, map, entry.Own!);
             return true;
         };
-        Groups.Margin = new(0, 6, 0, 0);
-        // one below the other: in a narrow panel there is no room for the names of the groups beside a tick
-        LayOut(new StackPanel { Children = { Groups, OnMap } }, grid);
+        LayOut(grid);
         Fill();
     }
 
@@ -89,7 +88,7 @@ public sealed class TexturePanel : SearchPanel
             bool other = field is null != value is null || field?.Own != value?.Own;
             field = value;
             AllowImport(value is not null);
-            if (other || OnMap.IsChecked == true && IsEffectivelyVisible)
+            if (other || OnMap.IsChecked == true && this.IsAttachedToVisualTree())
                 Fill();
         }
     }
@@ -139,7 +138,7 @@ public sealed class TexturePanel : SearchPanel
 
     private protected override void ScrollToTop() => grid.ScrollIntoView(0);
 
-    /// <summary>What is on the map may have changed while another tab was open.</summary>
+    /// <summary>What is on the map may have changed while the panel could not be seen.</summary>
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);

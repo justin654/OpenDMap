@@ -63,7 +63,7 @@ internal sealed class MapPopups
                 Add("More of this", () =>
                 {
                     window.ToolChoice.Place(one.Thing);
-                    window.LeftTabs.SelectedItem = window.LibraryTab;
+                    window.Workspaces.Reveal(PanelKind.Library, open: true);
                     window.Things.Show(item);
                 });
         }

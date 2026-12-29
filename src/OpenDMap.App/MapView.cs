@@ -177,6 +177,15 @@ public sealed class MapView : Control
         CenterOn(atX, atY, Math.Max(Zoom, 1));
     }
 
+    /// <summary>The view has another place in the window. The map stays where it is on the screen.</summary>
+    public void Stay(Rect from, Rect to)
+    {
+        var by = to.Center - from.Center;
+        if (pointer is { } at)
+            pointer = at - (to.TopLeft - from.TopLeft);
+        CenterOn(Middle.X + by.X * Scale / Zoom, Middle.Y + by.Y * Scale / Zoom);
+    }
+
     /// <summary>Moves the view by a part of the window, as the arrow keys do.</summary>
     public void ScrollBy(int x, int y) => CenterOn(Middle.X + x * 120 * Scale / Zoom, Middle.Y + y * 120 * Scale / Zoom);
 
