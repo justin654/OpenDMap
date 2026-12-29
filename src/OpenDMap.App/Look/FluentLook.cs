@@ -171,7 +171,7 @@ internal sealed class FluentLook : ResourceDictionary
         foreach (var (name, size) in ((string, double)[])[
             ("ControlContentThemeFontSize", 12), ("TabItemHeaderFontSize", 12), ("TabItemMinHeight", 28), ("TabStripItemMinHeight", 28),
             ("TextControlThemeMinHeight", 24), ("ComboBoxMinHeight", 24), ("MenuFlyoutThemeMinHeight", 24), ("MenuBarHeight", 32),
-            ("SliderHorizontalHeight", 24), ("SliderHorizontalThumbWidth", 11), ("SliderHorizontalThumbHeight", 13),
+            ("SliderHorizontalHeight", 13), ("SliderHorizontalThumbWidth", 11), ("SliderHorizontalThumbHeight", 13),
             ("SliderTrackThemeHeight", 3), ("ScrollBarSize", 12)])
             this[name] = size;
         foreach (var (name, space) in ((string, Thickness)[])[

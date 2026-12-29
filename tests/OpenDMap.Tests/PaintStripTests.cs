@@ -58,9 +58,11 @@ public sealed class PaintStripTests
         }
     });
 
-    /// <summary>All that is seen lies within its strip, nothing lies over anything else, and no word or number is cut.</summary>
-    private static void AssertFits(Control strip, double width)
+    /// <summary>All that is seen lies between the tool and Undo, nothing lies over anything else, and no word or number is cut.</summary>
+    private static void AssertFits(WindowFixture b, string name)
     {
+        var strip = b.Get<ToolStrip>(name);
+        double width = b.Get<Control>("ToolOptions").Bounds.Width;
         strip.UpdateLayout();
         var parts = strip.GetLogicalChildren().OfType<Control>().Where(c => c.IsVisible).ToArray();
         double end = 0;
@@ -93,20 +95,19 @@ public sealed class PaintStripTests
         }
     }
 
-    [Theory, InlineData(920), InlineData(1059), InlineData(1060)]
+    [Theory, InlineData(920), InlineData(1093), InlineData(1400)]
     public Task Every_state_of_the_strip_fits(int width) => With("blend", (b, _) =>
     {
         b.Size(width);
         b.Key(Key.T);
-        var strip = b.Get<PaintStrip>("PaintOptions");
         foreach (string box in (string[])["PaintSoft", "PaintStrength", "PaintAlike"])
             b.Get<NumericUpDown>(box).Value = 100;
         b.Get<NumericUpDown>("PaintSize").Value = 50;
         Look("brush-corners", "PaintBrush Swatch PaintSize PaintSoft PaintStrength PaintFine");
-        Assert.False(b.Get<NumericUpDown>("PaintSoft").IsEnabled);
-        Assert.Equal("Only with Fine", ToolTip.GetTip(b.Get<NumericUpDown>("PaintStrength")));
+        Assert.False(b.Get<NumericUpDown>("PaintSoft").IsEffectivelyEnabled);
+        Assert.Equal("Only with Fine", ToolTip.GetTip((Control)b.Get<NumericUpDown>("PaintStrength").Parent!));
         b.Key(Key.D5);
-        Assert.True(b.Get<NumericUpDown>("PaintSoft").IsEnabled);
+        Assert.True(b.Get<NumericUpDown>("PaintSoft").IsEffectivelyEnabled);
         Look("brush-fine", "Swatch PaintSize PaintSoft PaintStrength PaintFine");
         b.Click(Near(b, -4, -4), keys: Alt);
         Look("brush-taken", "Swatch PaintSize PaintSoft PaintStrength PaintFine");
@@ -115,21 +116,60 @@ public sealed class PaintStripTests
         b.Key(Key.D3);
         Look("fill", "Swatch PaintAlike PaintStrength PaintFine");
         b.Key(Key.D4);
-        Look("stamp-empty", "PaintSoft");
+        Look("stamp-empty", "Swatch PaintSoft");
         b.Drag(Near(b, -4, -4), Near(b, -2, -2));
-        Look("stamp-map", "PaintSoft StampGround StampCells StampThings");
+        Look("stamp-map", "Swatch PaintSoft StampGround StampCells StampThings");
+        b.Key(Key.B);
+        AssertFits(b, "CellOptions");
+        Assert.Single(Sliders("CellOptions"));
         return Task.CompletedTask;
 
         void Look(string name, string seen)
         {
             b.Picture($"strip-{width}-{name}");
-            AssertFits(strip, width - 24);
+            AssertFits(b, "PaintOptions");
+            if (width > 920)
+                Assert.Equal(seen.Split(' ').Count(n => b.Get<Control>(n) is NumberBox), Sliders("PaintOptions").Count());
             string[] all = ["Swatch", "PaintSize", "PaintSoft", "PaintStrength", "PaintAlike", "PaintFine",
                 "StampGround", "StampCells", "StampThings"];
             Assert.Equal(all.Where(seen.Split(' ').Contains), all.Where(n => b.Get<Control>(n).IsEffectivelyVisible));
-            Assert.True(b.Get<Control>("RedoButton").TranslatePoint(new(b.Get<Control>("RedoButton").Bounds.Width, 0), b.Window)!.Value.X
-                <= b.Get<Control>("SaveButton").TranslatePoint(default, b.Window)!.Value.X, "the buttons lie over each other");
         }
+        IEnumerable<Slider> Sliders(string strip) => b.Get<ToolStrip>(strip).GetVisualDescendants().OfType<Slider>()
+            .Where(s => s.IsEffectivelyVisible);
+    });
+
+    [Fact]
+    public Task The_first_number_stays_where_it_is() => With("mud", async (b, _) =>
+    {
+        b.Key(Key.T);
+        var places = new HashSet<double>();
+        foreach (var key in (Key[])[Key.D1, Key.D2, Key.D3, Key.D4, Key.D1])
+        {
+            b.Key(key);
+            Note("PaintSize", "PaintSoft", "PaintAlike");
+        }
+        await b.Texture("Original");
+        Note("PaintSize");
+        Assert.Single(places);
+
+        void Note(params string[] boxes)
+        {
+            b.Window.UpdateLayout();
+            var first = boxes.Select(b.Get<Control>).Where(c => c.IsEffectivelyVisible)
+                .Min(c => ((Control)c.Parent!).TranslatePoint(default, b.Window)!.Value.X);
+            places.Add(first);
+        }
+    });
+
+    [Fact]
+    public Task A_stamp_says_what_it_is() => With("mud", async (b, _) =>
+    {
+        b.Key(Key.T);
+        b.Key(Key.D4);
+        Assert.Equal("From here", ToolTip.GetTip(b.Get<Control>("Swatch")));
+        await Import(b, "Stamp", Picture(b, "well", 32, 32, (_, _) => 0xFF228833));
+        Assert.Equal("well", ToolTip.GetTip(b.Get<Control>("Swatch")));
+        b.Picture("strip-stamp-own");
     });
 
     [Fact]
@@ -138,10 +178,10 @@ public sealed class PaintStripTests
         b.Size(920);
         b.Key(Key.T);
         Assert.False(b.Get<Control>("PaintFine").IsEffectivelyVisible);
-        Assert.True(b.Get<NumericUpDown>("PaintSoft").IsEnabled);
+        Assert.True(b.Get<NumericUpDown>("PaintSoft").IsEffectivelyEnabled);
         b.Click(Near(b, -4, -4), keys: Alt);
         Assert.Equal("From here", ToolTip.GetTip(b.Get<Control>("Swatch")));
-        AssertFits(b.Get<PaintStrip>("PaintOptions"), 896);
+        AssertFits(b, "PaintOptions");
         await b.Texture("Original");
         Assert.Equal("Original", ToolTip.GetTip(b.Get<Control>("Swatch")));
         b.Size(920, 520);
@@ -179,16 +219,19 @@ public sealed class PaintStripTests
     });
 
     [Fact]
-    public Task A_tip_at_the_bottom_leaves_its_button_free() => With("mud", (b, _) =>
+    public Task A_tip_leaves_its_button_free() => With("mud", (b, _) =>
     {
-        foreach (string name in (string[])["WholeButton", "TrueSizeButton", "InButton"])
+        b.Key(Key.H);
+        string[] all = ["WholeButton", "TrueSizeButton", "InButton", "UndoButton", "MoveWhole", "MoveButton", "ExitButton"];
+        foreach (string name in all)
         {
             var button = b.Get<Button>(name);
             b.Move(button.TranslatePoint(new(10, 10), b.Window)!.Value);
             ToolTip.SetIsOpen(button, true);
             Dispatcher.UIThread.RunJobs();
             var tip = b.Window.GetVisualDescendants().OfType<OverlayPopupHost>().Single();
-            Assert.True(tip.Bounds.Bottom <= button.TranslatePoint(default, b.Window)!.Value.Y, $"{tip.Bounds} lies over {name}");
+            var place = new Rect(button.TranslatePoint(default, b.Window)!.Value, button.Bounds.Size);
+            Assert.False(tip.Bounds.Intersects(place), $"{tip.Bounds} lies over {name}");
             ToolTip.SetIsOpen(button, false);
         }
         return Task.CompletedTask;

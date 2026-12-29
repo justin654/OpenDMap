@@ -57,7 +57,7 @@ public sealed class BusyWindowTests
         b.Key(Key.V);
         b.Click(b.At(5, 5, TinyClient.TreeMiddle));
         b.Key(Key.C, Ctrl);
-        b.Click(entry == "Delete" ? b.At(5, 5, TinyClient.TreeMiddle) : b.At(1, 14), MouseButton.Right);
+        b.Click(entry == "Delete" ? b.At(5, 5, TinyClient.TreeMiddle) : b.At(2, 13), MouseButton.Right);
         await Until(() => b.Entries.Length > 0, "the menu");
         var item = b.Entries.Single(e => (string)e.Header! == entry);
         b.PickMap("cave");

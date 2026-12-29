@@ -37,6 +37,8 @@ for system in ${@:-win-x64 linux-x64 osx-arm64 osx-x64}; do
       done
     done
 
+  cp -R licenses/tabler-icons "$out/$name/licenses/" # no package, so the list above doesn't have it
+
   if find "$out/$name" -type f | grep -iE '\.(dmap|pul|pux|scene|ani|dds|tga|msk|wdf|tp[id]|7z|odmap)$'; then
     echo "No file of a game may be in a release." >&2
     exit 1

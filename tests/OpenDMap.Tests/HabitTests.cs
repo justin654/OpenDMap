@@ -280,8 +280,7 @@ public sealed class HabitTests
     [Fact]
     public Task Everything_fits_into_a_narrow_window() => WindowFixture.On("plain", async (b, _) =>
     {
-        string[] always = ["MoveButton", "SelectButton", "PlaceButton", "PaintButton", "BlockedButton", "HeightsButton",
-            "GroundTypesButton", "UndoButton", "RedoButton", "SaveButton", "InstallButton", "MenuButton"];
+        string[] always = ["SaveButton", "InstallButton", "MenuButton"];
         b.Size(1400);
         Assert.All([.. always, "CheckButton", "ExportButton"], n => Assert.True(Within(b, n, "Toolbar"), n));
         b.Press("MenuButton");
@@ -290,11 +289,13 @@ public sealed class HabitTests
         b.Key(Key.Escape);
         await Until(() => b.Entries.Length == 0, "the menu to go");
 
-        b.Size(b.Window.MinWidth);
+        b.Size(b.Window.MinWidth, b.Window.MinHeight);
         Assert.Equal(920, b.Window.ClientSize.Width);
         Assert.All(always, n => Assert.True(Within(b, n, "Toolbar"), n));
-        double end = b.Get<Control>("RedoButton").TranslatePoint(new(b.Get<Control>("RedoButton").Bounds.Width, 0), b.Window)!.Value.X;
-        Assert.True(end <= b.Get<Control>("SaveButton").TranslatePoint(default, b.Window)!.Value.X, "the buttons lie over each other");
+        Assert.All((string[])["UndoButton", "RedoButton"], n => Assert.True(Within(b, n, "Options"), n));
+        var rail = b.Get<Border>("Rail");
+        var last = b.Get<Control>("ExitButton");
+        Assert.True(last.TranslatePoint(new(0, last.Bounds.Height), rail)!.Value.Y <= rail.Bounds.Height, "the last tool is cut off");
         b.Key(Key.E);
         b.Move(b.At(10, 10));
         b.Picture("habit-narrow");

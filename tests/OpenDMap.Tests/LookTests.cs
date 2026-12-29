@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
@@ -140,6 +141,39 @@ public sealed class LookTests
         Over(window, entry);
         Assert.Equal((Colours.Chosen, Colours.White), (Fill<Border>(entry, "PART_LayoutRoot"), Letters(entry)));
         Assert.Contains(entry.GetVisualAncestors().OfType<Border>(), b => b.Background == Colours.Raised && b.BorderBrush == Colours.Edge);
+    });
+
+    [Fact]
+    public Task Buttons_with_an_icon_have_their_colours() => InWindow(window =>
+    {
+        const string part = "PART_ContentPresenter";
+        Button cut = new() { Content = new Icon { Data = Icons.Cut }, Classes = { "icon" } };
+        ToggleButton area = new() { Content = new Icon { Data = Icons.Area }, Classes = { "icon" }, IsChecked = true };
+        Show(window, new StackPanel { Children = { cut, new Border { Classes = { "segments" }, Child = area } } });
+        static IBrush? Lines(Control control) => TextElement.GetForeground(control.GetVisualDescendants().OfType<Icon>().Single());
+        Assert.Equal((Brushes.Transparent, Colours.TextSoft), (Fill<ContentPresenter>(cut, part), Lines(cut)));
+        Assert.Equal((Colours.Chosen, Colours.White), (Fill<ContentPresenter>(area, part), Lines(area)));
+        Assert.Equal(Colours.Well, ((Border)area.Parent!).Background);
+        Over(window, cut);
+        Assert.Equal((Colours.Hover, Colours.Text), (Fill<ContentPresenter>(cut, part), Lines(cut)));
+        window.MouseDown(cut.TranslatePoint(new(8, 8), window)!.Value, MouseButton.Left);
+        Assert.Equal((Colours.Chosen, Colours.White), (Fill<ContentPresenter>(cut, part), Lines(cut)));
+        window.MouseUp(new(299, 299), MouseButton.Left);
+        cut.IsEnabled = false;
+        Assert.Equal((Brushes.Transparent, Colours.TextOff), (Fill<ContentPresenter>(cut, part), Lines(cut)));
+    });
+
+    [Fact]
+    public Task Every_icon_lies_on_its_grid() => Headless.Run(() =>
+    {
+        var all = typeof(Icons).GetFields().Select(f => (f.Name, Lines: (Geometry)f.GetValue(null)!)).ToArray();
+        Assert.True(all.Length > 40);
+        foreach (var (name, lines) in all)
+        {
+            var box = lines.Bounds;
+            Assert.True(box is { Left: >= 1, Top: >= 1, Right: <= 23, Bottom: <= 23 } && box.Width + box.Height > 12, $"{name}: {box}");
+        }
+        return Task.CompletedTask;
     });
 
     private static double Light(ISolidColorBrush brush)

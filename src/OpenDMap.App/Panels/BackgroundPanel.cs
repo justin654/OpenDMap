@@ -39,7 +39,7 @@ public sealed class BackgroundPanel : UserControl
     private int chosen;
     private bool filling;
     /// <summary>
-    /// A change typed into the number boxes that isn't made yet. They wait for a pause: an arrow that is held down gives ten numbers
+    /// A change typed into the number boxes that isn't made yet. They wait for a pause: an arrow key that is held down gives ten numbers
     /// a second, and each would be a step in the undo list, for Moves even a file.
     /// </summary>
     private (NumberBox[] Boxes, Action Tell)? waiting;
@@ -334,8 +334,6 @@ public sealed class BackgroundPanel : UserControl
             };
             box.LostFocus += (_, _) =>
             {
-                if (waiting is not null && box.IsPointerOver)
-                    return; // an arrow was clicked, and maybe not for the last time
                 Finish();
                 Choose(chosen); // if it was left empty, this shows the number again
             };
@@ -344,7 +342,6 @@ public sealed class BackgroundPanel : UserControl
                 Finish();
                 Entered?.Invoke();
             };
-            box.Stepped += () => Entered?.Invoke();
         }
     }
 

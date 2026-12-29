@@ -7,26 +7,24 @@ namespace OpenDMap.App;
 /// <summary>The options of the tools for cells.</summary>
 public sealed class CellStrip : ToolStrip
 {
-    private readonly NumberBox size, value;
-    private readonly TextBlock valueName = new();
-    private readonly StackPanel sizePart, modePart, valuePart;
+    private readonly NumberRow size, value;
+    private readonly Border modePart;
     private CellTool? tool;
     private ToolKind kind;
 
     public CellStrip()
     {
-        size = Number("SizeBox", 1, CellTool.MaxSize);
-        value = Number("ValueBox", 0, ushort.MaxValue);
-        sizePart = Named("Size", size);
-        modePart = Group([.. Modes.Select(m => m.Button)]);
-        valuePart = Named(valueName, value);
-        ToolTip.SetTip(sizePart, "Size  [ ]");
-        Children.AddRange([Group([.. Shapes.Select(s => s.Button)]), sizePart, modePart, valuePart]);
+        size = Number("SizeBox", "Size", 1, CellTool.MaxSize);
+        size.Usual = Usual.BrushSize;
+        value = Number("ValueBox", "", 0, ushort.MaxValue, width: 60, slider: false);
+        modePart = Segments(Modes.Select(m => m.Button));
+        ToolTip.SetTip(size, "Size  [ ]");
+        Children.AddRange([Segments(Shapes.Select(s => s.Button)), size, modePart, value]);
     }
 
     public (ToggleButton Button, CellShape Shape)[] Shapes { get; } =
-        [(Toggle("BrushButton", "Brush"), CellShape.Brush), (Toggle("AreaButton", "Area"), CellShape.Area),
-            (Toggle("FillButton", "Fill"), CellShape.Fill)];
+        [(Toggle("BrushButton", Icons.Paint), CellShape.Brush), (Toggle("AreaButton", Icons.Area), CellShape.Area),
+            (Toggle("FillButton", Icons.Fill), CellShape.Fill)];
     public (ToggleButton Button, HeightMode Mode)[] Modes { get; } =
         [(Toggle("SetButton", "Set"), HeightMode.Set), (Toggle("RaiseButton", "Raise"), HeightMode.Raise),
             (Toggle("LowerButton", "Lower"), HeightMode.Lower)];
@@ -100,13 +98,13 @@ public sealed class CellStrip : ToolStrip
         foreach (var (button, mode) in Modes)
             button.IsChecked = mode == Settings.Mode;
         bool heights = kind == ToolKind.Heights, set = Settings.Mode == HeightMode.Set;
-        sizePart.IsVisible = Settings.Shape == CellShape.Brush;
+        size.IsVisible = Settings.Shape == CellShape.Brush;
         modePart.IsVisible = heights;
-        valuePart.IsVisible = kind > ToolKind.Blocked;
-        valueName.Text = !heights ? "Ground type" : set ? "Height" : "By";
+        value.IsVisible = kind > ToolKind.Blocked;
+        value.Text = !heights ? "Ground type" : set ? "Height" : "By";
         // changing the limits can change the value too
         int wanted = Value;
-        (value.Minimum, value.Maximum) = !heights ? (0, ushort.MaxValue)
+        (value.Box.Minimum, value.Box.Maximum) = !heights ? (0, ushort.MaxValue)
             : set ? ((int)short.MinValue, (int)short.MaxValue) : (1, ushort.MaxValue);
         value.Value = wanted;
         size.Value = Settings.BrushSize = Math.Clamp(Settings.BrushSize, 1, CellTool.MaxSize);
@@ -115,8 +113,8 @@ public sealed class CellStrip : ToolStrip
 
     protected override void ReadValues()
     {
-        Settings.BrushSize = (int)(size.Value ?? Settings.BrushSize);
-        Value = (int)(value.Value ?? Value);
+        Settings.BrushSize = size.Value ?? Settings.BrushSize;
+        Value = value.Value ?? Value;
         ApplySettings();
     }
 
@@ -127,7 +125,7 @@ public sealed class CellStrip : ToolStrip
             tool.Shape = Settings.Shape;
             tool.Size = Settings.BrushSize;
             tool.Mode = Settings.Mode;
-            tool.Value = (int)(value.Value ?? 0);
+            tool.Value = value.Value ?? 0;
         }
     }
 }

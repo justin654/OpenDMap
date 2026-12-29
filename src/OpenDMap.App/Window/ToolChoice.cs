@@ -1,5 +1,6 @@
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
 
@@ -15,13 +16,17 @@ internal sealed class ToolChoice
         this.window = window;
         All =
         [
-            (window.MoveButton, "Move view", ToolKind.View, "H"), (window.SelectButton, "Select", ToolKind.Select, "V"),
-            (window.PlaceButton, "Place", ToolKind.Place, "P"), (window.PaintButton, "Paint", ToolKind.Paint, "T"),
-            (window.BlockedButton, "Blocked cells", ToolKind.Blocked, "B"), (window.HeightsButton, "Heights", ToolKind.Heights, "E"),
-            (window.GroundTypesButton, "Ground types", ToolKind.GroundTypes, "G"),
+            (window.MoveButton, Icons.MoveView, "Move view", ToolKind.View, "H"),
+            (window.SelectButton, Icons.Select, "Select", ToolKind.Select, "V"),
+            (window.PlaceButton, Icons.Place, "Place", ToolKind.Place, "P"),
+            (window.PaintButton, Icons.Paint, "Paint", ToolKind.Paint, "T"),
+            (window.BlockedButton, Icons.Blocked, "Blocked cells", ToolKind.Blocked, "B"),
+            (window.HeightsButton, Icons.Heights, "Heights", ToolKind.Heights, "E"),
+            (window.GroundTypesButton, Icons.GroundTypes, "Ground types", ToolKind.GroundTypes, "G"),
         ];
         foreach (var strip in (ToolStrip[])[window.CellOptions, window.PaintOptions])
         {
+            window.ToolOptions.SizeChanged += (_, e) => strip.Room = e.NewSize.Width;
             strip.Changed += () =>
             {
                 Show();
@@ -32,7 +37,7 @@ internal sealed class ToolChoice
         window.View.Dropped += () => Choose(ToolKind.Select); // so that it can be moved a little
     }
 
-    public (ToggleButton Button, string Name, ToolKind Kind, string Key)[] All { get; }
+    public (ToggleButton Button, Geometry Icon, string Name, ToolKind Kind, string Key)[] All { get; }
 
     /// <summary>By its button or key: the keys are for the map from now on, not for a search box.</summary>
     public void TakeByHand(ToolKind kind)
@@ -90,19 +95,29 @@ internal sealed class ToolChoice
     {
         var tools = window.Open?.Tools;
         var kind = tools?.Kind ?? ToolKind.View;
-        foreach (var (button, _, tool, _) in All)
-            button.IsChecked = tools is not null && tool == kind;
+        var thing = tools?.Place.Thing;
+        window.ExitButton.IsChecked = thing is Exit;
+        window.ToolIcon.Data = thing is Exit ? Icons.Exit : null;
+        foreach (var (button, icon, _, tool, _) in All)
+        {
+            button.IsChecked = tools is not null && tool == kind && thing is not Exit;
+            if (button.IsChecked == true)
+                window.ToolIcon.Data = icon;
+        }
+        window.ViewOptions.IsVisible = tools is not null && kind == ToolKind.View;
         window.PaintOptions.IsVisible = kind == ToolKind.Paint;
         window.CellOptions.IsVisible = kind >= ToolKind.Blocked;
         if (kind >= ToolKind.Blocked)
             window.CellOptions.Show(tools!.Cells, kind);
         window.ThingOptions.IsVisible = kind == ToolKind.Select;
-        window.ExitButton.IsVisible = kind == ToolKind.Place;
+        window.PlaceOptions.IsVisible = thing is not null;
+        if (thing is not null)
+            window.PlaceOptions.Show(LibraryItem.Of(thing), NameOf(thing), window.Open!.Thumbnails);
         window.Status.Tool = tools is null ? "" : kind switch
         {
             ToolKind.View => "Drag: move the view   Wheel: zoom",
             ToolKind.Select => "Drag: move   Ctrl+drag: copy   Shift: add",
-            ToolKind.Place => tools.Place.Thing is { } thing ? $"Click: place {NameOf(thing)}   Right: stop" : "",
+            ToolKind.Place => thing is null ? "Pick something in the library" : $"Click: place {NameOf(thing)}   Right: stop",
             ToolKind.Paint => window.PaintOptions.Hint,
             _ => window.CellOptions.Hint,
         };

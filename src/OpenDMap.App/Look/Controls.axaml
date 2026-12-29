@@ -6,6 +6,9 @@
   <Style Selector="TextBlock.dim">
     <Setter Property="Foreground" Value="{x:Static app:Colours.TextDim}" />
   </Style>
+  <Style Selector="TextBlock.dim:disabled">
+    <Setter Property="Foreground" Value="{x:Static app:Colours.TextOff}" />
+  </Style>
   <Style Selector="TextBlock.problem">
     <Setter Property="Foreground" Value="{x:Static app:Colours.Error}" />
   </Style>
@@ -21,9 +24,9 @@
   </Style>
   <Style Selector="Border.divider">
     <Setter Property="Background" Value="{x:Static app:Colours.Edge}" />
-    <Setter Property="Width" Value="1" />
-    <Setter Property="Height" Value="16" />
-    <Setter Property="Margin" Value="5,0" />
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Margin" Value="0,4" />
   </Style>
   <Style Selector=":is(Border).message">
     <Setter Property="Background" Value="{x:Static app:Colours.Raised}" />
@@ -55,6 +58,77 @@
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="ToolTip.ShowDelay" Value="500" />
   </Style>
+  <Style Selector="ToggleButton.rail">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="4" />
+  </Style>
+  <Style Selector="ToggleButton.rail TextBlock">
+    <Setter Property="FontSize" Value="9" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Margin" Value="0,0,3,1" />
+    <Setter Property="Foreground" Value="{x:Static app:Colours.TextDim}" />
+  </Style>
+  <Style Selector="ToggleButton.rail:checked TextBlock">
+    <Setter Property="Foreground" Value="{x:Static app:Colours.White}" />
+  </Style>
+  <Style Selector="ToggleButton.rail:disabled TextBlock">
+    <Setter Property="Foreground" Value="{x:Static app:Colours.TextOff}" />
+  </Style>
+
+  <!-- without a ground of its own until the mouse comes -->
+  <Style Selector="Button.icon, Button.swatch">
+    <Setter Property="Height" Value="28" />
+    <Setter Property="MinWidth" Value="28" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{x:Static app:Colours.TextSoft}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.swatch">
+    <Setter Property="Width" Value="120" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
+  <Style Selector="Button.icon:pointerover /template/ ContentPresenter, Button.swatch:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{x:Static app:Colours.Hover}" />
+    <Setter Property="Foreground" Value="{x:Static app:Colours.Text}" />
+  </Style>
+  <Style Selector="Button.icon:pressed /template/ ContentPresenter, Button.swatch:pressed /template/ ContentPresenter">
+    <Setter Property="Background" Value="{x:Static app:Colours.Chosen}" />
+    <Setter Property="Foreground" Value="{x:Static app:Colours.White}" />
+  </Style>
+  <Style Selector="Button.icon:disabled /template/ ContentPresenter">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{x:Static app:Colours.TextOff}" />
+  </Style>
+
+  <!-- buttons side by side on one ground -->
+  <Style Selector="Border.segments">
+    <Setter Property="Background" Value="{x:Static app:Colours.Well}" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.segments :is(Button)">
+    <Setter Property="Height" Value="24" />
+    <Setter Property="MinWidth" Value="28" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.segments :is(Button).icon">
+    <Setter Property="Padding" Value="6,0" />
+  </Style>
   <Style Selector=":is(Button), :is(MenuItem)">
     <Setter Property="ToolTip.ShowOnDisabled" Value="True" />
   </Style>
@@ -65,6 +139,10 @@
   <!-- the theme makes a pressed button smaller -->
   <Style Selector=":is(Button):pressed /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="RenderTransform" Value="none" />
+  </Style>
+  <!-- figures of one width, so that nothing trembles while they change -->
+  <Style Selector="NumericUpDown, TextBlock.figures">
+    <Setter Property="TextElement.FontFeatures" Value="tnum" />
   </Style>
   <Style Selector="CheckBox">
     <Setter Property="MinHeight" Value="24" />

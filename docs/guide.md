@@ -7,6 +7,9 @@ Nothing in the client changes until you press **Install**. Your work goes into a
 1. **Open a client folder…**: the folder with `Conquer.exe`. The last one opens by itself the next time.
 2. Pick a map by its name or number.
 
+The tools stand at the left edge of the window, what you can set for the one in your hand stands above the map. Rest the mouse on an
+icon for its name and key.
+
 Move the view by dragging with **Move view** (H), or with any tool by dragging with the middle button. The mouse wheel zooms.
 A click on the small map goes there.
 
@@ -16,7 +19,8 @@ A click on the small map goes there.
 2. Click a texture. **On this map** shows only those the map has already.
 3. Drag with **Brush** over the map. For a straight piece click where it begins, then hold Shift and click where it ends.
 
-The right button brings the original ground back. **Size** is in cells, **Soft edge** and **Strength** in percent.
+The right button brings the original ground back. **Size** is in cells, **Soft edge** and **Strength** in percent. Type a number, drag
+its slider, or drag its name to the left or right, with Shift in steps of ten. A double click on the name brings back the usual number.
 
 - **Area** paints a rectangle, **Fill** all ground of the same colour that touches. **Alike** says how much the colour may differ,
   and with Shift it fills everywhere on the map.
@@ -86,7 +90,7 @@ In the list the front one is on top. Move a background above **Ground** to lay i
 
 | Tool | Left button | Right button |
 |---|---|---|
-| **Blocked** (B) | blocks | frees |
+| **Blocked cells** (B) | blocks | frees |
 | **Heights** (E) | sets, raises or lowers the height | sets 0, or the other way round |
 | **Ground types** (G) | sets the type | sets 0 |
 

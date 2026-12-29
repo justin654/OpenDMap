@@ -64,7 +64,7 @@ public sealed class MapTools
     {
         Finish();
         Kind = kind;
-        if (kind != ToolKind.Place)
+        if (kind != ToolKind.Place || Place.Thing is Exit) // an exit has a button of its own
             Place.Thing = null;
         if (kind >= ToolKind.Blocked)
             Cells.Field = kind switch

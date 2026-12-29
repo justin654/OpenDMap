@@ -132,6 +132,14 @@ public sealed class ReleaseTests
     }
 
     [Fact]
+    public void The_drawn_icons_have_their_license_too()
+    {
+        Assert.Contains("Paweł Kuna. MIT License.", EmbeddedText.Read("THIRD-PARTY-NOTICES.md"));
+        Assert.Contains("Paweł Kuna", File.ReadAllText(Path.Combine(Root, "licenses/tabler-icons/LICENSE")));
+        Assert.Contains("licenses/tabler-icons", File.ReadAllText(Path.Combine(Root, "scripts/release.sh")));
+    }
+
+    [Fact]
     public void The_icon_has_all_sizes()
     {
         byte[] icon = File.ReadAllBytes(Path.Combine(Root, "src/OpenDMap.App/Assets/icon.ico"));

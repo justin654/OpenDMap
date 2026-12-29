@@ -259,6 +259,7 @@ public sealed partial class MainWindow : Window
     internal void UpdateState()
     {
         acts.Update();
+        SelectedText.Text = $"{Open?.Editor.Selection.Count} selected";
         string name = Open?.Project.Info.Name ?? "";
         bool unsaved = Open?.Editor.Unsaved == true;
         Title = Open is null ? "OpenDMap" : $"{name}{(unsaved ? " *" : "")} - OpenDMap";

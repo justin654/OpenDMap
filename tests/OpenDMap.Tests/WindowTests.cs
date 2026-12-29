@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -146,6 +147,9 @@ public sealed class WindowTests
             string tip = ToolTip.GetTip(button) as string ?? "";
             Assert.True(known.Contains(tip) || !button.IsEnabled, $"{button.Name}: {tip}");
         }
+        Assert.All(b.Window.GetLogicalDescendants().OfType<Button>().Where(x => x.GetLogicalDescendants().OfType<Icon>().Any()),
+            x => Assert.NotEmpty(AutomationProperties.GetName(x) ?? ""));
+        Assert.Equal("Blocked cells", AutomationProperties.GetName(b.Get<Control>("BlockedButton")));
         Assert.Equal("Blocked cells  B", ToolTip.GetTip(b.Get<Control>("BlockedButton")));
         Assert.Equal("Nothing to undo", ToolTip.GetTip(b.Get<Control>("UndoButton")));
         Assert.Equal("Whole map  Home", ToolTip.GetTip(b.Get<Control>("WholeButton")));

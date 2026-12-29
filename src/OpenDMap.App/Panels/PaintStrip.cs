@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
 using OpenDMap.Editing;
 using OpenDMap.Rendering;
 
@@ -12,49 +13,45 @@ public sealed class PaintStrip : ToolStrip
 {
     private const int SoftStep = 10;
 
-    private readonly ThumbnailBox picture = new(24, true);
-    private readonly TextBlock word = new() { VerticalAlignment = VerticalAlignment.Center };
-    private readonly NumberBox size, soft, strength, alike;
-    private readonly StackPanel sizePart, softPart, strengthPart, alikePart, tickPart;
+    private readonly ThumbnailBox picture = new(28, true) { BorderBrush = Colours.Track, BorderThickness = new(1) };
+    private readonly TextBlock word = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly NumberRow size, soft, strength, alike;
+    private readonly Border finePart;
+    private readonly StackPanel tickPart;
     private PaintTool? tool;
     /// <summary>What the swatch shows.</summary>
     private (string? Path, Thumbnails? From) shown;
 
     public PaintStrip()
     {
-        Spacing = 10; // all of it has to fit into the smallest window
-        size = Number("PaintSize", 1, PaintTool.MaxSize);
-        soft = Number("PaintSoft", 0, 100);
-        strength = Number("PaintStrength", 1, 100);
-        alike = Number("PaintAlike", 0, 100);
-        sizePart = Named("Size", size);
-        softPart = Named("Soft edge", soft);
-        strengthPart = Named("Strength", strength);
-        alikePart = Named("Alike", alike);
+        size = Number("PaintSize", "Size", 1, PaintTool.MaxSize);
+        soft = Number("PaintSoft", "Soft edge", 0, 100);
+        strength = Number("PaintStrength", "Strength", 1, 100);
+        alike = Number("PaintAlike", "Alike", 0, 100);
+        (size.Usual, strength.Usual, alike.Usual) = (Usual.PaintSize, Usual.PaintStrength, Usual.PaintAlike);
         Ground = Tick("StampGround", "Ground");
         Cells = Tick("StampCells", "Cells");
         Things = Tick("StampThings", "Things");
-        tickPart = Group(Ground, Cells, Things);
-        tickPart.Spacing = 12;
-        Swatch.Content = new Panel { Children = { picture, word } };
+        finePart = Segments(Fine);
+        tickPart = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { Ground, Cells, Things } };
+        DockPanel.SetDock(picture, Dock.Left);
+        Swatch.Content = new DockPanel { HorizontalSpacing = 8, Children = { picture, word } };
         Swatch.Click += (_, _) => TexturesWanted?.Invoke();
-        Children.AddRange([Group([.. Shapes.Select(s => s.Button)]), Swatch, sizePart, alikePart, softPart, strengthPart, Fine, tickPart]);
+        // the first number stands at the same place with every shape
+        Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, alike, soft, strength, tickPart]);
     }
 
     public (ToggleButton Button, PaintShape Shape)[] Shapes { get; } =
     [
-        (Toggle("PaintBrush", "Brush"), PaintShape.Brush), (Toggle("PaintArea", "Area"), PaintShape.Area),
-        (Toggle("PaintFill", "Fill"), PaintShape.Fill), (Toggle("PaintStamp", "Stamp"), PaintShape.Stamp),
+        (Toggle("PaintBrush", Icons.Paint), PaintShape.Brush), (Toggle("PaintArea", Icons.Area), PaintShape.Area),
+        (Toggle("PaintFill", Icons.Fill), PaintShape.Fill), (Toggle("PaintStamp", Icons.Stamp), PaintShape.Stamp),
     ];
     public ToggleButton Fine { get; } = Toggle("PaintFine", "Fine");
     public CheckBox Ground { get; }
     public CheckBox Cells { get; }
     public CheckBox Things { get; }
     /// <summary>What is painted with.</summary>
-    public Button Swatch { get; } = new()
-    {
-        Name = "Swatch", Classes = { "tool" }, Padding = new(3), VerticalAlignment = VerticalAlignment.Center,
-    };
+    public Button Swatch { get; } = new() { Name = "Swatch", Classes = { "tool", "swatch" } };
 
     /// <summary>The list of them should come to the front.</summary>
     public event Action? TexturesWanted;
@@ -103,12 +100,12 @@ public sealed class PaintStrip : ToolStrip
     }
 
     /// <summary>One step more or less, if it has any effect now.</summary>
-    public void ChangeSize(int by) => Step(sizePart, size, by);
-    public void ChangeSoft(int by) => Step(softPart, soft, by * SoftStep);
+    public void ChangeSize(int by) => Step(size, by);
+    public void ChangeSoft(int by) => Step(soft, by * SoftStep);
 
-    private static void Step(StackPanel part, NumberBox box, int by)
+    private static void Step(NumberRow row, int by)
     {
-        if (part.IsVisible && box.IsEnabled)
+        if (row is { IsVisible: true, IsEnabled: true, Box: var box })
             box.Value = Math.Clamp((box.Value ?? 0) + by, box.Minimum, box.Maximum);
     }
 
@@ -127,62 +124,63 @@ public sealed class PaintStrip : ToolStrip
         var shape = Settings.PaintShape;
         foreach (var (button, drawn) in Shapes)
             button.IsChecked = drawn == shape;
-        Swatch.IsVisible = !Stamps;
-        sizePart.IsVisible = shape == PaintShape.Brush;
-        alikePart.IsVisible = shape == PaintShape.Fill;
-        softPart.IsVisible = shape != PaintShape.Fill;
-        strengthPart.IsVisible = !Stamps;
+        size.IsVisible = shape == PaintShape.Brush;
+        alike.IsVisible = shape == PaintShape.Fill;
+        soft.IsVisible = shape != PaintShape.Fill;
+        strength.IsVisible = !Stamps;
         tickPart.IsVisible = HasTicks;
-        Fine.IsVisible = HasFine;
+        finePart.IsVisible = HasFine;
         Fine.IsChecked = Settings.PaintFine;
         size.Value = Settings.PaintSize = Math.Clamp(Settings.PaintSize, 1, PaintTool.MaxSize);
         soft.Value = Math.Clamp(Stamps ? Settings.StampSoft : Settings.PaintSoft, 0, 100);
+        soft.Usual = Stamps ? Usual.StampSoft : Usual.PaintSoft;
         strength.Value = Settings.PaintStrength = Math.Clamp(Settings.PaintStrength, 1, 100);
         alike.Value = Settings.PaintAlike = Math.Clamp(Settings.PaintAlike, 0, 100);
         Ground.IsChecked = Settings.StampGround;
         Cells.IsChecked = Settings.StampCells;
         Things.IsChecked = Settings.StampThings;
-        ToolTip.SetTip(sizePart, "Size  [ ]");
-        Allow(softPart, soft, "Soft edge  Shift+[ ]");
-        Allow(strengthPart, strength, null);
-        Allow(alikePart, alike, null);
+        ToolTip.SetTip(size, "Size  [ ]");
+        Allow(soft, "Soft edge  Shift+[ ]");
+        Allow(strength, null);
+        Allow(alike, null);
         ShowSwatch();
         ApplySettings();
     }
 
-    private void Allow(StackPanel part, NumberBox box, string? tip)
+    private void Allow(NumberRow row, string? tip)
     {
-        box.IsEnabled = !OnCorners;
-        part.Opacity = OnCorners ? 0.6 : 1;
-        ToolTip.SetTip(part, OnCorners ? "Only with Fine" : tip);
-        ToolTip.SetTip(box, OnCorners ? "Only with Fine" : tip);
+        row.IsEnabled = !OnCorners;
+        ToolTip.SetTip(row, OnCorners ? "Only with Fine" : tip);
     }
+
+    /// <summary>What is painted or stamped with: its name, and the file of its picture if it has one.</summary>
+    private (string Name, string? Path) InHand() => Stamps
+        ? tool?.Pick is { FromMap: false, Own: [var own, ..] } ? (own.Name, own.Files[0]) : ("From here", null)
+        : (tool?.SourceName ?? "", tool?.Source is { Kind: PaintKind.Texture or PaintKind.Picture, Paths: [var first, ..] } ? first : null);
 
     private void ShowSwatch()
     {
-        string name = tool?.SourceName ?? "";
-        bool drawn = tool?.Source is { Kind: PaintKind.Texture or PaintKind.Picture };
+        var (name, path) = InHand();
         word.Text = name.Length > 0 ? name : "…";
-        word.IsVisible = !drawn;
-        picture.IsVisible = drawn;
+        picture.IsVisible = path is not null;
         ToolTip.SetTip(Swatch, name.Length > 0 ? name : "Choose a texture");
         AutomationProperties.SetName(Swatch, name);
-        var now = (Path: drawn ? tool!.Source!.Paths[0] : null, From: Pictures);
+        var now = (Path: path, From: Pictures);
         if (now == shown)
             return;
         shown = now;
-        picture.Show(now is ({ } path, { } from) ? stop => from.GetPicture(path, stop) : null);
+        picture.Show(now is ({ } file, { } from) ? stop => from.GetPicture(file, stop) : null);
     }
 
     protected override void ReadValues()
     {
-        Settings.PaintSize = (int)(size.Value ?? Settings.PaintSize);
+        Settings.PaintSize = size.Value ?? Settings.PaintSize;
         if (Stamps)
-            Settings.StampSoft = (int)(soft.Value ?? Settings.StampSoft);
+            Settings.StampSoft = soft.Value ?? Settings.StampSoft;
         else
-            Settings.PaintSoft = (int)(soft.Value ?? Settings.PaintSoft);
-        Settings.PaintStrength = (int)(strength.Value ?? Settings.PaintStrength);
-        Settings.PaintAlike = (int)(alike.Value ?? Settings.PaintAlike);
+            Settings.PaintSoft = soft.Value ?? Settings.PaintSoft;
+        Settings.PaintStrength = strength.Value ?? Settings.PaintStrength;
+        Settings.PaintAlike = alike.Value ?? Settings.PaintAlike;
         (Settings.StampGround, Settings.StampCells, Settings.StampThings) =
             (Ground.IsChecked == true, Cells.IsChecked == true, Things.IsChecked == true);
         ApplySettings();

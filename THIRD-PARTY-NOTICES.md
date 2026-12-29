@@ -78,6 +78,13 @@ Package: Tmds.DBus.Protocol
 
 Copyright 2006 Alp Toker, 2010 Other Contributors, 2016 Tom Deseyn. MIT License.
 
+Tabler Icons
+------------
+
+The icons of the window, copied from version 3.63.0 (https://tabler.io/icons)
+
+Copyright (c) 2020-2026 Paweł Kuna. MIT License.
+
 MIT License
 -----------
 

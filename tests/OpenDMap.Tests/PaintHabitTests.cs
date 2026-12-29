@@ -18,7 +18,7 @@ public sealed class PaintHabitTests
     [Theory]
     [InlineData(Key.T, "PaintSize")]
     [InlineData(Key.B, "SizeBox")]
-    public Task An_arrow_of_a_number_leaves_the_keys_to_the_map(Key tool, string box) => With("mud", (b, _) =>
+    public Task A_slider_and_a_dragged_name_leave_the_keys_to_the_map(Key tool, string box) => With("mud", (b, _) =>
     {
         b.Key(tool);
         b.Click(b.At(6, 14));
@@ -26,18 +26,20 @@ public sealed class PaintHabitTests
         Assert.NotNull(painted);
         b.Window.UpdateLayout();
         var number = b.Get<NumericUpDown>(box);
+        var row = (NumberRow)number.Parent!;
+        var (name, slider) = (row.GetVisualDescendants().OfType<TextBlock>().First(), row.Children.OfType<Slider>().Single());
+        b.Type(box, "30"); // the keys are in the box until something else is clicked
+        Hand.Click(b.Window, slider);
+        Assert.InRange((int)number.Value!, 20, 25);
+        Assert.True(b.View.IsFocused);
+        Hand.Click(b.Window, number);
+        var at = name.TranslatePoint(new(5, 10), b.Window)!.Value;
         decimal before = number.Value!.Value;
-        var arrows = number.GetVisualDescendants().OfType<RepeatButton>().ToArray();
-        foreach (var arrow in arrows)
-        {
-            arrow.Delay = 60_000; // a slow click must not count as holding it
-            Hand.Click(b.Window, arrow);
-        }
-        Hand.Click(b.Window, arrows[0]);
-        Assert.Equal(before + 1, number.Value);
+        b.Drag(at, at + new Point(8, 0));
+        Assert.Equal(before + 4, number.Value);
         Assert.True(b.View.IsFocused);
         b.Key(Key.D2);
-        Assert.Equal(before + 1, number.Value);
+        Assert.Equal(before + 4, number.Value);
         b.Key(Key.Z, Ctrl);
         Assert.Null(b.Editor.UndoName);
         b.KeyDown(Key.Space);

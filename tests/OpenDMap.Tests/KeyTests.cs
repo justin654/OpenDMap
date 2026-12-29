@@ -45,7 +45,7 @@ public sealed class KeyTests
         b.KeyDown(Key.Up);
         b.KeyUp(Key.Up);
         b.KeyDown(Key.Up);
-        b.Click(b.At(1, 14)); // a mouse press too
+        b.Click(b.At(2, 13)); // a mouse press too
         Assert.False(b.Editor.Busy);
         b.KeyUp(Key.Up);
         b.Click(b.At(8, 6, TinyClient.TreeMiddle));
@@ -155,7 +155,7 @@ public sealed class KeyTests
 
         // a click on the map takes what was typed first, then does its own work
         Hand.Type(b.Window, b.Field(0), "6, 8");
-        b.Click(b.At(1, 14));
+        b.Click(b.At(2, 13));
         Assert.IsType<CoverObject>(b.Thing(6, 8).Thing);
         Assert.Empty(b.Editor.Selection);
 

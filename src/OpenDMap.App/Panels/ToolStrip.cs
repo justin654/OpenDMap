@@ -1,24 +1,38 @@
-using Avalonia.Automation;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Media;
 
 namespace OpenDMap.App;
 
 /// <summary>A row with the options of a tool. The values are kept in the settings, so they stay from map to map.</summary>
 public abstract class ToolStrip : StackPanel
 {
+    /// <summary>What a double click brings back.</summary>
+    protected static readonly Settings Usual = new();
+
     /// <summary>The strip is being filled; nobody typed anything.</summary>
     private bool filling;
 
     protected ToolStrip()
     {
         Orientation = Orientation.Horizontal;
-        Spacing = 14;
+        Spacing = 16;
     }
 
     public Settings Settings { get; set; } = new();
+    /// <summary>How wide the strip may be.</summary>
+    public double Room
+    {
+        get;
+        set
+        {
+            field = value;
+            Fit();
+        }
+    } = double.PositiveInfinity;
     /// <summary>The user chose something else.</summary>
     public event Action? Changed;
     /// <summary>A number is done: the keys are for the map again.</summary>
@@ -30,6 +44,28 @@ public abstract class ToolStrip : StackPanel
         filling = true;
         ShowValues();
         filling = false;
+        Fit();
+    }
+
+    /// <summary>Where there is no room for all sliders, those at the right go first. The numbers stay.</summary>
+    private void Fit()
+    {
+        NumberRow[] rows = [.. Children.OfType<NumberRow>().Where(r => r.IsVisible)];
+        foreach (var row in rows)
+            row.ShowSlider = true;
+        for (int i = rows.Length - 1; i >= 0 && Wanted() > Room; i--)
+            rows[i].ShowSlider = false;
+    }
+
+    private double Wanted()
+    {
+        double width = -Spacing;
+        foreach (var part in Children.Where(c => c.IsVisible))
+        {
+            part.Measure(Size.Infinity);
+            width += part.DesiredSize.Width + Spacing;
+        }
+        return width;
     }
 
     protected abstract void ShowValues();
@@ -51,27 +87,29 @@ public abstract class ToolStrip : StackPanel
     }
 
     protected static ToggleButton Toggle(string name, string text) => new() { Name = name, Content = text, Classes = { "tool" } };
+    protected static ToggleButton Toggle(string name, Geometry icon) =>
+        new() { Name = name, Content = new Icon { Data = icon }, Classes = { "tool", "icon" } };
 
-    protected static StackPanel Group(params Control[] parts)
+    /// <summary>Buttons side by side on one ground.</summary>
+    protected static Border Segments(params IEnumerable<ToggleButton> buttons)
     {
-        var group = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        group.Children.AddRange(parts);
-        return group;
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.AddRange(buttons);
+        return new() { Classes = { "segments" }, Child = row };
     }
 
-    protected NumberBox Number(string name, int least, int most)
+    protected NumberRow Number(string name, string text, int least, int most, double width = 44, bool slider = true)
     {
-        var box = new NumberBox(name) { Minimum = least, Maximum = most, VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetShowOnDisabled(box, true);
+        var box = new NumberBox(name, width) { Minimum = least, Maximum = most };
         box.ValueChanged += (_, _) => ReadSettings();
-        box.Entered += () => Entered?.Invoke();
-        box.Stepped += () => Entered?.Invoke();
         box.AddHandler(LostFocusEvent, (_, _) =>
         {
             if (box.Value is null)
                 Fill(); // left empty: the last number counts on
         });
-        return box;
+        var row = new NumberRow(text, box, slider);
+        row.Entered += () => Entered?.Invoke();
+        return row;
     }
 
     protected CheckBox Tick(string name, string text)
@@ -80,13 +118,4 @@ public abstract class ToolStrip : StackPanel
         box.IsCheckedChanged += (_, _) => ReadSettings();
         return box;
     }
-
-    protected static StackPanel Named(TextBlock name, NumberBox box)
-    {
-        name.VerticalAlignment = VerticalAlignment.Center;
-        AutomationProperties.SetLabeledBy(box, name);
-        return new() { Orientation = Orientation.Horizontal, Spacing = 6, Children = { name, box } };
-    }
-
-    protected static StackPanel Named(string name, NumberBox box) => Named(new TextBlock { Text = name }, box);
 }

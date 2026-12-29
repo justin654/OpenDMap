@@ -45,7 +45,7 @@ public sealed class MouseTests
 
         b.Click(b.At(7, 9, TinyClient.TreeMiddle), keys: Shift);
         Assert.Equal(2, b.Editor.Selection.Count);
-        b.Click(b.At(15, 2));
+        b.Click(b.At(14, 3));
         Assert.Empty(b.Editor.Selection);
         b.Drag(b.At(0, 15), b.At(19, 0));
         Assert.True(b.Editor.Selection.IsEmpty); // a box without height

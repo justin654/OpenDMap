@@ -36,7 +36,7 @@ internal sealed class MapPopups
         if (window.Open is not { } map)
             return;
         window.Finish();
-        shown = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft, Content = new HistoryList(map.Editor, done =>
+        shown = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight, Content = new HistoryList(map.Editor, done =>
         {
             if (window.Open == map && !window.Slow.Runs)
                 window.Edits.GoTo(map, done);

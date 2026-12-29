@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 
@@ -18,9 +19,10 @@ internal sealed record Act(string Name, Func<string?> WhyNot, Action Do, KeyGest
     /// <summary>A list that has the focus keeps these keys.</summary>
     public bool NotInLists { get; init; }
 
-    public string Tip() => $"{Now?.Invoke() ?? Name}  {string.Join("+", Keys[0].ToString().Split('+').Select(Text))}";
+    public string Text => Now?.Invoke() ?? Name;
+    public string Tip() => $"{Text}  {string.Join("+", Keys[0].ToString().Split('+').Select(KeyText))}";
 
-    private static string Text(string key) =>
+    private static string KeyText(string key) =>
         key switch { "OemPlus" => "+", "OemMinus" => "-", ['D', >= '0' and <= '9'] => key[1..], _ => key };
 }
 
@@ -83,6 +85,8 @@ internal sealed class ActList
     {
         foreach (var (control, act) in controls)
         {
+            if (control is ContentControl { Content: Control })
+                AutomationProperties.SetName(control, act.Text); // an icon says nothing to a screen reader
             string? why = act.WhyNot();
             if (Calm && why == StillBusy)
                 continue;
