@@ -25,6 +25,7 @@ internal sealed class WindowKeys
         window.AddHandler(InputElement.LostFocusEvent, (_, _) => ReleaseArrows());
         window.Deactivated += (_, _) =>
         {
+            window.Area.Drag.Cancel();
             window.View.SpaceHeld = false;
             ReleaseArrows();
             window.Open?.Tools.Finish();
@@ -141,11 +142,14 @@ internal sealed class WindowKeys
     }
 
     /// <summary>
-    /// Ends one thing at a time: slow work, a mouse action, typing, placing, the stamp in the hand, and last the selection.
+    /// Ends one thing at a time: a panel being dragged, slow work, a mouse action, typing, placing, the stamp in the hand, and last the
+    /// selection.
     /// </summary>
     private void Escape(bool typing)
     {
         var tools = window.Open?.Tools;
+        if (window.Area.Drag.Cancel())
+            return;
         if (window.Slow.Runs)
             window.Slow.Stop();
         else if (tools?.Active == true)

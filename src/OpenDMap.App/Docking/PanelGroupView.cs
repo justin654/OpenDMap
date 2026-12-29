@@ -11,16 +11,18 @@ namespace OpenDMap.App;
 /// <summary>The header of a group with its tabs, and below it the panel in front.</summary>
 internal sealed class PanelGroupView : DockPanel
 {
+    /// <summary>A press becomes a drag only after so many units, since a hand shakes a little.</summary>
+    private const double Shake = 5;
+
     private readonly PanelArea area;
     private readonly ImmutableArray<DockedPanel> panels;
     private readonly Icon sign = new() { Side = 14 };
     private readonly Button fold;
     private readonly TabStrip strip = new() { Focusable = false };
     private readonly Slot tools = new(), content = new();
-    private readonly Border head;
     private bool showing;
-    /// <summary>The left button went down on the header, on this tab or beside the tabs.</summary>
-    private (bool Down, PanelKind? Tab) pressed;
+    /// <summary>Where the left button went down on the header, on this tab or beside the tabs.</summary>
+    private (Point? At, TabStripItem? Tab) pressed;
 
     /// <param name="shown">Its panels without the closed ones.</param>
     public PanelGroupView(PanelArea area, ImmutableArray<PanelKind> shown)
@@ -35,30 +37,33 @@ internal sealed class PanelGroupView : DockPanel
             strip.Items.Add(new TabStripItem { Name = panel.Kind + "Tab", Content = panel.Title, Tag = panel.Kind, Focusable = false });
         strip.SelectionChanged += (_, _) =>
         {
-            if (!showing && strip.SelectedItem is TabStripItem { Tag: PanelKind kind })
-                area.Change(layout => layout.ToFront(kind));
+            if (!showing && strip.SelectedItem is TabStripItem tab)
+                area.Change(layout => layout.ToFront(KindOf(tab)));
         };
-        head = new()
+        Head = new()
         {
             Classes = { "header" },
             Child = new HeadLine { Children = { new DockPanel { Children = { fold, strip } }, tools } },
         };
-        head.Classes.Set("single", IsAlone);
-        head.AddHandler(PointerPressedEvent, OnPressed, handledEventsToo: true);
-        head.AddHandler(PointerReleasedEvent, OnReleased, handledEventsToo: true);
-        head.ContextRequested += OnMenu;
+        Head.Classes.Set("single", IsAlone);
+        Head.AddHandler(PointerPressedEvent, OnPressed, handledEventsToo: true);
+        Head.AddHandler(PointerMovedEvent, OnMoved, handledEventsToo: true);
+        Head.AddHandler(PointerReleasedEvent, OnReleased, handledEventsToo: true);
+        Head.ContextRequested += OnMenu;
         // what scrolls stays as high as it is when its content grows, so nothing above it would be measured again
         content.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) =>
         {
             if (Front.Fits && e.ExtentDelta.Y != 0)
                 WishChanged?.Invoke();
         });
-        SetDock(head, Dock.Top);
-        Children.AddRange([head, content]);
+        SetDock(Head, Dock.Top);
+        Children.AddRange([Head, content]);
     }
 
     public event Action? WishChanged;
 
+    public Border Head { get; }
+    public IEnumerable<(PanelKind Kind, Control Tab)> Tabs => strip.Items.Cast<TabStripItem>().Select(tab => (KindOf(tab), (Control)tab));
     public DockedPanel Front { get; private set; }
     public bool IsOpen { get; private set; }
     public double? Size { get; private set; }
@@ -85,8 +90,8 @@ internal sealed class PanelGroupView : DockPanel
 
     public double HeadHeight(double width)
     {
-        head.Measure(new(width, double.PositiveInfinity));
-        return head.DesiredSize.Height;
+        Head.Measure(new(width, double.PositiveInfinity));
+        return Head.DesiredSize.Height;
     }
 
     /// <summary>How high the panel in front wants to be.</summary>
@@ -102,34 +107,52 @@ internal sealed class PanelGroupView : DockPanel
         area.Change(layout => layout.SetOpen(place, open));
     }
 
-    private static PanelKind? TabAt(object? source) =>
-        (source as Visual)?.FindAncestorOfType<TabStripItem>(true) is { Tag: PanelKind kind } ? kind : null;
+    private static PanelKind KindOf(TabStripItem tab) => (PanelKind)tab.Tag!;
 
-    private bool IsTool(object? source) => source is Visual at && tools.IsVisualAncestorOf(at);
+    private static TabStripItem? TabAt(object? source) => (source as Visual)?.FindAncestorOfType<TabStripItem>(true);
 
-    private void OnPressed(object? sender, PointerPressedEventArgs e) =>
-        pressed = (e.GetCurrentPoint(head).Properties.IsLeftButtonPressed && !IsTool(e.Source), TabAt(e.Source));
+    /// <summary>Also between them, where the mouse is on the header.</summary>
+    private bool IsTool(Point at) => new Rect(tools.Bounds.Size).Contains(at);
+
+    private void OnPressed(object? sender, PointerPressedEventArgs e)
+    {
+        bool grabs = e.GetCurrentPoint(Head).Properties.IsLeftButtonPressed && !IsTool(e.GetPosition(tools));
+        pressed = (grabs ? e.GetPosition(Head) : null, TabAt(e.Source));
+    }
+
+    private void OnMoved(object? sender, PointerEventArgs e)
+    {
+        if (pressed is not ({ } from, var tab) || Point.Distance(from, e.GetPosition(Head)) < Shake)
+            return;
+        pressed = default;
+        if (!e.GetCurrentPoint(Head).Properties.IsLeftButtonPressed)
+            return;
+        if (tab is null || IsAlone)
+            area.BeginDrag([.. panels.Select(p => p.Kind)], Head, e);
+        else
+            area.BeginDrag([KindOf(tab)], tab, e);
+    }
 
     private void OnReleased(object? sender, PointerReleasedEventArgs e)
     {
-        var (down, tab) = pressed;
+        var (at, tab) = pressed;
         pressed = default;
-        if (!down || !new Rect(head.Bounds.Size).Contains(e.GetPosition(head)))
+        if (at is null || !new Rect(Head.Bounds.Size).Contains(e.GetPosition(Head)))
             return;
-        if (tab is not { } kind || IsAlone)
+        if (tab is null || IsAlone)
             Fold();
         else if (!IsOpen)
-            area.Change(layout => layout.Open(kind));
+            area.Change(layout => layout.Open(KindOf(tab)));
     }
 
     private void OnMenu(object? sender, ContextRequestedEventArgs e)
     {
-        if (IsTool(e.Source))
+        if (e.TryGetPosition(tools, out var at) && IsTool(at))
             return;
-        var kind = TabAt(e.Source) ?? Front.Kind;
+        var kind = TabAt(e.Source) is { } tab ? KindOf(tab) : Front.Kind;
         var close = new MenuItem { Header = "Close" };
         close.Click += (_, _) => area.Change(layout => layout.Close(kind));
-        new MenuFlyout { Items = { close } }.ShowAt(head, true);
+        new MenuFlyout { Items = { close } }.ShowAt(Head, true);
         e.Handled = true;
     }
 }

@@ -48,7 +48,7 @@ internal sealed class PanelStack : Panel
     public void Update()
     {
         for (int i = 0; i < edges.Length; i++)
-            edges[i].IsVisible = Beside(i) is not null;
+            edges[i].IsHitTestVisible = Beside(i) is not null;
         InvalidateMeasure();
     }
 
@@ -73,13 +73,18 @@ internal sealed class PanelStack : Panel
         return got;
     }
 
+    /// <summary>How wide the groups at the bottom are.</summary>
+    /// <param name="sizes">What the user gave them, if anything.</param>
+    internal static double[] WidthsBeside(double room, IEnumerable<double?> sizes) =>
+        Share(room, [.. sizes.Select(size => (size ?? Usual, PanelLimits.LeastBeside))]);
+
     protected override Size MeasureOverride(Size available)
     {
         foreach (var edge in edges)
             edge.Measure(available);
         if (sideBySide)
         {
-            whole = sizes = Share(Room.Width, [.. views.Select(v => (v.Size ?? Usual, PanelLimits.LeastBeside))]);
+            whole = sizes = WidthsBeside(Room.Width, views.Select(v => v.Size));
             for (int i = 0; i < views.Length; i++)
                 views[i].Measure(new(whole[i], Room.Height));
             return new(whole.Sum(), views.Max(v => v.DesiredSize.Height));
@@ -149,6 +154,8 @@ internal sealed class PanelStack : Panel
     private PanelEdge NewEdge(int index)
     {
         var edge = new PanelEdge(sideBySide);
+        if (sideBySide) // else the headers are line enough
+            edge.Child = new Border { Width = 1, Background = Colours.Line };
         double[] before = [];
         edge.Began += () => before = sizes;
         edge.Moved += by =>
@@ -183,7 +190,6 @@ internal sealed class PanelStack : Panel
 internal sealed class PanelRowView : Border
 {
     private readonly PanelArea area;
-    private readonly ImmutableArray<PanelGroupView> views;
     private readonly PanelStack stack;
 
     public PanelRowView(PanelArea area, PanelSide side, PanelLayout layout, PanelRow row)
@@ -191,8 +197,8 @@ internal sealed class PanelRowView : Border
         this.area = area;
         (Side, Text) = (side, layout.TextOf(row));
         bool bottom = side == PanelSide.Bottom;
-        views = [.. row.Groups.Select(layout.Shown).Where(shown => !shown.IsEmpty).Select(shown => new PanelGroupView(area, shown))];
-        stack = new(views, bottom);
+        Views = [.. row.Groups.Select(layout.Shown).Where(shown => !shown.IsEmpty).Select(shown => new PanelGroupView(area, shown))];
+        stack = new(Views, bottom);
         stack.Resized += Keep;
         Edge = new(!bottom);
         Background = Colours.Panel;
@@ -207,16 +213,17 @@ internal sealed class PanelRowView : Border
     }
 
     public PanelSide Side { get; }
+    public ImmutableArray<PanelGroupView> Views { get; }
     /// <summary>What <see cref="PanelLayout.TextOf"/> says about it.</summary>
     public string Text { get; }
     /// <summary>Between it and what lies further inside the window.</summary>
     public PanelEdge Edge { get; }
-    public bool IsOpen => views.Any(v => v.IsOpen);
-    public PanelPlace Place => views[0].Place;
+    public bool IsOpen => Views.Any(v => v.IsOpen);
+    public PanelPlace Place => Views[0].Place;
 
     public void Show(PanelLayout layout)
     {
-        foreach (var view in views)
+        foreach (var view in Views)
             view.Show(layout);
         Edge.IsVisible = Side != PanelSide.Bottom || IsOpen;
         stack.Update();
@@ -224,7 +231,7 @@ internal sealed class PanelRowView : Border
 
     public void Empty()
     {
-        foreach (var view in views)
+        foreach (var view in Views)
             view.Empty();
     }
 
@@ -238,8 +245,8 @@ internal sealed class PanelRowView : Border
     {
         var place = Place;
         double?[] all = new double?[area.Layout[place.Side][place.Row].Groups.Length];
-        for (int i = 0; i < views.Length; i++)
-            all[views[i].Place.Group] = sizes[i];
+        for (int i = 0; i < Views.Length; i++)
+            all[Views[i].Place.Group] = sizes[i];
         area.Change(layout => layout.SetSizes(place.Side, place.Row, all));
     }
 }

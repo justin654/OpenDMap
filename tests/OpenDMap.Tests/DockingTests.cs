@@ -5,43 +5,13 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using OpenDMap.App;
 using OpenDMap.Editing;
-using OpenDMap.Formats;
+using static OpenDMap.Tests.PanelHand;
 
 namespace OpenDMap.Tests;
 
-/// <summary>The panels of the window, moved and folded with the mouse.</summary>
+/// <summary>The panels of the window, folded, closed and resized with the mouse.</summary>
 public sealed class DockingTests
 {
-    private const string Usual = "Right SmallMap / Properties / Layers  Bottom Textures+Library+Maps";
-
-    private static PanelArea Area(WindowFixture b) => b.Window.Area;
-    private static Rect Map(WindowFixture b) => new(b.View.TranslatePoint(default, b.Window)!.Value, b.View.Bounds.Size);
-
-    private static Control Tab(WindowFixture b, PanelKind kind)
-    {
-        b.Window.UpdateLayout();
-        return b.Window.GetVisualDescendants().OfType<TabStripItem>().Single(t => t.Name == kind + "Tab");
-    }
-
-    private static PanelGroupView Group(WindowFixture b, PanelKind kind) => Tab(b, kind).FindAncestorOfType<PanelGroupView>()!;
-
-    /// <summary>A click on the free part of its header.</summary>
-    private static void Fold(WindowFixture b, PanelKind kind)
-    {
-        var head = Tab(b, kind).GetVisualAncestors().OfType<Border>().First(a => a.Classes.Contains("header"));
-        b.Click(head.TranslatePoint(new(head.Bounds.Width - 20, 14), b.Window)!.Value);
-        b.Window.UpdateLayout();
-    }
-
-    private static async Task Close(WindowFixture b, PanelKind kind)
-    {
-        b.Click(Tab(b, kind).TranslatePoint(new(12, 12), b.Window)!.Value, MouseButton.Right);
-        await Until(() => b.Entries.Length > 0, "the menu of the header");
-        Assert.Equal(["Close"], b.Entries.Select(e => e.Header));
-        Hand.Click(b.Window, b.Entry("Close"));
-        b.Window.UpdateLayout();
-    }
-
     [Fact]
     public Task Panels_fold_and_close_and_come_back() => WindowFixture.On("plain", async (b, _) =>
     {

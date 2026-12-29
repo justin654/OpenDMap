@@ -14,6 +14,10 @@ icon for its name and key. All that can be done stands in the menus too, with it
 Everything else is in panels at the right and below the map. A click on the name of a panel folds it or brings it to the front, a
 right click closes it, and **Window** brings it back. The edges between them can be dragged.
 
+Drag a panel by its name to put it somewhere else: above, below or beside another one, on the names of others to share their place,
+or to an empty edge of the map. What is orange is where it will land; Esc leaves it where it was. Drag the free part beside the names
+to move all of them.
+
 Move the view by dragging with **Move view** (H), or with any tool by dragging with the middle button. The mouse wheel zooms.
 A click on the small map goes there.
 

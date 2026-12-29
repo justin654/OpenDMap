@@ -1,6 +1,8 @@
+using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 
 namespace OpenDMap.App;
@@ -15,7 +17,12 @@ public sealed class PanelArea : Panel
     /// <summary>The sizes of the rows when an edge was pressed.</summary>
     private double[] sizesBefore = [];
 
-    public PanelArea() => Panels.ForEachItem(LogicalChildren.Add, panel => LogicalChildren.Remove(panel), () => { });
+    public PanelArea()
+    {
+        Panels.ForEachItem(LogicalChildren.Add, panel => LogicalChildren.Remove(panel), () => { });
+        Drag = new(this);
+        Children.Add(Drag);
+    }
 
     /// <summary>The map with its messages. It is set once and never moved.</summary>
     public Control? Middle
@@ -30,6 +37,9 @@ public sealed class PanelArea : Panel
 
     /// <summary>Only some of them can be seen, and those by a <see cref="Slot"/>.</summary>
     public AvaloniaList<DockedPanel> Panels { get; } = [];
+
+    internal PanelDrag Drag { get; }
+    internal IReadOnlyList<PanelRowView> Rows => rows;
 
     /// <summary>Gets the keys if the control that had them is gone.</summary>
     internal Control? Home { get; set; }
@@ -47,6 +57,7 @@ public sealed class PanelArea : Panel
         get;
         set
         {
+            Drag.Cancel();
             field = value;
             var focus = TopLevel.GetTopLevel(this)?.FocusManager;
             bool within = focus?.GetFocusedElement() is Visual at && this.IsVisualAncestorOf(at);
@@ -55,6 +66,13 @@ public sealed class PanelArea : Panel
                 Home?.Focus();
         }
     } = UsualPanels.For(Workspace.Objects, 0);
+
+    /// <summary>Something in a header was pressed and is being moved.</summary>
+    internal void BeginDrag(ImmutableArray<PanelKind> panels, Control header, PointerEventArgs e)
+    {
+        Changing?.Invoke();
+        Drag.Begin(panels, header, e);
+    }
 
     internal void Change(Func<PanelLayout, PanelLayout> by)
     {
@@ -111,37 +129,29 @@ public sealed class PanelArea : Panel
     private List<(Control Control, Rect Place)> Places(Size all)
     {
         const double edge = PanelEdge.Wide, inner = 3; // of the edge lie over the row, the rest over the map
-        var places = new List<(Control, Rect)>();
-        double left = 0, right = all.Width, bottom = all.Height;
-        var sides = rows.Where(r => r.Side != PanelSide.Bottom).ToList();
-        double[] widths = [.. sides.Select(r => Layout[r.Side][r.Place.Row].Size)];
-        if (widths.Sum() > all.Width - PanelLimits.LeastMapWidth)
-            widths = PanelStack.Share(all.Width - PanelLimits.LeastMapWidth, [.. widths.Select(w => (w, PanelLimits.LeastBeside))]);
-        foreach (var (row, width) in sides.Zip(widths))
+        var (sides, middle) = Layout.Sides(all);
+        var places = new List<(Control, Rect)> { (Drag, new(all)) };
+        foreach (var row in rows.Where(r => r.Side != PanelSide.Bottom))
         {
-            bool atLeft = row.Side == PanelSide.Left;
-            if (!atLeft)
-                right -= width;
-            places.Add((row, new(atLeft ? left : right, 0, width, all.Height)));
-            if (atLeft)
-                left += width;
-            places.Add((row.Edge, new(atLeft ? left - inner : right + inner - edge, 0, edge, all.Height)));
+            var place = sides[(row.Side, row.Place.Row)];
+            places.Add((row, place));
+            places.Add((row.Edge, new(row.Side == PanelSide.Left ? place.Right - inner : place.X + inner - edge, 0, edge, all.Height)));
         }
         if (rows.Find(r => r.Side == PanelSide.Bottom) is { } below)
         {
-            double height = HeightOf(below, right - left, all.Height);
-            bottom -= height;
-            places.Add((below, new(left, bottom, right - left, height)));
-            places.Add((below.Edge, new(left, bottom + inner - edge, right - left, edge)));
+            double height = HeightOf(below, middle.Width, all.Height);
+            middle = middle.WithHeight(all.Height - height);
+            places.Add((below, new(middle.X, middle.Bottom, middle.Width, height)));
+            places.Add((below.Edge, new(middle.X, middle.Bottom + inner - edge, middle.Width, edge)));
         }
-        places.Add((Middle!, new(left, 0, right - left, bottom)));
+        places.Add((Middle!, middle));
         return places;
     }
 
     private double HeightOf(PanelRowView below, double width, double all)
     {
         if (below.IsOpen)
-            return Math.Max(PanelLimits.LeastBottom, Math.Min(Layout.Bottom[0].Size, all - PanelLimits.LeastMapHeight));
+            return PanelRoom.BottomHeight(Layout.Bottom[0].Size, all);
         below.Measure(new(width, double.PositiveInfinity));
         return below.DesiredSize.Height;
     }
@@ -157,10 +167,7 @@ public sealed class PanelArea : Panel
         double before = sizesBefore[which];
         var sizes = rows.Select((row, i) => (row.Place, Size: sizesBefore[i])).Where(s => s.Place.Side != PanelSide.Bottom).ToList();
         if (dragged.Side == PanelSide.Bottom)
-        {
-            double room = Bounds.Height - PanelLimits.LeastMapHeight;
-            sizes = [(dragged.Place, Math.Max(PanelLimits.LeastBottom, Math.Min(before - by, room)))];
-        }
+            sizes = [(dragged.Place, PanelRoom.BottomHeight(before - by, Bounds.Height))];
         else
         {
             double room = Bounds.Width - PanelLimits.LeastMapWidth - sizes.Sum(s => s.Size) + before;

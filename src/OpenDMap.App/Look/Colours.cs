@@ -42,6 +42,8 @@ internal static class Colours
     public static readonly IImmutableSolidColorBrush AccentHover = Of(0xE5A74F);
     public static readonly IImmutableSolidColorBrush AccentPressed = Of(0xC48630);
     public static readonly IImmutableSolidColorBrush OnAccent = Of(0x1A1206);
+    /// <summary>Over the place where a panel will land.</summary>
+    public static readonly IImmutableSolidColorBrush Landing = new ImmutableSolidColorBrush(Accent.Color, 0.25);
     /// <summary>Around the control that has the keyboard.</summary>
     public static readonly IImmutableSolidColorBrush Focus = Of(0xE6E6E6);
 
