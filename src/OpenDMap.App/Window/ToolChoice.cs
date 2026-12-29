@@ -129,23 +129,16 @@ internal sealed class ToolChoice
         window.ThingOptions.IsVisible = kind == ToolKind.Select;
         window.PlaceOptions.IsVisible = thing is not null;
         if (thing is not null)
-            window.PlaceOptions.Show(LibraryItem.Of(thing), NameOf(thing), window.Open!.Thumbnails);
+            window.PlaceOptions.Show(LibraryItem.Of(thing), StepName.NameOf(thing), window.Open!.Thumbnails);
         window.Status.Tool = tools is null ? "" : kind switch
         {
             ToolKind.View => "Drag: move the view   Wheel: zoom",
             ToolKind.Select => "Drag: move   Ctrl+drag: copy   Shift: add",
-            ToolKind.Place => thing is null ? "Pick something in the library" : $"Click: place {NameOf(thing)}   Right: stop",
+            ToolKind.Place => thing is null ? "Pick something in the library" : $"Click: place {StepName.NameOf(thing)}   Right: stop",
             ToolKind.Paint => window.PaintOptions.Hint,
             _ => window.CellOptions.Hint,
         };
         ShowLayer();
         window.UpdateActs();
     }
-
-    private static string NameOf(MapThing thing) => LibraryItem.Of(thing) switch
-    {
-        { Kind: LibraryKind.Exit } => "exit",
-        { } item => item.Title,
-        _ => "",
-    };
 }

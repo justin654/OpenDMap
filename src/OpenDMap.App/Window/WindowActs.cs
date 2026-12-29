@@ -12,6 +12,7 @@ internal sealed class WindowActs
 {
     private readonly MainWindow window;
     private readonly ActList acts;
+    private readonly Act history;
 
     public WindowActs(MainWindow window, ActList acts)
     {
@@ -26,9 +27,10 @@ internal sealed class WindowActs
         (ForThings, SelectAll) = AddEdits();
         AddFiles();
         AddView();
+        history = AddHistory();
         window.MenuBar.Home = window.View;
         window.MenuBar.Used += acts.Use;
-        window.MenuBar.Fill([.. acts.All, .. OnlyInMenus()]);
+        window.MenuBar.Fill([.. acts.All.Where(a => a != history), .. OnlyInMenus()]);
     }
 
     /// <summary>Cut, Copy, Duplicate and Delete.</summary>
@@ -118,9 +120,27 @@ internal sealed class WindowActs
         Command(window.CheckButton, "Map", "Check", NoOpenMap, installing.Check, "F8");
         Command(null, "Map", "Add background", NoOpenMap, window.Backgrounds.Add, "Ctrl+B"); // the panel has the button
         Command(null, "Map", "Block where there is no ground", NoOpenMap, window.Edits.BlockHoles, "Ctrl+K");
-        acts.Add(null, "Window", "History", NoEdit, () => window.Popups.ShowHistory(), "Ctrl+H");
         acts.Add(null, "Help", "Guide", () => null, () => window.Hint(GuidePage.Open()), "F1", inText: true);
         Command(null, "Help", "About", Busy, () => new AboutDialog().ShowDialog(window), "Shift+F1");
+    }
+
+    /// <summary>Its entry in the menu opens and closes the panel like those of the others; the key goes into it.</summary>
+    private Act AddHistory()
+    {
+        foreach (var button in (Button[])[window.UndoButton, window.RedoButton])
+            button.ContextRequested += (_, e) =>
+            {
+                Show();
+                e.Handled = true;
+            };
+        return acts.Add(null, "Window", "History", () => null, Show, "Ctrl+H");
+
+        void Show()
+        {
+            window.Finish();
+            window.Workspaces.Reveal(PanelKind.History, open: true);
+            window.History.TakeKeys();
+        }
     }
 
     private void Command(Control? control, string menu, string name, Func<string?> whyNot, Func<Task> command, string keys,
@@ -132,7 +152,8 @@ internal sealed class WindowActs
     [
         new("File", "Recent clients", () => Recent().Any() ? null : "", () => { }, []) { Inside = Recent },
         new("File", "Exit", () => null, window.Close, []),
-        .. window.Area.Panels.Select(p => new Act("Window", p.Title, () => null, () => window.Workspaces.Switch(p.Kind), [])
+        .. window.Area.Panels.Select(p => new Act("Window", p.Title, () => null, () => window.Workspaces.Switch(p.Kind),
+            p.Kind == PanelKind.History ? history.Keys : [])
         {
             IsOn = () => window.Workspaces.InFront(p.Kind),
         }),

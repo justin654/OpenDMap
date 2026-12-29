@@ -164,7 +164,7 @@ internal sealed class WindowKeys
             window.Slow.Stop();
         else if (tools?.Active == true)
             tools.Current!.Cancel();
-        else if (typing)
+        else if (typing || window.History.IsKeyboardFocusWithin)
             window.View.Focus();
         else if (tools?.Kind == ToolKind.Place)
             window.ToolChoice.Choose(ToolKind.Select);

@@ -27,10 +27,10 @@ internal sealed class Edits(MainWindow window)
     }
 
     /// <summary>Undoes or redoes until so many steps are done.</summary>
-    public void GoTo(OpenMap map, int done)
+    public void GoTo(int done)
     {
         window.Finish();
-        map.Editor.GoTo(done);
+        window.Open?.Editor.GoTo(done);
         LetGoOfHidden();
     }
 
@@ -98,7 +98,7 @@ internal sealed class Edits(MainWindow window)
             return;
         }
         ImmutableArray<int> ids = [];
-        map.Editor.Apply("Place", s => ObjectEdits.Add(s, [exit], out ids));
+        map.Editor.Apply(StepName.Of("Place", [exit]), s => ObjectEdits.Add(s, [exit], out ids));
         window.Layers.Show(exit);
         window.ToolChoice.Choose(ToolKind.Select);
         map.Editor.Selection = [.. ids]; // so that its number can be typed

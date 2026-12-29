@@ -11,7 +11,7 @@ namespace OpenDMap.Tests;
 /// <summary>What the mouse does with the panels of a window.</summary>
 internal static class PanelHand
 {
-    public const string Usual = "Right SmallMap / Properties / Layers  Bottom Textures+Library+Maps";
+    public const string Usual = "Right SmallMap / Properties / Layers / History  Bottom Textures+Library+Maps";
 
     public static PanelArea Area(WindowFixture b) => b.Window.Area;
     public static Rect Map(WindowFixture b) => Place(b, b.View);

@@ -102,7 +102,7 @@ public class SelectToolTests : ToolTestBase
         Assert.Equal(moved, tool.Preview.Ghosts);
         tool.Up(At(7, 5));
         Assert.Equal(moved, ((int[])[one, effect]).Select(i => editor.State.Find(i)!.Thing));
-        Assert.Equal((ToolPreview.None, false, "Move"), (tool.Preview, tool.Active, editor.UndoName));
+        Assert.Equal((ToolPreview.None, false, "Move 2 things"), (tool.Preview, tool.Active, editor.UndoName));
         Selected(one, effect);
         Assert.Equal(1, Steps(editor));
         Assert.Same(start, editor.State);
@@ -145,7 +145,7 @@ public class SelectToolTests : ToolTestBase
         Assert.NotEqual(one, copy);
         Assert.Equal(TinyClient.Picture("Tree", 6, 5), editor.State.Find(copy)!.Thing);
         Assert.Same(start.Find(one), editor.State.Find(one));
-        Assert.Equal("Copy", editor.UndoName);
+        Assert.Equal("Copy Tree", editor.UndoName);
         editor.Undo();
         Selected(one);
         editor.Redo();

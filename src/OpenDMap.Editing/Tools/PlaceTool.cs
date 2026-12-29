@@ -52,7 +52,7 @@ public sealed class PlaceTool(MapEditor editor) : Tool(editor)
         if (!Allowed([thing]))
             return;
         ImmutableArray<int> ids = [];
-        Editor.Apply("Place", s => ObjectEdits.Add(Own is null ? s : OwnPictures.Add(s, Own), [thing], out ids));
+        Editor.Apply(StepName.Of("Place", [thing]), s => ObjectEdits.Add(Own is null ? s : OwnPictures.Add(s, Own), [thing], out ids));
         Editor.Selection = [.. ids]; // so its properties can be changed
     }
 

@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace OpenDMap.App;
 
-public enum PanelKind { SmallMap, Properties, Layers, Textures, Library, Maps }
+public enum PanelKind { SmallMap, Properties, Layers, History, Textures, Library, Maps }
 
 internal enum PanelSide { Left, Right, Bottom }
 

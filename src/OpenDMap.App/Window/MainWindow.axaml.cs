@@ -118,7 +118,7 @@ public sealed partial class MainWindow : Window
             else
                 ToolChoice.TakeByHand(kind);
         };
-        foreach (var panel in (Control[])[Properties, LayerPanel, LayerPanel.HeadTools])
+        foreach (var panel in (Control[])[Properties, LayerPanel, LayerPanel.HeadTools, History])
             panel.AddHandler(PointerPressedEvent, (_, e) =>
             {
                 if (!Slow.Runs || (e.Source as Visual)?.FindAncestorOfType<CheckBox>(true) is not null) // what is shown can change
@@ -126,6 +126,13 @@ public sealed partial class MainWindow : Window
                 e.Handled = true;
                 Hint(ActList.StillBusy);
             }, RoutingStrategies.Tunnel);
+        History.StepWanted += done =>
+        {
+            if (Slow.Runs)
+                Hint(ActList.StillBusy);
+            else
+                Edits.GoTo(done);
+        };
         Things.Chosen += item => ToolChoice.Place(item.Example);
         Things.Dragged += (item, e) =>
         {
@@ -197,6 +204,7 @@ public sealed partial class MainWindow : Window
     private void GiveToPanels(OpenMap map)
     {
         Properties.Map = map;
+        History.Editor = map.Editor;
         Things.Map = map.State;
         LayerPanel.PieceSize = map.Project.Info.PieceSize;
         LayerPanel.Files = map.Files;
@@ -241,6 +249,7 @@ public sealed partial class MainWindow : Window
         Keys.ReleaseArrows();
         Painting.Map = null;
         Properties.Map = null;
+        History.Editor = null;
         Things.Map = LayerPanel.Map = null;
         LayerPanel.Files = null;
         Things.PutAway();

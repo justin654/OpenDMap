@@ -138,7 +138,7 @@ public sealed class MapTools
             Refused?.Invoke(ActList.StillBusy);
             return;
         }
-        arrows ??= editor.Begin("Move");
+        arrows ??= editor.Begin(StepName.Of("Move", Selected().Select(p => p.Thing)));
         var ids = editor.Selection;
         arrows.Apply(s => pixels ? ObjectEdits.Nudge(s, ids, x, y) : ObjectEdits.Move(s, ids, x, y));
     }
@@ -165,7 +165,7 @@ public sealed class MapTools
     public void Delete()
     {
         Finish();
-        if (editor.Apply("Delete", s => ObjectEdits.Delete(s, editor.Selection)))
+        if (editor.Apply(StepName.Of("Delete", Selected().Select(p => p.Thing)), s => ObjectEdits.Delete(s, editor.Selection)))
             editor.Selection = [];
     }
 
@@ -185,7 +185,7 @@ public sealed class MapTools
     }
 
     /// <summary>Puts the first thing on this cell and selects them all. False, with the reason told, if the map can't hold them.</summary>
-    public bool Paste(Clip clip, int x, int y, string name = "Paste")
+    public bool Paste(Clip clip, int x, int y, string what = "Paste")
     {
         Finish();
         var things = clip.Things.Select(t => t.Thing);
@@ -196,7 +196,7 @@ public sealed class MapTools
             return false;
         }
         ImmutableArray<int> ids = [];
-        editor.Apply(name, s => ObjectEdits.Paste(s, clip, x, y, out ids));
+        editor.Apply(StepName.Of(what, things), s => ObjectEdits.Paste(s, clip, x, y, out ids));
         editor.Selection = [.. ids];
         return true;
     }

@@ -65,7 +65,7 @@ public sealed class DropSpotTests
         .Move([Layers], new(DropKind.Row, new(PanelSide.Left, 0, 0), 0))
         .Move([PanelKind.SmallMap], new(DropKind.Row, new(PanelSide.Left, 0, 0), 1))
         .Move([Properties], new(DropKind.Group, new(PanelSide.Left, 0, 0), 1))
-        .Move([Maps], new(DropKind.Group, new(PanelSide.Bottom, 0, 0), 1)).SetOpen(new(PanelSide.Left, 0, 1), false);
+        .Move([Maps], new(DropKind.Group, new(PanelSide.Bottom, 0, 0), 1)).SetOpen(new(PanelSide.Left, 0, 1), false).Close(History);
 
     private static Rect Place(PanelArea area, Visual part) => new(part.TranslatePoint(default, area)!.Value, part.Bounds.Size);
     private static PanelGroupView Group(PanelArea area, PanelKind kind) =>
@@ -122,14 +122,14 @@ public sealed class DropSpotTests
     public Task Each_part_of_a_side_means_something_else() => In(Usual, (_, area) =>
     {
         Rect properties = Place(area, Group(area, Properties)), layers = Place(area, Group(area, Layers));
-        const string below = "  Bottom Textures+Library+Maps";
-        Assert.Equal("Right SmallMap / Layers+Properties" + below, Land(area, Properties, new(layers.X + 100, layers.Y + 10)));
-        Assert.Equal("Right SmallMap / Properties+Layers" + below, Land(area, Properties, new(layers.X + 30, layers.Y + 10)));
-        Assert.Equal("Right SmallMap / Layers / Properties" + below, Land(area, Properties, new(layers.X + 100, layers.Bottom - 40)));
-        Assert.Equal("Right SmallMap / Layers / Properties" + below, Land(area, Layers, new(layers.X + 100, properties.Y + 60)));
-        Assert.Equal("Right Layers | SmallMap / Properties" + below, Land(area, Layers, new(layers.Right - 10, layers.Bottom - 40)));
-        Assert.Equal("Right SmallMap / Properties | Layers" + below, Land(area, Layers, new(layers.X + 10, layers.Bottom - 40)));
-        Assert.Equal("Left Layers  Right SmallMap / Properties" + below, Land(area, Layers, new(40, 300)));
+        const string last = " / History  Bottom Textures+Library+Maps", below = "  Bottom Textures+Library+Maps";
+        Assert.Equal("Right SmallMap / Layers+Properties" + last, Land(area, Properties, new(layers.X + 100, layers.Y + 10)));
+        Assert.Equal("Right SmallMap / Properties+Layers" + last, Land(area, Properties, new(layers.X + 30, layers.Y + 10)));
+        Assert.Equal("Right SmallMap / Layers / Properties" + last, Land(area, Properties, new(layers.X + 100, layers.Bottom - 40)));
+        Assert.Equal("Right SmallMap / Layers / Properties" + last, Land(area, Layers, new(layers.X + 100, properties.Y + 60)));
+        Assert.Equal("Right Layers | SmallMap / Properties" + last, Land(area, Layers, new(layers.Right - 10, layers.Bottom - 40)));
+        Assert.Equal("Right SmallMap / Properties / History | Layers" + below, Land(area, Layers, new(layers.X + 10, layers.Bottom - 40)));
+        Assert.Equal("Left Layers  Right SmallMap / Properties" + last, Land(area, Layers, new(40, 300)));
 
         Assert.Null(Land(area, Layers, new(60, 300)));                                // over the map
         Assert.Null(Land(area, Layers, new(layers.X + 100, layers.Y + 10)));          // where it is
@@ -155,7 +155,7 @@ public sealed class DropSpotTests
 
     /// <summary>Six names in the width of a side stand in three lines.</summary>
     [Fact]
-    public Task Tabs_in_several_lines_take_what_is_put_between_them() => In(Usual, (_, area) =>
+    public Task Tabs_in_several_lines_take_what_is_put_between_them() => In(Usual.Close(History), (_, area) =>
     {
         foreach (var kind in (PanelKind[])[Maps, Library, Textures, Layers])
             Show(area, area.Layout.Move([kind], new(DropKind.Tab, area.Layout.Find(PanelKind.SmallMap), 1)));

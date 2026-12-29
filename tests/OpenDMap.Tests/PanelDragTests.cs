@@ -26,17 +26,17 @@ public sealed class PanelDragTests
         var layers = PanelKind.Layers;
 
         Drop(b, Grip(b, layers), new(Map(b).Left + 20, 400));
-        Assert.Equal("Left Layers  Right SmallMap / Properties" + Below, Area(b).Layout.ToString());
+        Assert.Equal("Left Layers  Right SmallMap / Properties / History" + Below, Area(b).Layout.ToString());
         var place = Place(b, Group(b, layers));
         Assert.Equal((new(44, 72), 307), (place.Position, place.Width));
 
         var browser = Place(b, Group(b, PanelKind.Library));
         Drop(b, Grip(b, layers), browser.Center + new Point(150, 30));
-        Assert.Equal("Right SmallMap / Properties  Bottom Textures+Library+Maps / Layers", Area(b).Layout.ToString());
+        Assert.Equal("Right SmallMap / Properties / History  Bottom Textures+Library+Maps / Layers", Area(b).Layout.ToString());
 
         var maps = Place(b, Tab(b, PanelKind.Maps));
         Drop(b, Grip(b, layers), maps.Center - new Point(5, 0));
-        Assert.Equal("Right SmallMap / Properties  Bottom Textures+Library+Layers+Maps", Area(b).Layout.ToString());
+        Assert.Equal("Right SmallMap / Properties / History  Bottom Textures+Library+Layers+Maps", Area(b).Layout.ToString());
         Assert.True(b.InFront(layers));
 
         var properties = Place(b, Group(b, PanelKind.Properties));
@@ -53,16 +53,16 @@ public sealed class PanelDragTests
         b.Size(1400, 860);
         var properties = Place(b, Group(b, PanelKind.Properties));
         Drop(b, Free(b, PanelKind.Library), properties.TopLeft + new Point(150, 32));
-        Assert.Equal("Right SmallMap / Textures+Library+Maps / Properties / Layers", Area(b).Layout.ToString());
+        Assert.Equal("Right SmallMap / Textures+Library+Maps / Properties / Layers / History", Area(b).Layout.ToString());
         Assert.Equal(860 - 72 - 24, b.View.Bounds.Height);
 
         Drop(b, Grip(b, PanelKind.Library), new(600, Map(b).Bottom - 20));
-        Assert.Equal("Right SmallMap / Textures+Maps / Properties / Layers  Bottom Library", Area(b).Layout.ToString());
+        Assert.Equal("Right SmallMap / Textures+Maps / Properties / Layers / History  Bottom Library", Area(b).Layout.ToString());
         Assert.Equal(252, Group(b, PanelKind.Library).Bounds.Height);
         Assert.True(b.InFront(PanelKind.Library) && b.InFront(PanelKind.Maps));
 
         Drop(b, Grip(b, PanelKind.Maps), Place(b, Tab(b, PanelKind.Textures)).TopLeft + new Point(5, 14));
-        Assert.Equal("Right SmallMap / Maps+Textures / Properties / Layers  Bottom Library", Area(b).Layout.ToString());
+        Assert.Equal("Right SmallMap / Maps+Textures / Properties / Layers / History  Bottom Library", Area(b).Layout.ToString());
         return Task.CompletedTask;
     });
 
@@ -217,7 +217,7 @@ public sealed class PanelDragTests
             await b.Close();
         }
         using (var b = new WindowFixture(client.Folder, folder.Path))
-            Assert.Equal(("Left Layers  Right SmallMap / Properties" + Below, layout), (layout, Area(b).Layout.ToString()));
+            Assert.Equal(("Left Layers  Right SmallMap / Properties / History" + Below, layout), (layout, Area(b).Layout.ToString()));
     });
 
     /// <summary>The small map takes its height from its width, but below the map it gets one.</summary>

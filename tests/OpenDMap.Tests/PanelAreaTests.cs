@@ -31,7 +31,8 @@ public sealed class PanelAreaTests
         };
         var small = new DockedPanel { Kind = PanelKind.SmallMap, Title = "Small map", Fits = true, Content = new Border { Height = 167 } };
         var area = new PanelArea { Middle = new Border() };
-        area.Panels.AddRange([small, Panel(Properties, properties, true, 166), Panel(Layers, 1000, false, 120),
+        area.Panels.AddRange([small, Panel(Properties, properties, true, 166), Panel(Layers, 264, true, 120),
+            Panel(History, 1000, false, 72),
             Panel(Textures, 1000, false, 110), Panel(Library, 1000, false, 110), Panel(Maps, 1000, false, 110)]);
         return area;
     }
@@ -49,13 +50,14 @@ public sealed class PanelAreaTests
     });
 
     private static PanelGroupView[] Groups(PanelArea area) => [.. area.GetVisualDescendants().OfType<PanelGroupView>()];
-    private static double[] Heights(PanelArea area) => [.. Groups(area).Where(g => g.IsAlone).Select(g => g.Bounds.Height)];
+    private static double[] Heights(PanelArea area) => 
+        [.. Groups(area).Where(g => g.Place.Side == PanelSide.Right).Select(g => g.Bounds.Height)];
 
     /// <summary>The panels have what the bars of a window leave.</summary>
     [Theory]
-    [InlineData(1876, 904, 166, new[] { 195.0, 194, 515 }, 1568, 652)]
-    [InlineData(1356, 764, 166, new[] { 195.0, 194, 375 }, 1048, 512)]
-    [InlineData(1356, 764, 600, new[] { 195.0, 421, 148 }, 1048, 512)]
+    [InlineData(1876, 904, 166, new[] { 195.0, 194, 292, 223 }, 1568, 652)]
+    [InlineData(1356, 764, 166, new[] { 195.0, 194, 275, 100 }, 1048, 512)]
+    [InlineData(1356, 777, 264, new[] { 195.0, 241, 241, 100 }, 1048, 525)]
     [InlineData(1322, 592, 166, new[] { 28.0, 194, 370 }, 1014, 442)]
     [InlineData(1049, 438, 166, new[] { 28.0, 194, 216 }, 741, 288)]
     [InlineData(876, 424, 600, new[] { 28.0, 248, 148 }, 568, 274)]
@@ -79,15 +81,15 @@ public sealed class PanelAreaTests
     [Fact]
     public Task A_panel_grows_with_its_content() => In(1000, 900, 20, (_, area) =>
     {
-        Assert.Equal([195, 48, 657], Heights(area));
+        Assert.Equal([195, 48, 292, 365], Heights(area));
         var scroll = (ScrollViewer)area.Panels[1].Content!;
-        ((Border)scroll.Content!).Height = 300;
+        ((Border)scroll.Content!).Height = 200;
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal([195, 328, 377], Heights(area));
+        Assert.Equal([195, 228, 292, 185], Heights(area));
         ((Border)scroll.Content!).Height = 2000;
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal([195, 557, 148], Heights(area));
-        Assert.Equal((2000, 529), (scroll.Extent.Height, scroll.Viewport.Height));
+        Assert.Equal([195, 457, 148, 100], Heights(area));
+        Assert.Equal((2000, 429), (scroll.Extent.Height, scroll.Viewport.Height));
     });
 
     [Fact]

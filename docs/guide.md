@@ -148,7 +148,8 @@ every change to them, or it won't agree with the client about blocked cells. The
 
 ## Go back
 
-Ctrl+Z undoes, Ctrl+Y does it again. **Window**, **History** lists all steps: click one to go there.
+Ctrl+Z undoes, Ctrl+Y does it again. The panel **History** lists all steps: click one to go there, or press Ctrl+H and go
+through them with the arrow keys.
 
 After a crash, work that was not saved is offered the next time. **File**, **Bring back unsaved work…** shows it too.
 

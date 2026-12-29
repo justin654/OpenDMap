@@ -1,49 +1,122 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using OpenDMap.Editing;
 
 namespace OpenDMap.App;
 
-/// <summary>The undo list, the newest step on top. The selected step is the last one done; selecting another one goes there.</summary>
+/// <summary>The undo list, the newest step at the bottom. The one that is lit was done last; choosing another one goes there.</summary>
 public sealed class HistoryList : UserControl
 {
-    /// <param name="Done">So many steps are done when this one is the last.</param>
-    private sealed record Step(string Name, int Done, bool Undone);
+    private sealed record Step(string Name, bool Undone);
 
-    private readonly MapEditor editor;
-    private readonly ListBox list = new() { Name = "Steps", Width = 240, MaxHeight = 360 };
-    private bool filling;
+    private readonly ListBox list = new() { Name = "Steps", Classes = { "steps" } };
+    private string[] names = [];
+    private int done;
+    private bool filling, asked;
 
-    /// <param name="goTo">Undoes or redoes until so many steps are done.</param>
-    public HistoryList(MapEditor editor, Action<int> goTo)
+    public HistoryList()
     {
-        this.editor = editor;
-        list.ItemTemplate = new FuncDataTemplate<Step>((step, _) =>
-            new TextBlock { Text = step?.Name, Opacity = step?.Undone == true ? 0.5 : 1 });
+        list.ItemTemplate = new FuncDataTemplate<Step>((step, _) => step is null ? null : RowOf(step));
         list.SelectionChanged += (_, _) =>
         {
-            if (filling || list.SelectedItem is not Step step)
+            if (filling || list.SelectedIndex < 0)
                 return;
-            goTo(step.Done);
-            Dispatcher.UIThread.Post(Fill); // not now: the list is still handling the click
+            StepWanted?.Invoke(list.SelectedIndex);
+            FillSoon(); // also if it was refused
         };
-        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(Fill);
+        list.AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => list.ScrollIntoView(list.SelectedIndex));
         Content = list;
+    }
+
+    /// <summary>So many steps shall be done.</summary>
+    public event Action<int>? StepWanted;
+
+    public MapEditor? Editor
+    {
+        get;
+        set
+        {
+            field?.Changed -= FillSoon;
+            field = value;
+            field?.Changed += FillSoon;
+            FillSoon();
+        }
+    }
+
+    public void TakeKeys()
+    {
         Fill();
+        FocusPresent();
+    }
+
+    /// <summary>Not now: the list may still be handling the click.</summary>
+    private void FillSoon()
+    {
+        if (asked)
+            return;
+        asked = true;
+        Dispatcher.UIThread.Post(Fill);
     }
 
     private void Fill()
     {
-        int done = editor.Done;
-        filling = true;
-        list.ItemsSource = editor.StepNames.Prepend("Start").Select((name, i) => new Step(name, i, i > done)).Reverse().ToList();
-        list.SelectedIndex = list.ItemCount - 1 - done;
-        filling = false;
-        if (list.SelectedItem is not { } step || !IsLoaded)
+        asked = false;
+        if (Editor?.Busy == true)
             return;
-        list.ScrollIntoView(step);
-        list.UpdateLayout();
-        list.ContainerFromItem(step)?.Focus(); // the arrow keys go on from here
+        string[] now = Editor is null ? [] : ["Start", .. Editor.StepNames];
+        int present = Editor?.Done ?? -1;
+        bool same = present == done && now.SequenceEqual(names);
+        if (same && list.SelectedIndex == present)
+            return;
+        bool hasKeys = list.IsKeyboardFocusWithin;
+        filling = true;
+        if (!same)
+            list.ItemsSource = now.Select((name, i) => new Step(name, i > present)).ToList();
+        list.SelectedIndex = present;
+        filling = false;
+        (names, done) = (now, present);
+        list.ScrollIntoView(present);
+        if (hasKeys)
+            FocusPresent();
     }
+
+    /// <summary>Only a row can take the keys, not the list itself.</summary>
+    private void FocusPresent()
+    {
+        list.UpdateLayout();
+        list.ContainerFromIndex(list.SelectedIndex)?.Focus();
+    }
+
+    private static Grid RowOf(Step step)
+    {
+        var name = new TextBlock { Text = step.Name, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis };
+        Grid.SetColumn(name, 1);
+        return new()
+        {
+            ColumnDefinitions = new("16,*"), ColumnSpacing = 10, Opacity = step.Undone ? 0.5 : 1,
+            Children = { new Icon { Data = IconOf(step.Name) }, name },
+        };
+    }
+
+    private static Geometry? IconOf(string step) => step.Split(' ')[0] switch
+    {
+        "Start" => Icons.Program,
+        "Brush" or "Paint" or "Original" or "Empty" => Icons.Paint,
+        "Area" => Icons.Area,
+        "Fill" => Icons.Fill,
+        "Stamp" => Icons.Stamp,
+        "Place" => Icons.Place,
+        "Move" => Icons.Move,
+        "Copy" => Icons.Copy,
+        "Paste" => Icons.Paste,
+        "Duplicate" => Icons.Duplicate,
+        "Delete" => Icons.Delete,
+        "Add" => Icons.Plus,
+        _ => null,
+    };
 }

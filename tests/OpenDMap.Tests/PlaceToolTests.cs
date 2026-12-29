@@ -21,7 +21,7 @@ public class PlaceToolTests : ToolTestBase
         Drag(tool, At(6, 5), At(7, 5)); // it goes where the button is let go, where its ghost is
         Assert.Equal(TinyClient.Picture("Tree", 7, 5), editor.State.Objects[0].Thing);
         Assert.Equal(before + 2, editor.State.Objects.Length);
-        Assert.Equal("Place", editor.UndoName);
+        Assert.Equal("Place Tree", editor.UndoName);
         Assert.Equal(2, Steps(editor));
         Assert.Empty(editor.Selection);
     }

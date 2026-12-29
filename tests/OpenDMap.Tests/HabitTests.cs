@@ -79,14 +79,14 @@ public sealed class HabitTests
         await Until(() => b.Entries.Length == 5, "the menu");
         Assert.Equal(ToolKind.View, b.Map.Tools.Kind);
         Hand.Click(b.Window, b.Entries[3]);
-        await Until(() => b.Editor.UndoName == "Delete", "the tree to go");
+        await Until(() => b.Editor.UndoName == "Delete Tree", "the tree to go");
         Assert.Equal(ToolKind.View, b.Map.Tools.Kind);
         await Until(() => b.Entries.Length == 0, "the menu to go");
         await b.Settled();
         b.Click(b.At(8, 6, TinyClient.TreeMiddle), MouseButton.Right);
         await Until(() => b.Entries.Length == 5, "the menu");
         Hand.Click(b.Window, b.Entries[2]);
-        await Until(() => b.Editor.UndoName == "Duplicate", "the copy");
+        await Until(() => b.Editor.UndoName == "Duplicate Tree", "the copy");
         Assert.Equal(ToolKind.Select, b.Map.Tools.Kind); // to put it right
     });
 

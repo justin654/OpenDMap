@@ -7,7 +7,7 @@ namespace OpenDMap.Tests;
 
 public class PanelLayoutTests
 {
-    private const string Usual = "Right SmallMap / Properties / Layers  Bottom Textures+Library+Maps";
+    private const string Usual = "Right SmallMap / Properties / Layers / History  Bottom Textures+Library+Maps";
 
     private static PanelLayout Objects(bool full = true) => UsualPanels.For(Workspace.Objects, full ? 1000 : 600);
     private static PanelDrop Tab(PanelSide side, int row, int group, int index) => new(DropKind.Tab, new(side, row, group), index);
@@ -52,7 +52,8 @@ public class PanelLayoutTests
     public void The_usual_places()
     {
         Assert.Equal(Usual, Objects().ToString());
-        Assert.Equal(Usual, Objects(full: false).ToString());
+        Assert.Equal(Usual.Replace(" / History", "+History"), Objects(full: false).ToString());
+        Assert.Equal(Layers, Objects(full: false).At(Objects(full: false).Find(History)).Front);
         Assert.Equal((Library, true, 252), Known(Objects()));
         Assert.Equal((Library, false, 150), Known(Objects(full: false)));
         Assert.All(Enum.GetValues<Workspace>(), w => AssertSound(UsualPanels.For(w, 1000)));
@@ -100,12 +101,12 @@ public class PanelLayoutTests
     public void The_last_one_takes_its_group_and_its_row_along()
     {
         var after = Objects().Move([Layers], Row(Left, 0));
-        Assert.Equal("Left Layers  Right SmallMap / Properties  Bottom Textures+Library+Maps", after.ToString());
+        Assert.Equal("Left Layers  Right SmallMap / Properties / History  Bottom Textures+Library+Maps", after.ToString());
         after = after.SetSize(Left, 0, 400).Move([Layers], Row(Right, 1));
-        Assert.Equal("Right SmallMap / Properties | Layers  Bottom Textures+Library+Maps", after.ToString());
+        Assert.Equal("Right SmallMap / Properties / History | Layers  Bottom Textures+Library+Maps", after.ToString());
         Assert.Equal(400, after.Right[1].Size);
         after = after.Move([Textures, Library, Maps], Group(Right, 1, 0));
-        Assert.Equal("Right SmallMap / Properties | Textures+Library+Maps / Layers", after.ToString());
+        Assert.Equal("Right SmallMap / Properties / History | Textures+Library+Maps / Layers", after.ToString());
         Assert.Equal(Library, after.At(after.Find(Maps)).Front);
         Assert.Empty(after.Bottom);
         Assert.Equal(UsualPanels.BottomHeight, after.Move([Maps], Row(Bottom, 0)).Bottom[0].Size);
@@ -139,9 +140,9 @@ public class PanelLayoutTests
     public void A_closed_panel_comes_back_where_it_was()
     {
         var closed = Objects().Close(Layers).Close(Textures).Close(Library).Close(Maps);
-        Assert.Equal("Right SmallMap / Properties", closed.ToString());
+        Assert.Equal("Right SmallMap / Properties / History", closed.ToString());
         Assert.Equal(closed, closed.ToFront(Library));
-        Assert.Equal("Right SmallMap / Properties  Bottom Library", closed.Open(Library).ToString());
+        Assert.Equal("Right SmallMap / Properties / History  Bottom Library", closed.Open(Library).ToString());
         Assert.Equal(Usual, closed.Open(Maps).Open(Layers).Open(Library).Open(Textures).ToString());
 
         var folded = Objects().SetOpen(new(Bottom, 0, 0), false);
@@ -156,13 +157,14 @@ public class PanelLayoutTests
     {
         var closed = Objects().Move([Layers], Row(Right, 1)).Close(Layers).SetSize(Right, 0, 333);
         var after = closed.Move([Maps], Row(Right, index));
-        Assert.StartsWith(index == 0 ? "Right Maps | SmallMap / Properties " : "Right SmallMap / Properties | Maps ", after.ToString());
+        Assert.StartsWith(index == 0 ? "Right Maps | SmallMap / Properties / History " : "Right SmallMap / Properties / History | Maps ",
+            after.ToString());
         Assert.Equal(333, after.Right[1 - index / 2].Size);
-        Assert.Contains("SmallMap / Properties / Layers", after.Open(Layers).ToString());
+        Assert.Contains("SmallMap / Properties / History / Layers", after.Open(Layers).ToString());
 
         var empty = Objects().Close(Textures).Close(Library).Close(Maps).Move([Layers], Row(Bottom, 0));
-        Assert.Equal("Right SmallMap / Properties  Bottom Layers", empty.ToString());
-        Assert.Equal("Right SmallMap / Properties  Bottom Layers / Maps", empty.Open(Maps).ToString());
+        Assert.Equal("Right SmallMap / Properties / History  Bottom Layers", empty.ToString());
+        Assert.Equal("Right SmallMap / Properties / History  Bottom Layers / Maps", empty.Open(Maps).ToString());
     }
 
     /// <summary>The program brought a panel back that the user has closed, so only one of the two layouts shows it.</summary>
@@ -183,10 +185,10 @@ public class PanelLayoutTests
     [Fact]
     public void Sizes()
     {
-        var after = Objects().SetSizes(Right, 0, [null, 100, 200]).SetSize(Bottom, 0, 300);
-        Assert.Equal([null, 100, 200], after.Right[0].Groups.Select(g => g.Size));
+        var after = Objects().SetSizes(Right, 0, [null, 100, 200, null]).SetSize(Bottom, 0, 300);
+        Assert.Equal([null, 100, 200, null], after.Right[0].Groups.Select(g => g.Size));
         Assert.Equal(300, after.Bottom[0].Size);
-        Assert.Equal(100, after.SetSizes(Right, 0, [null, null, 5]).Right[0].Groups[1].Size);
+        Assert.Equal(100, after.SetSizes(Right, 0, [null, null, 5, null]).Right[0].Groups[1].Size);
         Assert.Null(after.Move([Layers], Row(Left, 0)).Left[0].Groups[0].Size);
     }
 }

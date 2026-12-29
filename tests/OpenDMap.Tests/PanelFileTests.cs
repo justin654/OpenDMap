@@ -6,7 +6,7 @@ namespace OpenDMap.Tests;
 
 public sealed class PanelFileTests : IDisposable
 {
-    private const string Usual = "Right SmallMap / Properties / Layers  Bottom Textures+Library+Maps";
+    private const string Usual = "Right SmallMap / Properties / Layers / History  Bottom Textures+Library+Maps";
     private readonly TestFolder folder = new();
     private string Panels => folder.In("panels.json");
 
@@ -30,7 +30,7 @@ public sealed class PanelFileTests : IDisposable
         Assert.Equal(Workspace.Objects, file.Workspace);
         file.Workspace = Workspace.Cells;
         var layout = UsualPanels.For(Workspace.Objects, 1000).Move([Layers], new(DropKind.Row, new(Left, 0, 0), 0)).Close(Maps)
-            .SetOpen(new(Bottom, 0, 0), false).SetSize(Left, 0, 401.5).SetSizes(Right, 0, [null, 77]).ToFront(Textures)
+            .SetOpen(new(Bottom, 0, 0), false).SetSize(Left, 0, 401.5).SetSizes(Right, 0, [null, 77, null]).ToFront(Textures)
             .Squeeze(Right, 0, new(956, 250.5));
         file.Kept[Workspace.Objects] = layout;
         file.Save();
@@ -64,15 +64,15 @@ public sealed class PanelFileTests : IDisposable
     [InlineData("", Usual)]
     [InlineData("'Left':null,'Right':null,'Bottom':null,'Closed':null", Usual)]
     [InlineData("'Left':[null,{'Groups':[null,{'Panels':null},{'Panels':['Maps']}]},{'Groups':null}]",
-        "Left Maps  Right SmallMap / Properties / Layers  Bottom Textures+Library")]
+        "Left Maps  Right SmallMap / Properties / Layers / History  Bottom Textures+Library")]
     [InlineData("'Left':[{'Groups':[{'Panels':['Maps','Maps','Layers']},{'Panels':['Layers']}]}]",
-        "Left Maps+Layers  Right SmallMap / Properties  Bottom Textures+Library")]
+        "Left Maps+Layers  Right SmallMap / Properties / History  Bottom Textures+Library")]
     [InlineData("'Left':[{'Groups':[{'Panels':['Castle',null,'Library']}]}],'Closed':['Castle',null,'SmallMap']",
-        "Left Library  Right Properties / Layers  Bottom Textures+Maps")]
+        "Left Library  Right Properties / Layers / History  Bottom Textures+Maps")]
     [InlineData("'Right':[{'Groups':[{'Panels':['Layers']}]},{'Groups':[{'Panels':['SmallMap']}]},{'Groups':[{'Panels':['Properties']}]}]",
-        "Right Layers | SmallMap / Properties  Bottom Textures+Library+Maps")]
+        "Right Layers | SmallMap / Properties / History  Bottom Textures+Library+Maps")]
     [InlineData("'Bottom':[{'Groups':[{'Panels':['Maps']}]},{'Groups':[{'Panels':['Library']}]}]",
-        "Right SmallMap / Properties / Layers  Bottom Maps+Textures / Library")]
+        "Right SmallMap / Properties / Layers / History  Bottom Maps+Textures / Library")]
     public void Odd_layouts_are_put_right(string inside, string layout) => Assert.Equal(layout, Repaired(inside).ToString());
 
     [Fact]

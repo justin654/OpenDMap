@@ -5,7 +5,7 @@ using OpenDMap.Editing;
 
 namespace OpenDMap.App;
 
-/// <summary>The menu of the right button and the undo list. Neither may outlive its map.</summary>
+/// <summary>The menu of the right button. It may not outlive its map.</summary>
 internal sealed class MapPopups
 {
     private readonly MainWindow window;
@@ -17,31 +17,12 @@ internal sealed class MapPopups
         this.window = window;
         this.acts = acts;
         window.View.MenuWanted += ShowMenu;
-        foreach (var button in (Button[])[window.UndoButton, window.RedoButton])
-            button.ContextRequested += (_, e) =>
-            {
-                ShowHistory();
-                e.Handled = true;
-            };
     }
 
     public void Hide()
     {
         shown?.Hide();
         shown = null;
-    }
-
-    public void ShowHistory()
-    {
-        if (window.Open is not { } map)
-            return;
-        window.Finish();
-        shown = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight, Content = new HistoryList(map.Editor, done =>
-        {
-            if (window.Open == map && !window.Slow.Runs)
-                window.Edits.GoTo(map, done);
-        }) };
-        shown.ShowAt(window.UndoButton);
     }
 
     private void ShowMenu((double X, double Y) at)

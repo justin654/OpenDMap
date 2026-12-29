@@ -32,7 +32,7 @@ public sealed class MouseTests
         b.View.CenterOn(b.View.Middle.X, b.View.Middle.Y, 1);
 
         b.Drag(b.At(5, 5, TinyClient.TreeMiddle), b.At(7, 9, TinyClient.TreeMiddle));
-        Assert.Equal("Move", b.Editor.UndoName);
+        Assert.Equal("Move Tree", b.Editor.UndoName);
         Assert.Equal(tree.Id, b.Thing(7, 9).Id);
         Assert.Equal("plain * - OpenDMap", b.Window.Title);
         await b.Settled();
@@ -69,7 +69,7 @@ public sealed class MouseTests
         await Task.Delay(100);
         b.Picture("tiny-more");
         b.Click(b.At(15, 12));
-        Assert.Equal("Place", b.Editor.UndoName);
+        Assert.Equal("Place Tree", b.Editor.UndoName);
 
         b.Click(b.At(15, 13), MouseButton.Right); // stops, without a menu
         Assert.Equal(ToolKind.Select, b.Map.Tools.Kind);
@@ -78,7 +78,7 @@ public sealed class MouseTests
         b.Click(b.At(5, 5, TinyClient.TreeMiddle), MouseButton.Right);
         await Until(() => b.Entries.Length == 5);
         Click(b.Window, b.Entries[3]);
-        await Until(() => b.Editor.UndoName == "Delete");
+        await Until(() => b.Editor.UndoName == "Delete Tree");
         Assert.DoesNotContain(b.State.Objects, p => p.Thing is CoverObject { X: 5, Y: 5 });
 
         // on empty ground there are other things to do, right there
@@ -89,7 +89,7 @@ public sealed class MouseTests
         b.Picture("tiny-menu-ground");
         Assert.Equal(["Paste here", "Paint with this", "Place an exit here", "Select all"], b.Entries.Select(e => (string)e.Header!));
         Click(b.Window, b.Entries[0]);
-        await Until(() => b.Editor.UndoName == "Paste");
+        await Until(() => b.Editor.UndoName == "Paste Tree");
         Assert.Equal([b.Thing(3, 13).Id], b.Editor.Selection);
         await b.Settled();
 
@@ -135,7 +135,7 @@ public sealed class MouseTests
         // the leaf lies in the cave, but this map can only hold standing pictures
         Assert.All([b.Thing(2, 2), b.Thing(14, 3)], p => Assert.False(((CoverObject)p.Thing).OnGround));
         b.Key(Key.Z, Ctrl);
-        Assert.Equal("Place", b.Editor.UndoName);
+        Assert.Equal("Place Leaf", b.Editor.UndoName);
         b.Key(Key.Escape);
         Assert.Equal(ToolKind.Select, b.Map.Tools.Kind);
 

@@ -59,12 +59,12 @@ public sealed class DockingTests
     {
         await b.OpenMenu("Window");
         string[] Ticked() => [.. b.Entries.Where(e => e.IsChecked).Select(e => (string)e.Header!)];
-        Assert.Equal(["Small map", "Properties", "Layers", "Maps"], Ticked());
+        Assert.Equal(["Small map", "Properties", "Layers", "History", "Maps"], Ticked());
         Hand.Click(b.Window, b.Entry("Layers"));
         Assert.Equal([PanelKind.Layers], Area(b).Layout.Closed);
         await b.Menu("Library");
         await b.OpenMenu("Window");
-        Assert.Equal(["Small map", "Properties", "Library"], Ticked());
+        Assert.Equal(["Small map", "Properties", "History", "Library"], Ticked());
     });
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class DockingTests
         Drag(Tab(b, PanelKind.Layers).TranslatePoint(new(60, 0), b.Window)!.Value, 0, 40);
         b.Window.UpdateLayout();
         Assert.Equal(before + 40, Group(b, PanelKind.Properties).Bounds.Height, 1.0);
-        Assert.Equal(b.Get<Border>("StatusBar").Bounds.Top, Place(b, Group(b, PanelKind.Layers)).Bottom, 1.0); // it takes the rest
+        Assert.Equal(b.Get<Border>("StatusBar").Bounds.Top, Place(b, Group(b, PanelKind.History)).Bottom, 1.0); // it takes the rest
         Assert.Null(Area(b).Layout.Right[0].Groups[0].Size);
         return Task.CompletedTask;
     });

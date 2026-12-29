@@ -265,7 +265,7 @@ public sealed class PaintWindowTests
         await Import(b, "Object", statue);
         Assert.Equal((ToolKind.Place, "Import statue"), (b.Map.Tools.Kind, b.Editor.UndoName));
         b.Click(b.At(10, 14));
-        Assert.Equal("Place", b.Editor.UndoName);
+        Assert.Equal("Place statue", b.Editor.UndoName);
         Assert.Contains(b.State.Objects, o => o.Thing is CoverObject { X: 10, Y: 14 } c && c.Key.Value == "statue");
         b.Key(Key.V);
         await b.Settled();
@@ -296,27 +296,15 @@ public sealed class PaintWindowTests
         await b.Ready();
         Assert.Equal("Exported as server.DMap", b.Said);
         Assert.True(File.Exists(b.Pickers.ServerPlace));
-        await b.Menu("History");
-        await Until(() => Steps(b) is not null, "the history");
-        Dispatcher.UIThread.RunJobs();
-        b.Picture("history");
-        Assert.Equal(b.Editor.StepNames.Count + 1, Steps(b)!.ItemCount);
-        Hand.Click(b.Window, Steps(b)!.ContainerFromIndex(Steps(b)!.ItemCount - 1)!);
+        b.Editor.GoTo(0);
         Assert.True(b.State.SameAs(b.Map.Project.Original!));
-        Dispatcher.UIThread.RunJobs();
-        b.Key(Key.Up); // the next one up
-        Assert.Equal(1, b.Editor.Done);
         b.Pickers.Over = true;
         b.Pickers.Project = b.Pickers.SavePlace;
-        b.Key(Key.Escape);
         await b.Menu("Open project…");
         await Until(() => b.Map.Project.Path == b.Pickers.SavePlace, "the project");
         await b.Ready();
         Assert.Equal(4, b.State.Own.Length);
     });
-
-    private static ListBox? Steps(WindowFixture b) =>
-        b.Window.GetVisualDescendants().OfType<ListBox>().FirstOrDefault(l => l.Name == "Steps");
 
     [Fact]
     public Task Files_are_dropped_where_they_belong() => With("mud", async (b, _) =>

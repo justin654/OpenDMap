@@ -111,11 +111,11 @@ public sealed class SelectTool(MapEditor editor, IHitTest hits) : Tool(editor)
         if ((x, y) == (0, 0))
             return; // a copy right on top of its original would only be lost there
         if (!copy)
-            Editor.Apply("Move", s => ObjectEdits.Move(s, ids, x, y));
+            Editor.Apply(StepName.Of("Move", things), s => ObjectEdits.Move(s, ids, x, y));
         else if (Allowed(things.Select(t => ObjectEdits.Shifted(t, x, y))))
         {
             ImmutableArray<int> copies = [];
-            Editor.Apply("Copy", s => ObjectEdits.Copy(s, ids, x, y, out copies));
+            Editor.Apply(StepName.Of("Copy", things), s => ObjectEdits.Copy(s, ids, x, y, out copies));
             Editor.Selection = [.. copies];
         }
     }

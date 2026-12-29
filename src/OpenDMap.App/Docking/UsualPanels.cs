@@ -14,8 +14,10 @@ internal static class UsualPanels
     {
         bool full = height >= Full, objects = workspace == Workspace.Objects;
         var front = objects ? PanelKind.Library : PanelKind.Textures;
+        PanelGroup[] layers = full ? [Alone(PanelKind.Layers, true), Alone(PanelKind.History, true)]
+            : [new([PanelKind.Layers, PanelKind.History], PanelKind.Layers)];
         return new([],
-            [new([Alone(PanelKind.SmallMap, full), Alone(PanelKind.Properties, objects), Alone(PanelKind.Layers, true)], SideWidth)],
+            [new([Alone(PanelKind.SmallMap, full), Alone(PanelKind.Properties, objects), .. layers], SideWidth)],
             [new([new([PanelKind.Textures, PanelKind.Library, PanelKind.Maps], front, workspace != Workspace.Cells)],
                 full ? BottomHeight : LowBottomHeight)],
             []);
