@@ -29,7 +29,7 @@ internal static class PanelHand
     public static Point Free(WindowFixture b, PanelKind kind)
     {
         var head = Group(b, kind).Head;
-        return head.TranslatePoint(new(head.Bounds.Width - 20, 14), b.Window)!.Value;
+        return head.TranslatePoint(new(head.Bounds.Width - (kind == PanelKind.Layers ? 80 : 20), 14), b.Window)!.Value; // beside its tools
     }
 
     public static void Fold(WindowFixture b, PanelKind kind)

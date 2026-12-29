@@ -114,35 +114,15 @@
           <app:DockedPanel Kind="Properties" Title="Properties" Fits="True" Least="166">
             <app:PropertyPanel x:Name="Properties" Margin="12,4,0,8" />
           </app:DockedPanel>
-          <app:DockedPanel Kind="Layers" Title="Layers" Least="120">
-            <TabControl Name="RightTabs">
-              <TabItem Name="ViewTab" Header="View">
-                <ScrollViewer>
-                  <StackPanel Margin="12,0,20,8">
-                    <TextBlock Classes="head" Margin="0,0,0,4" Text="Pictures" />
-                    <CheckBox Name="BackgroundsBox" Content="Backgrounds" IsChecked="True" />
-                    <CheckBox Name="GroundBox" Content="Ground" IsChecked="True" />
-                    <CheckBox Name="LyingBox" Content="Lying objects" IsChecked="True" />
-                    <CheckBox Name="StandingBox" Content="Standing objects and scenes" IsChecked="True" />
-                    <CheckBox Name="MovingBox" Content="Animate" IsChecked="True" />
-                    <TextBlock Classes="head" Text="Cells" />
-                    <CheckBox Name="GridBox" Content="Grid" />
-                    <CheckBox Name="BlockedBox" Content="Blocked" />
-                    <CheckBox Name="HeightsBox" Content="Heights" />
-                    <CheckBox Name="GroundTypesBox" Content="Ground types" />
-                    <TextBlock Classes="head" Text="Markers" />
-                    <CheckBox Name="ExitsBox" Content="Exits" IsChecked="True" />
-                    <CheckBox Name="EffectsBox" Content="Effects" />
-                    <CheckBox Name="SoundsBox" Content="Sounds" />
-                    <TextBlock Name="InfoHead" Classes="head" Text="Map" IsVisible="False" />
-                    <TextBlock Name="InfoText" Classes="dim" TextWrapping="Wrap" />
-                  </StackPanel>
-                </ScrollViewer>
-              </TabItem>
-              <TabItem Name="BackgroundsTab" Header="Backgrounds">
-                <app:BackgroundPanel x:Name="BackgroundPanel" Margin="12,0,6,0" />
-              </TabItem>
-            </TabControl>
+          <app:DockedPanel Kind="Layers" Title="Layers" Fits="True" Least="120">
+            <app:LayerPanel x:Name="LayerPanel">
+              <app:LayerPanel.Below>
+                <StackPanel Margin="12,0,12,8">
+                  <TextBlock Name="InfoHead" Classes="head" Text="Map" IsVisible="False" />
+                  <TextBlock Name="InfoText" Classes="dim" TextWrapping="Wrap" />
+                </StackPanel>
+              </app:LayerPanel.Below>
+            </app:LayerPanel>
           </app:DockedPanel>
           <app:DockedPanel Kind="Textures" Title="Textures" Least="110">
             <app:TexturePanel x:Name="Textures" Margin="12,8" />
@@ -170,7 +150,7 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
           <TextBlock Name="ProblemText" Classes="problem" VerticalAlignment="Center" Margin="0,0,6,0" Text="Autosave failed"
                      IsVisible="False" />
-          <Button Name="SizeButton" Classes="tool icon low" ToolTip.Tip="View" />
+          <Button Name="SizeButton" Classes="tool icon low" ToolTip.Tip="Layers" />
           <Button Name="MissingButton" Classes="tool icon low" IsVisible="False" />
           <TextBox Name="GoBox" Classes="low" Width="84" PlaceholderText="Go to x, y" />
           <Button Name="WholeButton" Classes="tool icon low" Content="Whole map" />

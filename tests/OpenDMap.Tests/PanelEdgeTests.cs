@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using OpenDMap.App;
 using static OpenDMap.Tests.PanelHand;
@@ -55,6 +56,7 @@ public sealed class PanelEdgeTests
         using var b = new WindowFixture(client.Folder, folder.Path);
         await b.Open("plain");
         b.Editor.Selection = [b.State.Objects[0].Id];
+        Dispatcher.UIThread.RunJobs(); // its fields push Layers down
         var between = Tab(b, PanelKind.Layers).TranslatePoint(new(60, 0), b.Window)!.Value;
         foreach (var (from, by) in ((Point, Point)[])[(SideEdge(b), new(-100, 0)), (BottomEdge(b), new(0, -80)), (between, new(0, 40))])
         {

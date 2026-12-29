@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -18,7 +19,6 @@ public sealed partial class MainWindow : Window
     internal StatusLine Status { get; }
     internal MapInfo Info { get; }
     internal ShownLayers Layers { get; } = new();
-    internal (CheckBox Box, MapLayers Layer)[] LayerBoxes { get; }
     internal Workspaces Workspaces { get; }
     internal WindowKeys Keys { get; }
     internal Commands Commands { get; }
@@ -51,6 +51,7 @@ public sealed partial class MainWindow : Window
         this.settings = settings;
         Dialogs = dialogs;
         InitializeComponent();
+        Area.Panels.Single(p => p.Kind == PanelKind.Layers).Tools = LayerPanel.HeadTools;
         WindowPlace.Take(this, settings);
         Workspaces = new(Area, Path.Combine(Path.GetDirectoryName(settings.File)!, "panels.json"), Height);
         Status = new(this);
@@ -62,13 +63,9 @@ public sealed partial class MainWindow : Window
         Installing = new(this, new MessageBar(Bar, BarText, BarButton, BarClose, Commands));
         Painting = new(PaintOptions, Textures, Slow);
         Importing = new(this);
-        Backgrounds = new(BackgroundPanel, this);
+        Backgrounds = new(LayerPanel, this);
         ToolChoice = new(this);
         Edits = new(this);
-        LayerBoxes = [(BackgroundsBox, MapLayers.Backgrounds), (GroundBox, MapLayers.Ground), (LyingBox, MapLayers.Lying),
-            (StandingBox, MapLayers.Standing), (GridBox, MapLayers.Grid), (BlockedBox, MapLayers.Blocked), (HeightsBox, MapLayers.Heights),
-            (GroundTypesBox, MapLayers.GroundTypes), (ExitsBox, MapLayers.Exits), (EffectsBox, MapLayers.Effects),
-            (SoundsBox, MapLayers.Sounds)];
         Popups = new(this, new WindowActs(this, acts));
         Join();
         JoinPanels();
@@ -80,13 +77,6 @@ public sealed partial class MainWindow : Window
     {
         Layers.Changed += ShowLayers;
         ShowLayers();
-        foreach (var (box, layer) in LayerBoxes)
-            box.IsCheckedChanged += (_, _) =>
-            {
-                if (box.IsChecked != Layers.On.HasFlag(layer))
-                    Layers.Switch(layer);
-            };
-        MovingBox.IsCheckedChanged += (_, _) => View.Moving = MovingBox.IsChecked == true;
         Overview.View = View;
         Area.Home = View;
         Area.Changing += Finish;
@@ -120,10 +110,18 @@ public sealed partial class MainWindow : Window
     private void JoinPanels()
     {
         Maps.Picked += async item => await Projects.Pick(item);
-        foreach (var panel in (Control[])[Properties, BackgroundPanel])
+        LayerPanel.Shown = Layers;
+        LayerPanel.ToolWanted += kind =>
+        {
+            if (Open is null)
+                Hint(ActList.NoMap);
+            else
+                ToolChoice.TakeByHand(kind);
+        };
+        foreach (var panel in (Control[])[Properties, LayerPanel, LayerPanel.HeadTools])
             panel.AddHandler(PointerPressedEvent, (_, e) =>
             {
-                if (!Slow.Runs)
+                if (!Slow.Runs || (e.Source as Visual)?.FindAncestorOfType<CheckBox>(true) is not null) // what is shown can change
                     return;
                 e.Handled = true;
                 Hint(ActList.StillBusy);
@@ -202,28 +200,38 @@ public sealed partial class MainWindow : Window
     {
         Properties.Editor = map.Editor;
         Things.Map = map.State;
-        BackgroundPanel.PieceSize = map.Project.Info.PieceSize;
-        BackgroundPanel.Files = map.Files;
-        BackgroundPanel.Map = map.State;
+        LayerPanel.PieceSize = map.Project.Info.PieceSize;
+        LayerPanel.Files = map.Files;
+        LayerPanel.Map = map.State;
         Painting.Map = map;
         map.Tools.Cells.Picked += CellOptions.Choose;
         map.Tools.Wait = () => Slow.Runs;
         map.Tools.Stopped += () => ToolChoice.Choose(ToolKind.Select);
         map.Tools.Beginning += () =>
         {
+            LayerPanel.LetGo();
             Layers.ShowFor(map.Tools.Kind); // it may have been hidden since the tool was taken
             if (map.Tools.Place.Thing is { } thing)
                 Layers.Show(thing);
         };
-        bool any = false;
+        var before = map.Editor.Selection;
         map.Edited += () =>
         {
-            Things.Map = BackgroundPanel.Map = map.State;
+            Things.Map = map.State;
+            if (!map.Editor.Busy)
+            {
+                LayerPanel.Map = map.State;
+                ToolChoice.ShowLayer();
+            }
+            var now = map.Editor.Selection;
+            if (now == before)
+                return;
+            if (!now.IsEmpty)
+                LayerPanel.LetGo();
             // when something gets selected its fields come to the front, but only then
-            bool now = !map.Editor.Selection.IsEmpty;
-            if (now && !any && map.Tools.Kind < ToolKind.Paint)
+            if (!now.IsEmpty && before.IsEmpty && map.Tools.Kind < ToolKind.Paint)
                 Workspaces.Reveal(PanelKind.Properties, open: false);
-            any = now;
+            before = now;
         };
     }
 
@@ -235,8 +243,8 @@ public sealed partial class MainWindow : Window
         Keys.ReleaseArrows();
         Painting.Map = null;
         Properties.Editor = null;
-        Things.Map = BackgroundPanel.Map = null;
-        BackgroundPanel.Files = null;
+        Things.Map = LayerPanel.Map = null;
+        LayerPanel.Files = null;
         Things.PutAway();
         Layers.Forget();
         View.Map = null;
@@ -251,7 +259,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>With a map open they also have the pictures of its project.</summary>
-    internal void ShowPictures() => Things.Pictures = Textures.Pictures = BackgroundPanel.Pictures = Properties.Pictures =
+    internal void ShowPictures() => Things.Pictures = Textures.Pictures = LayerPanel.Pictures = Properties.Pictures =
         PaintOptions.Pictures = Open?.Thumbnails ?? Client?.Pictures;
 
     /// <summary>Ends what the user is in the middle of: a field being typed in, held arrow keys, a mouse action.</summary>
@@ -261,21 +269,13 @@ public sealed partial class MainWindow : Window
             View.Focus();
         Keys.ReleaseArrows();
         Open?.Tools.Finish();
-        BackgroundPanel.Finish();
-    }
-
-    internal void ShowBackgrounds()
-    {
-        Workspaces.Reveal(PanelKind.Layers, open: true);
-        RightTabs.SelectedItem = BackgroundsTab;
+        LayerPanel.Finish();
     }
 
     private void ShowLayers()
     {
         View.Layers = MapLayers.Edge | Layers.On;
         View.Hidden = Layers.Hidden;
-        foreach (var (box, layer) in LayerBoxes)
-            box.IsChecked = Layers.On.HasFlag(layer);
         Edits.LetGoOfHidden();
     }
 
@@ -325,7 +325,7 @@ public sealed partial class MainWindow : Window
     private void Remember()
     {
         Layers.On = settings.Layers;
-        MovingBox.IsChecked = settings.Moving;
+        View.Moving = settings.Moving;
         CellOptions.Settings = PaintOptions.Settings = settings;
         Things.Recent = settings.Recent;
         Textures.Recent = settings.RecentTextures;
@@ -334,7 +334,7 @@ public sealed partial class MainWindow : Window
     private void KeepSettings()
     {
         settings.Layers = Layers.Wanted;
-        settings.Moving = MovingBox.IsChecked == true;
+        settings.Moving = View.Moving;
         settings.Save();
         Workspaces.Save();
     }

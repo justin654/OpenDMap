@@ -7,7 +7,7 @@ using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
-/// <summary>What the View tab says about the open map, and the button for what is missing in it.</summary>
+/// <summary>What the panel Layers says about the open map, and the button for what is missing in it.</summary>
 internal sealed class MapInfo(TextBlock head, TextBlock text, Button missing)
 {
     private ImmutableArray<Placed> exits;

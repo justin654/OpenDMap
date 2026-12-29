@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using OpenDMap.App;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
+using OpenDMap.Rendering;
 using static OpenDMap.Tests.Hand;
 using static OpenDMap.Tests.PaintWindow;
 
@@ -172,12 +173,12 @@ public sealed class PaintWindowTests
     [Fact]
     public Task An_island_under_a_sky() => With("mud", async (b, _) =>
     {
-        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
-        b.Window.UpdateLayout();
+        Hand.Click(b.Window, b.Background());
         b.Press("DeleteBackground");
         await b.Ready();
         Assert.Empty(b.State.Layers);
-        b.Get<CheckBox>("BackgroundsBox").IsChecked = false;
+        b.Key(Key.D1, Shift);
+        Assert.False(b.Window.Layers.On.HasFlag(MapLayers.Backgrounds));
         b.Key(Key.B, Ctrl);
         var dialog = await b.Dialog<BackgroundDialog>();
         await Until(() => Read(dialog).Contains("sky"), "the backgrounds");
@@ -187,8 +188,8 @@ public sealed class PaintWindowTests
         Hand.Click(dialog, list.ContainerFromIndex(0)!, 2);
         await b.Ready();
         Assert.Equal("Add background", b.Editor.UndoName);
-        Assert.True(b.Get<CheckBox>("BackgroundsBox").IsChecked);
-        Assert.True(b.Get<BackgroundPanel>("BackgroundPanel").IsEffectivelyVisible);
+        Assert.True(b.Window.Layers.On.HasFlag(MapLayers.Backgrounds));
+        Assert.True(b.Background().IsEffectivelyVisible && b.Background().IsLit);
         b.Window.UpdateLayout();
         b.Key(Key.T);
         await b.Texture("Empty");
@@ -200,12 +201,13 @@ public sealed class PaintWindowTests
         b.Picture("job-island");
 
         // over the ground, faster, and gone again
+        Hand.Click(b.Window, b.Background()); // the tool has let go of it
         b.Press("BackgroundUp");
         Assert.Equal("Move background", b.Editor.UndoName);
         await b.Settled();
         b.Picture("job-island-over");
         b.Get<NumericUpDown>("SpeedAcross").Value = 60;
-        b.Get<BackgroundPanel>("BackgroundPanel").Finish();
+        b.Get<LayerPanel>("LayerPanel").Finish();
         Assert.Equal((60, "Background speed"), (b.State.Layers.Single().Info.MoveRateX, b.Editor.UndoName));
         b.Get<NumericUpDown>("MovesDown").Value = 25;
         b.Key(Key.S, Ctrl); // before saving, what still waits is done
@@ -237,14 +239,13 @@ public sealed class PaintWindowTests
     [Fact]
     public Task Effects_in_a_background_are_asked_about() => With("mud", async (b, _) =>
     {
-        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
         var fire = new Placed(Placed.NewId(), new EffectObject { Name = new(64, "fire"), X = 5, Y = 6 }.FitTo(b.State.Version));
         b.Editor.Apply("Add", s => s with { Layers = [.. s.Layers.Select(l => l with { Items = l.Items.Add(fire) })] });
         var before = b.State;
         (string, int, string)[] answers = [("Cancel", 2, "Add"), ("Keep them", 1, "Delete background"), ("Delete", 0, "Delete background")];
         foreach (var (answer, things, step) in answers)
         {
-            b.Window.UpdateLayout();
+            Hand.Click(b.Window, b.Background());
             b.Press("DeleteBackground");
             await Until(() => b.Window.OwnedWindows.Count == 1, "the question");
             var question = Child(b.Window);

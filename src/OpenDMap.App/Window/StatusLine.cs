@@ -25,7 +25,7 @@ internal sealed class StatusLine
         window.SizeButton.Click += (_, _) =>
         {
             window.Workspaces.Reveal(PanelKind.Layers, open: true);
-            window.RightTabs.SelectedItem = window.ViewTab;
+            window.InfoText.BringIntoView();
         };
         window.GoBox.KeyDown += (_, e) =>
         {

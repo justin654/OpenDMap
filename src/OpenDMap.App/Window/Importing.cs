@@ -79,7 +79,7 @@ internal sealed class Importing
             case ImportKind.Background:
                 map.Editor.Apply(step, s => LayerEdits.Add(WithAll(s), first.Files[0]));
                 window.Layers.Show(MapLayers.Backgrounds);
-                window.ShowBackgrounds();
+                window.Workspaces.Reveal(PanelKind.Layers, open: true);
                 break;
             case ImportKind.GroundPicture when map.Pixels is { } pixels:
                 window.Layers.Show(MapLayers.Ground);
@@ -101,7 +101,7 @@ internal sealed class Importing
     /// <summary>The likely kind for pictures dropped here.</summary>
     private static ImportKind KindAt(object? place) => place is not Visual at ? ImportKind.Object
         : at.FindAncestorOfType<TexturePanel>(true) is not null ? ImportKind.Texture
-        : at.FindAncestorOfType<BackgroundPanel>(true) is not null ? ImportKind.Background : ImportKind.Object;
+        : at.FindAncestorOfType<LayerPanel>(true) is not null ? ImportKind.Background : ImportKind.Object;
 
     /// <summary>The likely kind with the panels that can be seen.</summary>
     private ImportKind KindNow => window.Workspaces.InFront(PanelKind.Textures) ? ImportKind.Texture : ImportKind.Object;

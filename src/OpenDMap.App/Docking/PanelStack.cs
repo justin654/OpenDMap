@@ -159,7 +159,13 @@ internal sealed class PanelStack : Panel
         if (sideBySide) // else the headers are line enough
             edge.Child = new Border { Width = 1, Background = Colours.Line };
         double[] before = [];
-        edge.Began += () => before = sizes;
+        edge.Began += () =>
+        {
+            before = [.. sizes];
+            // the last one takes what nobody wanted, or all would grow as soon as they have sizes
+            if (!sideBySide && Enumerable.Range(0, views.Length).LastOrDefault(CanChange, -1) is var last and >= 0)
+                before[last] += Math.Max(0, Room.Height - whole.Sum());
+        };
         edge.Moved += by =>
         {
             if (Beside(index) is not var (first, second))

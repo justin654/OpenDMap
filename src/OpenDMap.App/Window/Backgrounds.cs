@@ -9,7 +9,7 @@ internal sealed class Backgrounds
 {
     private readonly MainWindow window;
 
-    public Backgrounds(BackgroundPanel panel, MainWindow window)
+    public Backgrounds(LayerPanel panel, MainWindow window)
     {
         this.window = window;
         panel.AddWanted += () => window.Commands.Run(Add);
@@ -39,7 +39,7 @@ internal sealed class Backgrounds
     {
         if (await Pick("Add background") is not { } file)
             return;
-        window.ShowBackgrounds();
+        window.Workspaces.Reveal(PanelKind.Layers, open: true);
         window.Layers.Show(MapLayers.Backgrounds);
         Edit("Add background", s => LayerEdits.Add(s, file));
     }

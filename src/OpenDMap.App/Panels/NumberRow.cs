@@ -16,9 +16,10 @@ public sealed class NumberRow : StackPanel
     /// <summary>How far the mouse has to go before it drags, and how far for each step.</summary>
     private const double Slack = 3, Stride = 2;
 
-    private readonly TextBlock name = new()
+    private readonly TextBlock name = new() { Classes = { "dim" } };
+    private readonly Border grip = new()
     {
-        Classes = { "dim" }, Background = Brushes.Transparent, Padding = new(0, 4), Cursor = new(StandardCursorType.SizeWestEast),
+        Background = Brushes.Transparent, Padding = new(0, 4), Cursor = new(StandardCursorType.SizeWestEast),
         VerticalAlignment = VerticalAlignment.Center,
     };
     private readonly Slider? slider;
@@ -27,7 +28,8 @@ public sealed class NumberRow : StackPanel
     private decimal? before;
     private bool dragged, twice;
 
-    public NumberRow(string text, NumberBox box, bool withSlider)
+    /// <param name="icon">Stands there in place of the name.</param>
+    public NumberRow(string text, NumberBox box, bool withSlider, Geometry? icon = null)
     {
         Box = box;
         Orientation = Orientation.Horizontal;
@@ -37,14 +39,18 @@ public sealed class NumberRow : StackPanel
         box.VerticalAlignment = VerticalAlignment.Center;
         box.TextAlignment = TextAlignment.Right;
         box.Entered += () => Entered?.Invoke();
-        AutomationProperties.SetLabeledBy(box, name);
-        Children.Add(name);
+        if (icon is null)
+            AutomationProperties.SetLabeledBy(box, name);
+        else
+            AutomationProperties.SetName(box, text);
+        grip.Child = icon is null ? name : new Icon { Data = icon };
+        Children.Add(grip);
         if (withSlider)
             Children.Add(slider = SliderFor(box));
         Children.Add(box);
-        name.PointerPressed += Grab;
-        name.PointerMoved += Drag;
-        name.PointerCaptureLost += (_, _) => LetGo();
+        grip.PointerPressed += Grab;
+        grip.PointerMoved += Drag;
+        grip.PointerCaptureLost += (_, _) => LetGo();
     }
 
     public NumberBox Box { get; }
@@ -82,7 +88,7 @@ public sealed class NumberRow : StackPanel
         from = e.GetPosition(this).X;
         before = Box.Value;
         held = e.Pointer;
-        held.Capture(name);
+        held.Capture(grip);
         TopLevel.GetTopLevel(this)?.AddHandler(KeyDownEvent, OnKey, RoutingStrategies.Tunnel);
     }
 

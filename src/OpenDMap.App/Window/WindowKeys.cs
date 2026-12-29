@@ -154,7 +154,8 @@ internal sealed class WindowKeys
     }
 
     /// <summary>
-    /// Ends one thing at a time: slow work, a mouse action, typing, placing, the stamp in the hand, and last the selection.
+    /// Ends one thing at a time: slow work, a mouse action, typing, placing, the stamp in the hand, the selection, and
+    /// last the background that is chosen.
     /// </summary>
     private void Escape(bool typing)
     {
@@ -172,7 +173,10 @@ internal sealed class WindowKeys
         else if (window.Open is { } map)
         {
             window.Finish();
-            map.Editor.Selection = [];
+            if (!map.Editor.Selection.IsEmpty)
+                map.Editor.Selection = [];
+            else if (window.LayerPanel.LetGo())
+                window.View.Focus();
         }
     }
 }

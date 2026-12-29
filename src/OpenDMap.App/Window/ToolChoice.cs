@@ -3,6 +3,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
+using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
@@ -83,6 +84,7 @@ internal sealed class ToolChoice
 
     private void Taken()
     {
+        window.LayerPanel.LetGo();
         window.Layers.ShowFor(window.Open?.Tools.Kind ?? ToolKind.View);
         window.Painting.Taken();
         Show();
@@ -90,6 +92,21 @@ internal sealed class ToolChoice
         window.View.MoveTool(KeyModifiers.None);
         window.Hint(null); // the last message is out of date
     }
+
+    /// <summary>The layer of the tool, or of what is in the hand or selected. None for several.</summary>
+    private MapLayers LayerInHand()
+    {
+        if (window.Open?.Tools is not { } tools)
+            return MapLayers.None;
+        if (tools.Place.Thing is { } thing)
+            return ShownLayers.LayerOf(thing);
+        if (tools.Kind is not (ToolKind.Select or ToolKind.Place))
+            return ShownLayers.LayerOf(tools.Kind);
+        var layers = tools.Selected().Select(p => ShownLayers.LayerOf(p.Thing)).Distinct().Take(2).ToArray();
+        return layers is [var one] ? one : MapLayers.None;
+    }
+
+    public void ShowLayer() => window.LayerPanel.InHand = LayerInHand();
 
     public void Show()
     {
@@ -121,6 +138,7 @@ internal sealed class ToolChoice
             ToolKind.Paint => window.PaintOptions.Hint,
             _ => window.CellOptions.Hint,
         };
+        ShowLayer();
         window.UpdateActs();
     }
 

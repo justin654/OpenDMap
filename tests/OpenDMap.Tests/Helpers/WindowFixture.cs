@@ -274,6 +274,13 @@ internal sealed class WindowFixture : IDisposable
         return Get<PropertyPanel>("Properties").GetVisualDescendants().OfType<TextBox>().ElementAt(which);
     }
 
+    /// <summary>The row of the background that is the furthest back.</summary>
+    public LayerRow Background()
+    {
+        Window.UpdateLayout();
+        return Get<LayerPanel>("LayerPanel").GetVisualDescendants().OfType<LayerRow>().Last(r => r.Item != 0);
+    }
+
     public void Type(string box, string text)
     {
         Window.UpdateLayout();

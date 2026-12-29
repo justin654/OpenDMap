@@ -106,6 +106,13 @@
     <Setter Property="Foreground" Value="{x:Static app:Colours.TextOff}" />
   </Style>
 
+  <!-- in and below a panel -->
+  <Style Selector="Button.icon.small">
+    <Setter Property="Height" Value="24" />
+    <Setter Property="MinWidth" Value="24" />
+    <Setter Property="Padding" Value="4,0" />
+  </Style>
+
   <!-- in the line at the bottom -->
   <Style Selector="Button.low">
     <Setter Property="Height" Value="20" />
@@ -158,6 +165,57 @@
   </Style>
   <Style Selector="CheckBox">
     <Setter Property="MinHeight" Value="24" />
+  </Style>
+
+  <!-- shows or hides a layer -->
+  <Style Selector="CheckBox.eye">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Focusable" Value="False" />
+    <Setter Property="Foreground" Value="{x:Static app:Colours.Text}" />
+    <Setter Property="ToolTip.ShowDelay" Value="500" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="Transparent">
+          <app:Icon Data="{x:Static app:Icons.Seen}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="CheckBox.eye:unchecked">
+    <Setter Property="Foreground" Value="{x:Static app:Colours.TextOff}" />
+  </Style>
+  <Style Selector="CheckBox.eye:unchecked /template/ app|Icon">
+    <Setter Property="Data" Value="{x:Static app:Icons.Hidden}" />
+  </Style>
+  <Style Selector="CheckBox.eye:pointerover">
+    <Setter Property="Foreground" Value="{x:Static app:Colours.White}" />
+  </Style>
+
+  <Style Selector=":is(Border).layer">
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="4,0,11,0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1,0" />
+    <Setter Property="ToolTip.ShowDelay" Value="500" />
+    <Setter Property="TextElement.Foreground" Value="{x:Static app:Colours.Text}" />
+  </Style>
+  <Style Selector=":is(Border).layer.takes:pointerover">
+    <Setter Property="Background" Value="{x:Static app:Colours.Hover}" />
+  </Style>
+  <Style Selector=":is(Border).layer.hidden app|ThumbnailBox">
+    <Setter Property="Opacity" Value="0.4" />
+  </Style>
+  <Style Selector=":is(Border).layer.lit">
+    <Setter Property="Background" Value="{x:Static app:Colours.Chosen}" />
+    <Setter Property="TextElement.Foreground" Value="{x:Static app:Colours.White}" />
+  </Style>
+  <Style Selector=":is(Border).layer.lit TextBlock.dim">
+    <Setter Property="Foreground" Value="{x:Static app:Colours.White}" />
+  </Style>
+  <Style Selector=":is(Border).foot">
+    <Setter Property="Padding" Value="12,8" />
+    <Setter Property="BorderBrush" Value="{x:Static app:Colours.Line}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
   </Style>
 
   <!-- of a panel, or of several with their tabs -->

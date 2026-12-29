@@ -70,7 +70,7 @@ internal sealed class Clients(MainWindow window, Settings settings)
         {
             window.Things.Problem = problem;
             window.Things.Library = found;
-            window.BackgroundPanel.Library = found;
+            window.LayerPanel.Library = found;
         }
     }
 
@@ -104,7 +104,7 @@ internal sealed class Clients(MainWindow window, Settings settings)
         Open = null;
         window.Things.Library = null;
         window.Things.Problem = null;
-        window.BackgroundPanel.Library = null;
+        window.LayerPanel.Library = null;
         window.Textures.Problem = null;
         window.Painting.Textures = null;
         window.Painting.Forget();

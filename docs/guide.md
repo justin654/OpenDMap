@@ -87,13 +87,13 @@ Press Ctrl+P and choose:
 
 1. **File**, **New map…**, with the ground **Empty**. Or make holes in a map with **Paint** and **Empty**.
 2. Paint the island.
-3. In the panel **Layers**, open **Backgrounds**, then **Add…**. Choose a sky, or **Import…** for a picture of your own.
+3. In the panel **Layers**, press **+**. Choose a sky, or **Import…** for a picture of your own.
 4. **Map**, **Block where there is no ground** (Ctrl+K), so that nobody walks on the sky.
 
-**Speed** says how fast the background goes along when the view moves: 100 is as fast as the ground, less looks further away.
-**Moves** lets it drift by itself.
+Click a background in **Layers** for its numbers. **Speed** says how fast it goes along when the view moves: 100 is as fast as the
+ground, less looks further away. **Moves** lets it drift by itself.
 
-In the list the front one is on top. Move a background above **Ground** to lay it over the ground.
+In the list the front one is on top. Drag a background above **Ground** to lay it over the ground.
 
 ## Blocked cells, heights and ground types
 

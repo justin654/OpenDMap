@@ -185,14 +185,12 @@ public sealed class PaintStripTests
         await b.Texture("Original");
         Assert.Equal("Original", ToolTip.GetTip(b.Get<Control>("Swatch")));
         b.Size(920, 520);
-        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
         b.Window.Area.Change(layout => layout.SetSize(PanelSide.Right, 0, PanelLimits.LeastSide));
         b.Window.UpdateLayout();
-        b.Picture("backgrounds-narrow");
-        var layers = b.Get<TabControl>("RightTabs");
+        b.Picture("layers-narrow");
+        var layers = b.Get<LayerPanel>("LayerPanel");
         Assert.InRange(layers.Bounds.Width, 200, PanelLimits.LeastSide);
         AssertWhole(layers);
-        Assert.Single(layers.GetLogicalChildren().OfType<TabItem>().Select(t => t.Bounds.Top).Distinct());
     });
 
     [Fact]

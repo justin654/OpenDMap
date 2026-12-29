@@ -27,7 +27,8 @@ public sealed class PanelDragTests
 
         Drop(b, Grip(b, layers), new(Map(b).Left + 20, 400));
         Assert.Equal("Left Layers  Right SmallMap / Properties" + Below, Area(b).Layout.ToString());
-        Assert.Equal(new(44, 72, 307, 764), Place(b, Group(b, layers)));
+        var place = Place(b, Group(b, layers));
+        Assert.Equal((new(44, 72), 307), (place.Position, place.Width));
 
         var browser = Place(b, Group(b, PanelKind.Library));
         Drop(b, Grip(b, layers), browser.Center + new Point(150, 30));

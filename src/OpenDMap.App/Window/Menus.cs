@@ -47,4 +47,7 @@ internal static class Menus
         ("Window", ["Small map", "Properties", "Layers", "History", "Textures", "Library", "Maps"]),
         ("Help", ["Guide", "About"]),
     ];
+
+    /// <summary>What the entry for this act says.</summary>
+    public static string TextOf(Act act) => All.SelectMany(m => m.Entries).First(e => e.TrimEnd('…') == act.Name);
 }

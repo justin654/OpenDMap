@@ -187,10 +187,7 @@ public sealed class MenuTests
             Assert.Equal((false, "Still busy"), (b.Entry(text).IsEnabled, ToolTip.GetTip(b.Entry(text))));
         b.Key(Key.Escape);
         await Gone(b);
-        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
-        b.Window.UpdateLayout();
-        var list = b.Get<ListBox>("BackgroundList");
-        list.ContainerFromIndex(list.SelectedIndex)!.Focus();
+        Assert.True(b.Get<LayerPanel>("LayerPanel").GetLogicalDescendants().OfType<LayerRow>().Last().Focus());
         b.Key(Key.Up, Alt);
         Assert.Equal("Still busy", b.Hint);
         Assert.Same(before, b.State);
@@ -277,10 +274,11 @@ public sealed class MenuTests
         b.Press("SaveButton");
         await b.Ready();
         Assert.Equal(($"plain - {folder}", "Saved"), Said());
-        b.Get<TabItem>("BackgroundsTab").IsSelected = true;
         Assert.Equal($"{b.State.Cells.Width} × {b.State.Cells.Height}", b.Get<Button>("SizeButton").Content);
         b.Press("SizeButton");
-        Assert.True(b.Get<TabItem>("ViewTab").IsSelected);
+        b.Window.UpdateLayout();
+        var (info, list) = (b.Get<TextBlock>("InfoText"), b.Get<LayerPanel>("LayerPanel"));
+        Assert.True(new Rect(list.Bounds.Size).Contains(info.TranslatePoint(new(), list)!.Value), "what is said about the map");
 
         (string?, string?) Said() => (b.Get<TextBlock>("TitleText").Text, b.Get<TextBlock>("SavedText").Text);
     });

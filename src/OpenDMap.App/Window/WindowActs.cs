@@ -136,7 +136,7 @@ internal sealed class WindowActs
         {
             IsOn = () => window.Workspaces.InFront(p.Kind),
         }),
-        .. window.BackgroundPanel.Acts().Select(a => a with { WhyNot = () => NoOpenMap() ?? a.WhyNot() }),
+        .. window.LayerPanel.Acts().Select(a => a with { WhyNot = () => NoOpenMap() ?? a.WhyNot() }),
     ];
 
     private IEnumerable<Act> Recent() => window.Clients.Before.Select(folder => new Act("File", folder, NoOther,
@@ -173,16 +173,19 @@ internal sealed class WindowActs
         Dictionary<MapLayers, string> keys = new()
         {
             [MapLayers.Grid] = "R", [MapLayers.Blocked] = "B", [MapLayers.Heights] = "E", [MapLayers.GroundTypes] = "G",
-            [MapLayers.Backgrounds] = "D1", [MapLayers.Ground] = "D2", [MapLayers.Lying] = "D3", [MapLayers.Standing] = "D4",
+            [MapLayers.Ground] = "D2", [MapLayers.Lying] = "D3", [MapLayers.Standing] = "D4",
             [MapLayers.Exits] = "D6", [MapLayers.Effects] = "D7", [MapLayers.Sounds] = "D8",
         };
-        foreach (var (box, layer) in window.LayerBoxes)
-            Switch(box, keys[layer], () => window.Layers.Switch(layer), () => window.Layers.On.HasFlag(layer));
-        Switch(window.MovingBox, "D5", () => window.MovingBox.IsChecked = !view.Moving, () => view.Moving);
+        foreach (var (eye, layer) in window.LayerPanel.Eyes)
+            Layer(eye, (string)eye.Content!, layer, keys[layer]);
+        Layer(null, "Backgrounds", MapLayers.Backgrounds, "D1");
+        Switch(null, "Animate", () => view.Moving = !view.Moving, "D5", () => view.Moving);
 
         Act Zooming(Control control, string name, Action action, string keys) =>
             acts.Add(control, "View", name, NoMap, action, keys, inDrag: true, notInLists: true);
-        void Switch(CheckBox box, string key, Action action, Func<bool> isOn) =>
-            acts.Add(box, "View", (string)box.Content!, () => null, action, "Shift+" + key, isOn: isOn);
+        void Layer(CheckBox? eye, string name, MapLayers layer, string key) =>
+            Switch(eye, name, () => window.Layers.Switch(layer), key, () => window.Layers.On.HasFlag(layer));
+        void Switch(CheckBox? eye, string name, Action action, string key, Func<bool> isOn) =>
+            acts.Add(eye, "View", name, () => null, action, "Shift+" + key, isOn: isOn);
     }
 }

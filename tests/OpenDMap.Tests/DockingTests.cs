@@ -86,11 +86,11 @@ public sealed class DockingTests
         Drag(Bottom(), 0, 500);
         Assert.Equal([220, 138], Sizes());
 
-        double before = Group(b, PanelKind.Properties).Bounds.Height, whole = before + Group(b, PanelKind.Layers).Bounds.Height;
+        double before = Group(b, PanelKind.Properties).Bounds.Height;
         Drag(Tab(b, PanelKind.Layers).TranslatePoint(new(60, 0), b.Window)!.Value, 0, 40);
         b.Window.UpdateLayout();
         Assert.Equal(before + 40, Group(b, PanelKind.Properties).Bounds.Height, 1.0);
-        Assert.Equal(whole, Group(b, PanelKind.Properties).Bounds.Height + Group(b, PanelKind.Layers).Bounds.Height, 1.0);
+        Assert.Equal(b.Get<Border>("StatusBar").Bounds.Top, Place(b, Group(b, PanelKind.Layers)).Bottom, 1.0); // it takes the rest
         Assert.Null(Area(b).Layout.Right[0].Groups[0].Size);
         return Task.CompletedTask;
     });
