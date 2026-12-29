@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -191,20 +192,44 @@ public sealed class PaintHabitTests
     });
 
     [Fact]
+    public Task The_search_in_the_header_has_the_keys_while_one_types() => With("blend", (b, _) =>
+    {
+        b.Key(Key.T);
+        var panel = b.Get<TexturePanel>("Textures");
+        foreach (string text in (string[])["road", "gra"])
+        {
+            b.Key(Key.F, Ctrl);
+            b.Window.KeyTextInput(text);
+        }
+        b.Window.UpdateLayout();
+        Assert.Equal(["Empty", "Original", "grass000"], Browser.Names(panel));
+        b.Window.Workspaces.Reveal(PanelKind.Library, open: false); // the program doesn't take it away
+        Assert.True(b.InFront(PanelKind.Textures));
+        Hand.Click(b.Window, panel.Tools.Search);
+        b.Key(Key.B);
+        Assert.Equal(ToolKind.Paint, b.Map.Tools.Kind);
+        b.Key(Key.Escape);
+        b.Key(Key.B);
+        Assert.Equal(ToolKind.Blocked, b.Map.Tools.Kind);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task A_scrolled_list_waits_with_what_was_used() => With("blend", async (b, _) =>
     {
         b.Key(Key.T);
         await b.Texture("grass000");
         b.Click(b.At(6, 14));
         await b.Texture("road000");
-        b.Size(620, 760); // so that there is something to scroll
-        var list = b.Get<TexturePanel>("Textures").GetVisualDescendants().OfType<ListBox>().Single();
-        list.Scroll!.Offset = new(0, 10);
+        b.Get<TexturePanel>("Textures").TileSize = 160; // so that there is something to scroll
+        b.Size(620, 760);
+        var list = Browser.Grid(b.Get<TexturePanel>("Textures"));
+        list.Offset = new(0, 10);
         b.Window.UpdateLayout();
-        Assert.Equal(10, list.Scroll.Offset.Y);
+        Assert.Equal(10, list.Offset.Y);
         b.Click(b.At(6, 14));
-        Assert.Equal(10, list.Scroll.Offset.Y);
-        list.Scroll.Offset = default;
+        Assert.Equal(10, list.Offset.Y);
+        list.Offset = default;
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
         b.Window.UpdateLayout();
         Assert.Equal("road000", First(b));
@@ -213,12 +238,10 @@ public sealed class PaintHabitTests
     private static string? First(WindowFixture b)
     {
         var panel = b.Get<TexturePanel>("Textures");
-        panel.GetVisualDescendants().OfType<ListBox>().Single().Scroll!.Offset = default;
+        Browser.Grid(panel).Offset = default;
         Dispatcher.UIThread.RunJobs();
         b.Window.UpdateLayout();
-        var squares = panel.GetVisualDescendants().OfType<Control>()
-            .Where(c => c.IsEffectivelyVisible).Select(c => ToolTip.GetTip(c) as string).Where(t => t is not null).ToArray();
-        return squares[Array.IndexOf(squares, "Original") + 1];
+        return Browser.Names(panel)[2];
     }
 
     [Fact]

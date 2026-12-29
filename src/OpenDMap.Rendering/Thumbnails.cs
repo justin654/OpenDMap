@@ -13,8 +13,10 @@ public sealed record Thumbnail(int Width, int Height, byte[] Pixels);
 public sealed partial class Thumbnails(GameFiles files) : IDisposable
 {
     /// <summary>The longer side at most; smaller pictures keep their size.</summary>
-    public const int Size = 96;
-    private const int Kept = 1000, Workers = 2;
+    public const int Size = 96, Large = 2 * Size;
+    private const int Workers = 2;
+    /// <summary>In pixels, so that large ones don't take more memory: a thousand small ones.</summary>
+    private const long Kept = 1000 * Size * Size;
 
     private sealed record Request(object Key, Func<Thumbnail?> Make, TaskCompletionSource<Thumbnail?> Answer);
 
@@ -22,14 +24,15 @@ public sealed partial class Thumbnails(GameFiles files) : IDisposable
     private readonly Stack<Request> waiting = new();
     private readonly Dictionary<object, (Thumbnail Picture, long Used)> kept = [];
     private readonly HashSet<Task> workers = [];
-    private long uses;
+    private long uses, pixels;
     private bool closed;
 
     /// <summary>Goes only by the item's Kind, Table and Name. Null if it can't be shown.</summary>
-    public Task<Thumbnail?> Get(LibraryItem item, CancellationToken stop) =>
-        Ask((item.Kind, GameText.PathKey(item.Table), GameText.PathKey(item.Name)), () => Make(item), stop);
+    public Task<Thumbnail?> Get(LibraryItem item, CancellationToken stop, int size = Size) =>
+        Ask((item.Kind, GameText.PathKey(item.Table), GameText.PathKey(item.Name), size), () => Make(item, size), stop);
 
-    public Task<Thumbnail?> GetPicture(string path, CancellationToken stop) => Ask(GameText.PathKey(path), () => MakePicture(path), stop);
+    public Task<Thumbnail?> GetPicture(string path, CancellationToken stop, int size = Size) =>
+        Ask((GameText.PathKey(path), size), () => MakePicture(path, size), stop);
 
     /// <summary>A whole .pul or .pux, clear where nothing lies.</summary>
     public Task<Thumbnail?> GetGround(string path, int pieceSize, CancellationToken stop) =>
@@ -66,6 +69,21 @@ public sealed partial class Thumbnails(GameFiles files) : IDisposable
         return known.Picture;
     }
 
+    private void Keep(object key, Thumbnail picture)
+    {
+        Drop(key); // two may have made the same
+        kept[key] = (picture, ++uses);
+        pixels += picture.Width * picture.Height;
+        while (pixels > Kept)
+            Drop(kept.MinBy(k => k.Value.Used).Key);
+    }
+
+    private void Drop(object key)
+    {
+        if (kept.Remove(key, out var old))
+            pixels -= old.Picture.Width * old.Picture.Height;
+    }
+
     private void Work(Task self)
     {
         while (true)
@@ -98,11 +116,7 @@ public sealed partial class Thumbnails(GameFiles files) : IDisposable
             }
             if (picture is not null)
                 lock (gate)
-                {
-                    kept[next.Key] = (picture, ++uses);
-                    if (kept.Count > Kept)
-                        kept.Remove(kept.MinBy(k => k.Value.Used).Key);
-                }
+                    Keep(next.Key, picture);
             next.Answer.TrySetResult(picture);
         }
     }

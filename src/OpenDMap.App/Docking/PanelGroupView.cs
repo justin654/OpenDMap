@@ -43,7 +43,7 @@ internal sealed class PanelGroupView : DockPanel
         Head = new()
         {
             Classes = { "header" },
-            Child = new HeadLine { Children = { new DockPanel { Children = { fold, strip } }, tools } },
+            Child = new HeadLine(new DockPanel { Children = { fold, strip } }, tools),
         };
         Head.Classes.Set("single", IsAlone);
         Head.AddHandler(PointerPressedEvent, OnPressed, handledEventsToo: true);
@@ -164,21 +164,34 @@ internal sealed class PanelGroupView : DockPanel
 /// <summary>Tabs at the left, tools at the right; the tools go below if there is no room beside them.</summary>
 internal sealed class HeadLine : Panel
 {
+    private readonly Control tabs;
+    private readonly Slot tools;
+    private bool below;
+
+    public HeadLine(Control tabs, Slot tools)
+    {
+        (this.tabs, this.tools) = (tabs, tools);
+        Children.AddRange([tabs, tools]);
+    }
+
     protected override Size MeasureOverride(Size available)
     {
-        var (tabs, tools) = (Children[0], Children[1]);
-        tools.Measure(available);
         tabs.Measure(available);
-        bool below = tabs.DesiredSize.Width + tools.DesiredSize.Width > available.Width;
+        tools.Measure(available);
+        double beside = available.Width - tabs.DesiredSize.Width;
+        below = tools.DesiredSize.Width > beside;
+        if (below && tools.Shown is { MinWidth: > 0 and var least, Margin: var margin } && least + margin.Left + margin.Right <= beside)
+        {
+            below = false; // they can be narrower
+            tools.Measure(available.WithWidth(beside));
+        }
         return new(available.Width, below ? tabs.DesiredSize.Height + tools.DesiredSize.Height
             : Math.Max(tabs.DesiredSize.Height, tools.DesiredSize.Height));
     }
 
     protected override Size ArrangeOverride(Size final)
     {
-        var (tabs, tools) = (Children[0], Children[1]);
         var size = tools.DesiredSize;
-        bool below = tabs.DesiredSize.Width + size.Width > final.Width;
         double top = below ? tabs.DesiredSize.Height : 0;
         tabs.Arrange(new(0, 0, final.Width, below ? top : final.Height));
         tools.Arrange(new(final.Width - size.Width, top, size.Width, final.Height - top));

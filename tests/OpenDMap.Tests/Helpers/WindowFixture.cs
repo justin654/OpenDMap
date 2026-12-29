@@ -247,17 +247,7 @@ internal sealed class WindowFixture : IDisposable
     {
         var panel = Get<TexturePanel>("Textures");
         await Until(() => panel.Textures is not null, "the textures");
-        Window.UpdateLayout();
-        var list = panel.GetVisualDescendants().OfType<ListBox>().Single();
-        for (int line = 0; Shown() is null && line < list.ItemCount; line++)
-        {
-            list.ScrollIntoView(line);
-            Window.UpdateLayout();
-        }
-        Hand.Click(Window, Shown() ?? throw new InvalidOperationException("There is no texture " + name));
-
-        Control? Shown() => panel.GetVisualDescendants().OfType<Control>()
-            .FirstOrDefault(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) as string == name);
+        Hand.Click(Window, Browser.Find(Window, panel, name));
     }
 
     /// <summary>Chooses a map in the list, whatever the window is doing.</summary>

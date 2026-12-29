@@ -130,7 +130,7 @@
             <app:HistoryList x:Name="History" />
           </app:DockedPanel>
           <app:DockedPanel Kind="Textures" Title="Textures" Least="110">
-            <app:TexturePanel x:Name="Textures" Margin="12,8" />
+            <app:TexturePanel x:Name="Textures" />
           </app:DockedPanel>
           <app:DockedPanel Kind="Library" Title="Library" Least="110">
             <app:LibraryPanel x:Name="Things" Margin="12,8" />

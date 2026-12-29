@@ -45,6 +45,8 @@ public sealed class Settings
     public bool StampGround { get; set; } = true;
     public bool StampCells { get; set; } = true;
     public bool StampThings { get; set; } = true;
+    /// <summary>How wide the pictures of textures and things are.</summary>
+    public double TileSize { get; set; } = TileGrid.UsualSide;
     /// <summary>What was painted with last, newest first, as <see cref="TexturePanel.KeyOf"/> gives it.</summary>
     public List<string> RecentTextures { get; set; } = [];
     /// <summary>What was placed last, newest first, as <see cref="LibraryPanel"/> gives it.</summary>

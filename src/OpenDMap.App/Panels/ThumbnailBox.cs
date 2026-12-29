@@ -8,14 +8,15 @@ using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
-/// <summary>A square with the small picture of a thing, which comes in a moment later.</summary>
+/// <summary>The small picture of a thing, which comes in a moment later.</summary>
 internal sealed class ThumbnailBox : Border
 {
     private readonly Image image = new() { Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly };
     private CancellationTokenSource stop = new();
 
-    /// <param name="full">The picture covers the whole square, as a texture does, and what doesn't fit is cut off.</param>
-    public ThumbnailBox(double size, bool full = false)
+    /// <param name="size">How wide and high it is. Without it, as large as there is room.</param>
+    /// <param name="full">The picture covers the whole box, as a texture does, and what doesn't fit is cut off.</param>
+    public ThumbnailBox(double size = double.NaN, bool full = false)
     {
         Width = size;
         Height = size;
@@ -37,23 +38,31 @@ internal sealed class ThumbnailBox : Border
     public void Show(Thumbnails? from, LibraryItem? item) => Show(from is null || item is null ? null : stop => from.Get(item, stop));
 
     /// <summary>The picture that is wanted now.</summary>
-    public async void Show(Func<CancellationToken, Task<Thumbnail?>>? ask)
+    /// <param name="keep">The one before stays until it comes, for it is only a better one.</param>
+    public async void Show(Func<CancellationToken, Task<Thumbnail?>>? ask, bool keep = false)
     {
         stop.Cancel(); // what was asked for before has scrolled past
         stop = new();
         var mine = stop;
-        (image.Source as Bitmap)?.Dispose();
-        image.Source = null;
+        if (!keep || ask is null)
+            Put(null);
         if (ask is null)
             return;
         try
         {
-            if (await ask(mine.Token) is { } picture && !mine.IsCancellationRequested)
-                image.Source = Bitmaps.Of(picture.Pixels, picture.Width, picture.Height, AlphaFormat.Premul);
+            var picture = await ask(mine.Token);
+            if (!mine.IsCancellationRequested)
+                Put(picture);
         }
         catch (OperationCanceledException)
         {
             // another one is wanted by now, or the client was closed
         }
+    }
+
+    private void Put(Thumbnail? picture)
+    {
+        (image.Source as Bitmap)?.Dispose();
+        image.Source = picture is null ? null : Bitmaps.Of(picture.Pixels, picture.Width, picture.Height, AlphaFormat.Premul);
     }
 }

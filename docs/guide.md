@@ -24,7 +24,8 @@ A click on the small map goes there. Below it are a slider and a box for the zoo
 ## Paint a road
 
 1. Take **Paint** (T). The client's textures come up below the map.
-2. Click a texture. **On this map** shows only those the map has already.
+2. Click a texture. The groups beside them are the folders of the client; **In this map** has those that are on it already, the most
+   used first. **Find** and the slider for the size of the pictures are at the right above them.
 3. Drag with **Brush** over the map. For a straight piece click where it begins, then hold Shift and click where it ends.
 
 The right button brings the original ground back. **Size** is in cells, **Soft edge** and **Strength** in percent. Type a number, drag

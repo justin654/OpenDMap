@@ -148,8 +148,22 @@ public sealed class ThumbnailTests : IDisposable
     }
 
     [Fact]
-    public async Task The_last_thousand_are_remembered()
+    public async Task Large_ones_are_sharper_and_kept_beside_the_small()
     {
+        using var thumbnails = new Thumbnails(tiny.Open());
+        var small = (await thumbnails.Get(Item("House"), Stop))!;
+        var large = (await thumbnails.Get(Item("House"), Stop, Thumbnails.Large))!;
+        Assert.True(large.Width > small.Width);
+        Assert.Same(small, await thumbnails.Get(Item("House"), Stop));
+        Assert.Same(large, await thumbnails.Get(Item("House"), Stop, Thumbnails.Large));
+        var ground = (await thumbnails.GetPicture("data/house.tga", Stop, Thumbnails.Large))!;
+        Assert.InRange(Math.Max(ground.Width, ground.Height), Thumbnails.Size + 1, Thumbnails.Large);
+    }
+
+    [Fact]
+    public async Task What_a_thousand_small_ones_need_is_remembered()
+    {
+        tiny.Write("data/bush.tga", TinyClient.Tga(96, 96, 0xFF80FF80));
         var files = new Watched(tiny.Open());
         using var thumbnails = new Thumbnails(files);
         await thumbnails.Get(Item("P0"), Stop);

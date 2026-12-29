@@ -6,20 +6,20 @@ namespace OpenDMap.Rendering;
 
 public sealed partial class Thumbnails
 {
-    private Thumbnail? Make(LibraryItem item) => item.Kind switch
+    private Thumbnail? Make(LibraryItem item, int size) => item.Kind switch
     {
-        LibraryKind.Picture when item.Example is CoverObject picture => Draw(picture with { X = 0, Y = 0 }),
-        LibraryKind.Scene when item.Example is SceneObject scene => Draw(scene with { X = 0, Y = 0 }),
+        LibraryKind.Picture when item.Example is CoverObject picture => Draw(picture with { X = 0, Y = 0 }, size),
+        LibraryKind.Scene when item.Example is SceneObject scene => Draw(scene with { X = 0, Y = 0 }, size),
         LibraryKind.Exit => Sign(MapPainter.ExitColour),
         LibraryKind.Effect => Sign(MapPainter.EffectColour),
         LibraryKind.Sound => Sign(MapPainter.SoundColour),
         _ => null,
     };
 
-    private Thumbnail MakePicture(string path)
+    private Thumbnail MakePicture(string path, int size)
     {
         var picture = Images.Read(files, path);
-        double zoom = Math.Min(1, (double)Size / Math.Max(picture.Width, picture.Height));
+        double zoom = Math.Min(1, (double)size / Math.Max(picture.Width, picture.Height));
         var small = PictureReader.Halved(picture, PictureStore.LevelFor(zoom));
         using var image = Images.ToImage(small.Width, small.Height, small.Pixels);
         var place = SKRectI.Create(Math.Max(1, (int)Math.Round(picture.Width * zoom)), Math.Max(1, (int)Math.Round(picture.Height * zoom)));
@@ -45,7 +45,7 @@ public sealed partial class Thumbnails
     }
 
     /// <summary>Lays the thing out on a map, so that the parts of a scene lie as they do on real ones.</summary>
-    private Thumbnail? Draw(MapObject thing)
+    private Thumbnail? Draw(MapObject thing, int size)
     {
         var scene = LayOut(new(260), 256, thing);
         Sprite[] sprites = [.. scene.Lying, .. scene.Standing];
@@ -53,12 +53,12 @@ public sealed partial class Thumbnails
             return null;
         using var pictures = new PictureStore(files) { Wait = true };
         var (left, top, width, height) = Around(s => s.Place);
-        double zoom = Math.Min(1, Size / Math.Max(width, height));
+        double zoom = Math.Min(1, size / Math.Max(width, height));
         // without the clear edges, which are most of many pictures
         foreach (var sprite in sprites)
             pictures.Get(sprite.Frames[0], PictureStore.LevelFor(zoom));
         (left, top, width, height) = Around(s => pictures.Visible(s.Frames[0], s.Place));
-        zoom = Math.Min(1, Size / Math.Max(width, height));
+        zoom = Math.Min(1, size / Math.Max(width, height));
         bool any = false;
         var drawn = Drawn(Side(width), Side(height), canvas =>
         {
@@ -82,7 +82,7 @@ public sealed partial class Thumbnails
             return (x, y, places.Max(p => p.Right) - x, places.Max(p => p.Bottom) - y);
         }
 
-        int Side(double length) => Math.Clamp((int)Math.Round(length * zoom), 1, Size);
+        int Side(double length) => Math.Clamp((int)Math.Round(length * zoom), 1, size);
     }
 
     private static Thumbnail Sign(SKColor colour) => Drawn(32, 32, canvas =>

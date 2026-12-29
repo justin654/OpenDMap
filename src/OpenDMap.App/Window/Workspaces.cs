@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.VisualTree;
+using Avalonia.LogicalTree;
 using OpenDMap.Editing;
 
 namespace OpenDMap.App;
@@ -66,6 +66,7 @@ internal sealed class Workspaces
 
     public void Save() => file.Save();
 
-    private bool HasKeys(PanelKind kind) => TopLevel.GetTopLevel(area)?.FocusManager?.GetFocusedElement() is Visual at
-        && area.Panels.Single(p => p.Kind == kind).Content!.IsVisualAncestorOf(at);
+    /// <summary>In the panel or in its header.</summary>
+    private bool HasKeys(PanelKind kind) => TopLevel.GetTopLevel(area)?.FocusManager?.GetFocusedElement() is ILogical at
+        && area.Panels.Single(p => p.Kind == kind).IsLogicalAncestorOf(at);
 }

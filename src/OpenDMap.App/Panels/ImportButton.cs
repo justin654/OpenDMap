@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -5,14 +6,16 @@ using Avalonia.VisualTree;
 
 namespace OpenDMap.App;
 
-/// <summary>Import, above a list of pictures, and the menu for one of the user's own things in it.</summary>
+/// <summary>Import, for a panel with pictures, and the menu for one of the user's own things in it.</summary>
 internal sealed class ImportButton : Button
 {
     protected override Type StyleKeyOverride => typeof(Button);
 
     public ImportButton()
     {
-        Content = "Import…";
+        Classes.AddRange(["tool", "icon", "small"]);
+        Content = new Icon { Data = Icons.Plus };
+        AutomationProperties.SetName(this, "Import pictures");
         Allow(false);
     }
 

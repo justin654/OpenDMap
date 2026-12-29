@@ -29,8 +29,9 @@ internal static class PanelHand
     public static Point Free(WindowFixture b, PanelKind kind)
     {
         var head = Group(b, kind).Head;
-        double tools = kind is PanelKind.SmallMap or PanelKind.Layers ? 70 : 0;
-        return head.TranslatePoint(new(head.Bounds.Width - tools - 20, 14), b.Window)!.Value;
+        var tools = head.FindDescendantOfType<Slot>()!.Bounds;
+        double right = tools is { Width: > 0, Y: < 14 } ? tools.X : head.Bounds.Width;
+        return head.TranslatePoint(new(right - 20, 14), b.Window)!.Value;
     }
 
     public static void Fold(WindowFixture b, PanelKind kind)

@@ -1,8 +1,3 @@
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Layout;
-using Avalonia.Media;
 using Avalonia.VisualTree;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
@@ -10,39 +5,33 @@ using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
-/// <summary>What there is to paint with, to search in and to choose from. It changes nothing itself.</summary>
-public sealed class TexturePanel : SearchPanel
+/// <summary>Something to paint with. Without a source it is the original. <paramref name="Own"/> is set if it was imported.</summary>
+internal sealed record TextureEntry(string Name, PaintSource? Source, TextureItem? Item = null, OwnThing? Own = null)
 {
-    private const string All = "All textures";
+    public static readonly TextureEntry Empty = new("Empty", PaintSource.Hole), Original = new("Original", null);
+}
 
-    private readonly TextureGrid grid;
-    private TextureEntry[] all = [];
+/// <summary>What there is to paint with. It changes nothing itself.</summary>
+internal sealed class TexturePanel : BrowserPanel<TextureEntry>
+{
+    private static readonly TextureEntry[] always = [TextureEntry.Empty, TextureEntry.Original];
+
+    private TextureEntry[] all = [], own = [];
+    private TileGroup[] folders = [];
     private Dictionary<string, TextureEntry> known = [];
     /// <summary>False until something is painted with: then null doesn't mean the original.</summary>
     private bool any;
     private PaintSource? marked;
-    /// <summary>The textures used last are in another order now, but the list is scrolled down and must not jump.</summary>
+    /// <summary>The textures used last are in another order now, but the panel is scrolled down and must not jump.</summary>
     private bool late;
 
-    public TexturePanel() : base([All, OwnGroup])
+    public TexturePanel() : base(full: true)
     {
-        grid = new(IsMarked) { Margin = new(0, 8, 0, 0) };
-        Search.KeyDown += OnSearchKey;
-        grid.SizeChanged += (_, _) => Fill();
-        grid.AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) =>
+        WhenAtTop(() =>
         {
-            if (late && grid.AtTop)
-                Fill();
+            if (late)
+                FillAnew();
         });
-        grid.Chosen += Choose;
-        grid.MenuWanted += (square, entry) =>
-        {
-            if (Map is not { } map)
-                return false;
-            ShowMenu(square, map, entry.Own!);
-            return true;
-        };
-        LayOut(grid);
         Fill();
     }
 
@@ -60,10 +49,7 @@ public sealed class TexturePanel : SearchPanel
             field = value;
             all = [.. (value?.Items ?? []).Select(i => new TextureEntry(i.Name, new(PaintKind.Texture, i.Paths), i))];
             known = all.ToDictionary(e => KeyOf(e.Item!.Paths));
-            object? group = Groups.SelectedItem;
-            string[] names = [All, OwnGroup, .. all.Select(e => e.Item!.Group).Distinct()];
-            Groups.ItemsSource = names;
-            Groups.SelectedIndex = Math.Max(0, Array.IndexOf(names, group));
+            folders = [.. all.CountBy(e => e.Item!.Group).Select(g => new TileGroup(g.Key, g.Value))];
             Fill();
         }
     }
@@ -71,15 +57,15 @@ public sealed class TexturePanel : SearchPanel
     /// <summary>They must also see the files of the open map, or its own textures stay dark.</summary>
     public Thumbnails? Pictures
     {
-        get => grid.Pictures;
+        get;
         set
         {
-            grid.Pictures = value;
+            field = value;
             Fill(again: true);
         }
     }
 
-    /// <summary>The map as it is now, for "On this map" and for what was imported.</summary>
+    /// <summary>The map as it is now, for what is on it and for what was imported.</summary>
     public MapState? Map
     {
         get;
@@ -87,8 +73,11 @@ public sealed class TexturePanel : SearchPanel
         {
             bool other = field is null != value is null || field?.Own != value?.Own;
             field = value;
-            AllowImport(value is not null);
-            if (other || OnMap.IsChecked == true && this.IsAttachedToVisualTree())
+            Tools.Import.Allow(value is not null);
+            if (other)
+                own = [.. (value?.Own ?? []).Where(t => t.Kind is OwnKind.Texture or OwnKind.Picture).Select(t => new TextureEntry(t.Name,
+                    new(t.Kind == OwnKind.Texture ? PaintKind.Texture : PaintKind.Picture, t.Files), Own: t))];
+            if (other || Group == InMap && this.IsAttachedToVisualTree())
                 Fill();
         }
     }
@@ -103,16 +92,17 @@ public sealed class TexturePanel : SearchPanel
         }
     }
 
+    protected override int FirstFound => always.Length;
+
     /// <summary>It moves to the front. Only textures are remembered: the hole and the original are always there.</summary>
     public void Used(PaintSource? source)
     {
         if (source is not { Kind: PaintKind.Texture } || Recent.FirstOrDefault() == KeyOf(source.Paths))
             return;
         Settings.PutFirst(Recent, KeyOf(source.Paths), 12);
-        if (grid.AtTop)
-            Fill();
-        else
-            late = true;
+        late = true;
+        if (AtTop)
+            FillAnew();
     }
 
     /// <summary>All paths of a texture or family; a path can't have the | between them.</summary>
@@ -123,8 +113,7 @@ public sealed class TexturePanel : SearchPanel
     {
         PaintKind.Empty => TextureEntry.Empty.Name,
         PaintKind.Ground => "From here",
-        _ => (known.GetValueOrDefault(KeyOf(source.Paths))
-            ?? OwnEntries().FirstOrDefault(e => KeyOf(e.Own!.Files) == KeyOf(source.Paths)))?.Name
+        _ => (known.GetValueOrDefault(KeyOf(source.Paths)) ?? own.FirstOrDefault(e => KeyOf(e.Own!.Files) == KeyOf(source.Paths)))?.Name
             ?? Path.GetFileNameWithoutExtension(GameText.PathKey(source.Paths[0])), // from a project that was painted with another client
     };
 
@@ -133,32 +122,10 @@ public sealed class TexturePanel : SearchPanel
     {
         any = true;
         marked = source;
-        grid.Mark();
+        Mark();
     }
 
-    private protected override void ScrollToTop() => grid.ScrollIntoView(0);
-
-    /// <summary>What is on the map may have changed while the panel could not be seen.</summary>
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        Fill();
-    }
-
-    private void OnSearchKey(object? sender, KeyEventArgs e)
-    {
-        if (e.Key is not (Key.Enter or Key.Down))
-            return;
-        // the first that was found, not the two that are always there
-        int first = IsSearching && grid.Parts.Sum(p => p.Entries.Length) > 2 ? 2 : 0;
-        grid.Focus();
-        grid.GoTo(first);
-        if (e.Key == Key.Enter && first > 0)
-            grid.Choose();
-        e.Handled = true;
-    }
-
-    private void Choose(TextureEntry entry)
+    protected override void Choose(TextureEntry entry)
     {
         Show(entry.Source);
         if (entry.Own is { Kind: OwnKind.Picture } picture)
@@ -167,8 +134,8 @@ public sealed class TexturePanel : SearchPanel
             Chosen?.Invoke(entry.Source);
     }
 
-    private bool IsMarked(TextureEntry entry) => any && (marked is { Kind: PaintKind.Picture } // where it lies doesn't matter here
-        ? entry.Source is { Kind: PaintKind.Picture } own && KeyOf(own.Paths) == KeyOf(marked.Paths)
+    protected override bool IsChosen(TextureEntry entry) => any && (marked is { Kind: PaintKind.Picture } // where it lies doesn't matter
+        ? entry.Source is { Kind: PaintKind.Picture } picture && KeyOf(picture.Paths) == KeyOf(marked.Paths)
         : entry == TextureEntry.Original ? IsOriginal(marked) : entry.Source == marked);
 
     /// <summary>Null, or this map's own ground where it lies.</summary>
@@ -176,54 +143,61 @@ public sealed class TexturePanel : SearchPanel
         || source is { Kind: PaintKind.Ground, X: 0, Y: 0 } && Map is { } map
         && GameText.PathKey(source.Paths[0]) == GameText.PathKey(map.Ground.Value);
 
-    private protected override void Fill(bool again)
+    protected override TileLook LookOf(TextureEntry entry)
+    {
+        if (entry.Source is not { Kind: not PaintKind.Empty, Paths: var paths })
+            return new(entry.Name, entry.Name) { Word = entry.Name };
+        var from = Pictures;
+        return new(entry.Name, entry.Name)
+        {
+            Behind = entry.Item?.Colour, Picture = from is null ? null : (size, stop) => from.GetPicture(paths[0], stop, size),
+        };
+    }
+
+    protected override OwnThing? OwnOf(TextureEntry entry) => entry.Own;
+
+    protected override string? WhyNotDelete(OwnThing thing) => OwnPictures.WhyNotDelete(Map!, thing);
+
+    protected override string? NoteFor(int found) =>
+        Textures is null && Group != OwnGroup ? Problem ?? (Pictures is null ? null : "Looking through the client's maps…")
+        : found == always.Length ? "Nothing found" : null;
+
+    protected override IReadOnlyList<TileGroup> GroupsNow() =>
+        [new(All, all.Length + own.Length), new(InMap, null), new(OwnGroup, own.Length), new(RecentGroup, UsedLast().Count()), .. folders];
+
+    protected override IEnumerable<TextureEntry> Found() => always.Concat(Group switch
+    {
+        All when !IsSearching => UsedLast().Union(own).Union(all),
+        All => Searched(own.Concat(all)),
+        InMap => Searched(OnMap()),
+        OwnGroup => Searched(own),
+        RecentGroup => Searched(UsedLast()),
+        var folder => Searched(all.Where(e => e.Item!.Group == folder)),
+    });
+
+    private void FillAnew()
     {
         late = false;
-        string group = Groups.SelectedItem as string ?? All;
-        var here = OnMap.IsChecked == true ? Map : null;
-        TextureEntry[] own = [.. FoundOwn(group, here)], found = [.. Found(group, here)];
-        var parts = new List<TexturePart> { new(null, [TextureEntry.Empty, TextureEntry.Original, .. UsedLast(own, found)]) };
-        if (own.Length > 0)
-            parts.Add(new(OwnGroup, own));
-        if (here is not null && found.Length > 0)
-            parts.Add(new("On this map", found)); // the most used first, from whatever folder
-        else
-            parts.AddRange(found.GroupBy(e => e.Item!.Group).Select(g => new TexturePart(g.Key, [.. g])));
-        ShowNote(Textures is null && group != OwnGroup ? Problem ?? (Pictures is null ? null : "Looking through the client's maps…")
-            : parts.Count == 1 ? "Nothing found" : null);
-        if (grid.IsLow) // the first heading would push all textures out of view
-            parts = [new(null, [.. parts.SelectMany(p => p.Entries)])];
-        grid.Show([.. parts], again);
+        Fill();
     }
 
-    private IEnumerable<TextureEntry> OwnEntries() => (Map?.Own ?? []).Where(t => t.Kind is OwnKind.Texture or OwnKind.Picture)
-        .Select(t => new TextureEntry(t.Name, new(t.Kind == OwnKind.Texture ? PaintKind.Texture : PaintKind.Picture, t.Files), Own: t));
+    private IEnumerable<TextureEntry> Searched(IEnumerable<TextureEntry> from) => !IsSearching ? from
+        : from.Where(e => e.Item is { } item ? TextureLibrary.Has(item, SearchText) : HasWords(e.Name));
 
-    /// <param name="here">Only what this map is painted with. Null for all.</param>
-    private IEnumerable<TextureEntry> FoundOwn(string group, MapState? here)
+    private IEnumerable<TextureEntry> UsedLast()
     {
-        if (group is not (All or OwnGroup))
+        var mine = own.Where(e => e.Own!.Kind == OwnKind.Texture).DistinctBy(e => KeyOf(e.Own!.Files))
+            .ToDictionary(e => KeyOf(e.Own!.Files));
+        return Recent.Select(key => mine.GetValueOrDefault(key) ?? known.GetValueOrDefault(key)).OfType<TextureEntry>();
+    }
+
+    /// <summary>The user's own first, then the most used.</summary>
+    private IEnumerable<TextureEntry> OnMap()
+    {
+        if (Map is not { } map)
             return [];
-        var own = Matching(OwnEntries(), e => e.Name);
-        if (here is null)
-            return own;
-        var used = TextureLibrary.PaintedWith(here.Paint).Select(p => (p.Source.Kind, KeyOf(p.Source.Paths))).ToHashSet();
-        return own.Where(e => used.Contains((e.Source!.Kind, KeyOf(e.Source.Paths))));
-    }
-
-    /// <param name="here">Only what is on this map. Null for all of the client.</param>
-    private IEnumerable<TextureEntry> Found(string group, MapState? here)
-    {
-        var from = here is null ? all : (Textures?.On(here, Ground) ?? []).Select(i => known[KeyOf(i.Paths)]);
-        return from.Where(e => (group == All || e.Item!.Group == group) && TextureLibrary.Has(e.Item!, Search.Text ?? ""));
-    }
-
-    private IEnumerable<TextureEntry> UsedLast(TextureEntry[] own, TextureEntry[] found)
-    {
-        if (IsSearching)
-            return [];
-        var these = own.Concat(found).Where(e => e.Source!.Kind == PaintKind.Texture).DistinctBy(e => KeyOf(e.Source!.Paths))
-            .ToDictionary(e => KeyOf(e.Source!.Paths));
-        return Recent.Select(these.GetValueOrDefault).OfType<TextureEntry>();
+        var used = TextureLibrary.PaintedWith(map.Paint).Select(p => (p.Source.Kind, KeyOf(p.Source.Paths))).ToHashSet();
+        return own.Where(e => used.Contains((e.Source!.Kind, KeyOf(e.Source.Paths))))
+            .Concat((Textures?.On(map, Ground) ?? []).Select(i => known[KeyOf(i.Paths)]));
     }
 }

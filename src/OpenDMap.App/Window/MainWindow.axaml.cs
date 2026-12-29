@@ -51,7 +51,8 @@ public sealed partial class MainWindow : Window
         this.settings = settings;
         Dialogs = dialogs;
         InitializeComponent();
-        Area.Panels.Single(p => p.Kind == PanelKind.Layers).Tools = LayerPanel.HeadTools;
+        foreach (var (kind, tools) in ((PanelKind, Control)[])[(PanelKind.Layers, LayerPanel.HeadTools), (PanelKind.Textures, Textures.Tools)])
+            Area.Panels.Single(p => p.Kind == kind).Tools = tools;
         WindowPlace.Take(this, settings);
         Workspaces = new(Area, Path.Combine(Path.GetDirectoryName(settings.File)!, "panels.json"), Height);
         Status = new(this);
@@ -143,6 +144,7 @@ public sealed partial class MainWindow : Window
         Things.DeleteWanted += Importing.Delete;
         Textures.ImportWanted += () => Commands.Run(() => Importing.Pick(ImportKind.Texture));
         Textures.DeleteWanted += Importing.Delete;
+        Textures.SizeChosen += size => settings.TileSize = size;
         PaintOptions.TexturesWanted += () => Workspaces.Reveal(PanelKind.Textures, open: true);
         Painting.Wanted += () =>
         {
@@ -332,6 +334,7 @@ public sealed partial class MainWindow : Window
         Layers.On = settings.Layers;
         View.Moving = settings.Moving;
         CellOptions.Settings = PaintOptions.Settings = settings;
+        Textures.TileSize = settings.TileSize;
         Things.Recent = settings.Recent;
         Textures.Recent = settings.RecentTextures;
     }

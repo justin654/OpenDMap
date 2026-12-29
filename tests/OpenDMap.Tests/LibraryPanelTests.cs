@@ -21,7 +21,7 @@ public sealed class LibraryPanelTests : IDisposable
 
     private sealed record Shown(Window Window, LibraryPanel Panel, MapState Map)
     {
-        private T Only<T>() => Panel.GetVisualDescendants().OfType<T>().Single();
+        public T Only<T>() => Panel.GetVisualDescendants().OfType<T>().Single();
         public ListBox List => Only<ListBox>();
         public CheckBox OnMap => Only<CheckBox>();
         public ComboBox Kinds => Only<ComboBox>();
@@ -62,7 +62,7 @@ public sealed class LibraryPanelTests : IDisposable
         var shown = new Shown(window, panel, map);
         int imports = 0;
         panel.ImportWanted += () => imports++;
-        await Hand.Click(window, "Import…");
+        Hand.Click(window, shown.Only<ImportButton>());
         Assert.Equal(1, imports);
         Assert.Equal(["statue", "my tree"], shown.Rows); // also while the client is still looked through
         var before = shown.List.ItemsSource;

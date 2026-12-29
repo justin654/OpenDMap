@@ -137,9 +137,10 @@ public sealed class DockingTests
     {
         b.Key(Key.T);
         await b.Texture("road000");
-        b.Size(620, 760); // so that there is something to scroll
+        b.Get<TexturePanel>("Textures").TileSize = 160; // so that there is something to scroll
+        b.Size(620, 760);
         var chosen = PaintWindow.Tool(b).Source;
-        var scroll = b.Get<TexturePanel>("Textures").GetVisualDescendants().OfType<ListBox>().Single().Scroll!;
+        var scroll = Browser.Grid(b.Get<TexturePanel>("Textures"));
         scroll.Offset = new(0, 10);
         b.Window.UpdateLayout();
         Fold(b, PanelKind.Textures);
