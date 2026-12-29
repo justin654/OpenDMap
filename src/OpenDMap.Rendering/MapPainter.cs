@@ -35,7 +35,8 @@ public sealed partial class MapPainter : IDisposable
     /// <summary>
     /// Gives true if it should be called again soon, since some squares of the overlays are old or missing. Never with a store that waits.
     /// </summary>
-    public bool Draw(SKCanvas canvas, MapWindow window, MapFrame frame, MapLayers layers, long time)
+    /// <param name="hidden">Backgrounds that aren't drawn, by their Id.</param>
+    public bool Draw(SKCanvas canvas, MapWindow window, MapFrame frame, MapLayers layers, long time, ImmutableHashSet<int>? hidden = null)
     {
         this.frame = frame;
         scene = frame.Scene;
@@ -68,7 +69,7 @@ public sealed partial class MapPainter : IDisposable
         void Backgrounds(BackgroundPlace place)
         {
             if (layers.HasFlag(MapLayers.Backgrounds))
-                ground.DrawBackgrounds(canvas, window, scene, place, time);
+                ground.DrawBackgrounds(canvas, window, scene, place, time, hidden ?? []);
         }
     }
 

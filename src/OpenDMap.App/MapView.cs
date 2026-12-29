@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
@@ -32,6 +33,7 @@ public sealed class MapView : Control
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private OpenMap? map;
     private MapLayers layers = MapLayers.Pictures;
+    private ImmutableHashSet<int> hidden = [];
     /// <summary>The view is being moved: from where, with which button.</summary>
     private (Point From, MouseButton Button, Point Start, bool Far)? drag;
     private Press? press;
@@ -98,6 +100,16 @@ public sealed class MapView : Control
             layers = value;
             if (map is not null)
                 map.Hits.Layers = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>The backgrounds that aren't shown.</summary>
+    public ImmutableHashSet<int> Hidden
+    {
+        set
+        {
+            hidden = value;
             InvalidateVisual();
         }
     }
@@ -401,11 +413,12 @@ public sealed class MapView : Control
         // without a background the mouse would miss the empty parts
         context.FillRectangle(map is null ? Colours.Canvas : Brushes.Black, new Rect(Bounds.Size));
         if (map is not null)
-            context.Custom(new DrawMap(new Rect(Bounds.Size), map, Window, layers, moving ? clock.ElapsedMilliseconds : 0, Redraw));
+            context.Custom(new DrawMap(new Rect(Bounds.Size), map, Window, layers, hidden,
+                moving ? clock.ElapsedMilliseconds : 0, Redraw));
     }
 
-    private sealed class DrawMap(Rect bounds, OpenMap map, MapWindow window, MapLayers layers, long time, Action again)
-        : ICustomDrawOperation
+    private sealed class DrawMap(Rect bounds, OpenMap map, MapWindow window, MapLayers layers, ImmutableHashSet<int> hidden, long time,
+        Action again) : ICustomDrawOperation
     {
         public Rect Bounds => bounds;
         public bool HitTest(Point p) => bounds.Contains(p);
@@ -426,7 +439,7 @@ public sealed class MapView : Control
             // from here on in screen pixels
             var place = canvas.TotalMatrix.MapPoint(0, 0);
             canvas.SetMatrix(SKMatrix.CreateTranslation(MathF.Round(place.X), MathF.Round(place.Y)));
-            bool more = map.Draw(canvas, window, layers, time);
+            bool more = map.Draw(canvas, window, layers, hidden, time);
             canvas.Restore();
             if (more)
                 again();

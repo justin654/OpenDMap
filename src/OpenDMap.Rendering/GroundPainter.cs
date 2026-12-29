@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
 using SkiaSharp;
@@ -32,12 +33,13 @@ internal sealed class GroundPainter(PictureStore pictures) : IDisposable
         bool IsShown(int column, int row) => paint.Tile(column, row) is null || !Tiles.Covers(column, row);
     }
 
-    public void DrawBackgrounds(SKCanvas canvas, MapWindow window, MapScene scene, BackgroundPlace place, long time)
+    public void DrawBackgrounds(SKCanvas canvas, MapWindow window, MapScene scene, BackgroundPlace place, long time,
+        ImmutableHashSet<int> hidden)
     {
         while (behind.Count < scene.Backgrounds.Length)
             behind.Add(new());
         for (int i = 0; i < scene.Backgrounds.Length; i++)
-            if (scene.Backgrounds[i].Place == place)
+            if (scene.Backgrounds[i].Place == place && !hidden.Contains(scene.Backgrounds[i].Id))
                 DrawBackground(canvas, window, scene, scene.Backgrounds[i], time, behind[i]);
     }
 

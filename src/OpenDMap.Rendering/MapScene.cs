@@ -87,7 +87,7 @@ public sealed partial class MapScene
             else
                 foreach (var item in state.Layers[layer].Items)
                     if (item.Thing is BackgroundObject back)
-                        AddBackground(back, state.Layers[layer].Info, over, backgrounds);
+                        AddBackground(item.Id, back, state.Layers[layer].Info, over, backgrounds);
                     else
                         AddMarker(item, markers);
 
@@ -153,7 +153,7 @@ public sealed partial class MapScene
 
     internal static string NameOf(string path) => Path.GetFileName(path.Replace('\\', '/'));
 
-    private void AddBackground(BackgroundObject back, MapLayer layer, BackgroundPlace place, List<Background> to)
+    private void AddBackground(int id, BackgroundObject back, MapLayer layer, BackgroundPlace place, List<Background> to)
     {
         if (LookAt(back.File.Value, "The background") is not { } look)
             return;
@@ -164,6 +164,6 @@ public sealed partial class MapScene
         }
         foreach (string what in look.Missing)
             Miss(what);
-        to.Add(new(pieces, look.Pictures, layer.MoveRateX, layer.MoveRateY, place));
+        to.Add(new(id, pieces, look.Pictures, layer.MoveRateX, layer.MoveRateY, place));
     }
 }

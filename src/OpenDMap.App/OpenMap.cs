@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Avalonia.Threading;
 using OpenDMap.Client;
 using OpenDMap.Editing;
@@ -166,10 +167,10 @@ public sealed class OpenMap : IDisposable
         new(scene, scene.State.Cells, scene.State.Exits, paint, [], ToolPreview.None, []);
 
     /// <summary>For the drawing thread. Gives true if it should be called again soon, since not all is drawn yet.</summary>
-    public bool Draw(SKCanvas canvas, MapWindow window, MapLayers layers, long time)
+    public bool Draw(SKCanvas canvas, MapWindow window, MapLayers layers, ImmutableHashSet<int> hidden, long time)
     {
         lock (gate)
-            return !closed && painter.Draw(canvas, window, frame, layers, time);
+            return !closed && painter.Draw(canvas, window, frame, layers, time, hidden);
     }
 
     /// <summary>A small picture of the whole ground, as PNG, or null if the map was closed. Slow; for a background thread.</summary>

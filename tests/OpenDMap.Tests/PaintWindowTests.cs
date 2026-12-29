@@ -220,6 +220,21 @@ public sealed class PaintWindowTests
     });
 
     [Fact]
+    public Task A_hidden_background_is_only_not_drawn() => With("mud", async (b, _) =>
+    {
+        var (before, ground) = (b.State, b.Map.Scene.GroundPlace);
+        var small = b.Map.Overview(b.Map.Scene, null, 200, 150);
+        var (x, y) = b.State.Places.CellAt(ground.Left + 2.5 * 128, ground.Top + 3.5 * 128); // the hole
+        await Sees(b, x, y, Blue);
+        b.View.Hidden = [b.State.Layers.Single().Items.Single().Id];
+        await Sees(b, x, y, c => c.Red + c.Green + c.Blue == 0);
+        Assert.Equal(small, b.Map.Overview(b.Map.Scene, null, 200, 150));
+        Assert.Same(before, b.State);
+        b.View.Hidden = [];
+        await Sees(b, x, y, Blue);
+    });
+
+    [Fact]
     public Task Effects_in_a_background_are_asked_about() => With("mud", async (b, _) =>
     {
         b.Get<TabItem>("BackgroundsTab").IsSelected = true;

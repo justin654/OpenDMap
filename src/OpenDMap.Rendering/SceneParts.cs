@@ -13,4 +13,4 @@ public sealed record Marker(int Id, MapLayers Kind, int X, int Y, string Text);
 public enum BackgroundPlace { BelowGround, OverGround, OverLying, InFront }
 
 /// <summary>At a rate of 100 it goes with the ground, at 0 it stands still.</summary>
-public sealed record Background(PieceGround Ground, string?[] Pictures, int RateX, int RateY, BackgroundPlace Place);
+public sealed record Background(int Id, PieceGround Ground, string?[] Pictures, int RateX, int RateY, BackgroundPlace Place);

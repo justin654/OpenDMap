@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using OpenDMap.Client;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
@@ -27,13 +28,13 @@ public sealed class GroundDrawingTests : IDisposable
 
     /// <summary>The whole ground.</summary>
     private static SKColor[] Draw(MapPainter painter, MapScene scene, GroundPaint? paint, MapLayers layers = MapLayers.Ground,
-        ToolPreview? preview = null)
+        ToolPreview? preview = null, params ImmutableHashSet<int> hidden)
     {
         var place = scene.GroundPlace;
         var window = new MapWindow(place.Left, place.Top, 1, place.Width, place.Height);
         using var bitmap = new SKBitmap(new SKImageInfo(window.Width, window.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var canvas = new SKCanvas(bitmap);
-        painter.Draw(canvas, window, App.OpenMap.Still(scene, paint) with { Preview = preview ?? ToolPreview.None }, layers, 0);
+        painter.Draw(canvas, window, App.OpenMap.Still(scene, paint) with { Preview = preview ?? ToolPreview.None }, layers, 0, hidden);
         return bitmap.Pixels;
     }
 
@@ -80,6 +81,22 @@ public sealed class GroundDrawingTests : IDisposable
         (string Name, bool Seen)[] found = [("ground", Shows(ground.Left + 20, ground.Top + 20)),
             ("leaf", Shows(lies.MidX, lies.MidY)), ("tree", Shows(stands.MidX, stands.MidY))];
         Assert.Equal(seen, string.Join(' ', found.Where(f => f.Seen).Select(f => f.Name)));
+    }
+
+    [Fact]
+    public void One_background_can_be_hidden_alone()
+    {
+        using var pictures = new PictureStore(mud.Files) { Wait = true };
+        using var painter = new MapPainter(pictures);
+        var scene = MapScene.Build(With(mud.State, 0, 3), mud.Files, 128);
+        int[] ids = [.. scene.Backgrounds.Select(b => b.Id)];
+        Assert.Equal(scene.State.Layers.Select(l => l.Items.Single().Id), ids);
+        Assert.Equal(Seen(MapScene.Build(With(mud.State, 0), mud.Files, 128)), Seen(scene, [ids[1]]));
+        Assert.Equal(Seen(MapScene.Build(With(mud.State), mud.Files, 128)), Seen(scene, [.. ids]));
+        Assert.NotEqual(Seen(scene, [ids[1]]), Seen(scene, [.. ids]));
+        Assert.Equal(Draw(mud.Files, scene, null, MapLayers.Pictures), Seen(scene));
+
+        SKColor[] Seen(MapScene of, params ImmutableHashSet<int> hidden) => Draw(painter, of, null, MapLayers.Pictures, null, hidden);
     }
 
     /// <summary>What is seen is what will be installed.</summary>
