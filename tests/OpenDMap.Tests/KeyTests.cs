@@ -133,42 +133,42 @@ public sealed class KeyTests
     {
         b.Press("SelectButton");
         b.Click(b.At(5, 5, TinyClient.TreeMiddle));
-        Assert.Equal("5, 5", b.Field(0).Text);
-        Hand.Type(b.Window, b.Field(0), "6, 7");
+        Assert.Equal(("5", "5"), (b.Field("Cell").Text, b.Field("Cell", 1).Text));
+        Hand.Type(b.Window, b.Field("Cell"), "6, 7"); // one box takes both
         b.Key(Key.Enter);
         Assert.IsType<CoverObject>(b.Thing(6, 7).Thing);
         Assert.Equal("Cell", b.Editor.UndoName);
-        Hand.Type(b.Window, b.Field(1), "3 x 2");
-        Click(b.Window, b.Field(2)); // leaving it is enough
+        Hand.Type(b.Window, b.Field("Stands on"), "3 x 2");
+        Click(b.Window, b.Field("Fine position")); // leaving it is enough
         Assert.Equal((3, 2), (((CoverObject)b.Thing(6, 7).Thing).BaseWidth, ((CoverObject)b.Thing(6, 7).Thing).BaseHeight));
 
         var before = b.State;
-        Hand.Type(b.Window, b.Field(0), "60, 7");
+        Hand.Type(b.Window, b.Field("Cell"), "60, 7");
         b.Key(Key.Enter);
         Assert.Same(before, b.State);
-        Assert.True(DataValidationErrors.GetHasErrors(b.Field(0)));
+        Assert.True(DataValidationErrors.GetHasErrors(b.Field("Cell")) && DataValidationErrors.GetHasErrors(b.Field("Cell", 1)));
         await Task.Delay(100);
         b.Picture("tiny-wrong");
         b.Key(Key.Escape);
-        Assert.Equal("6, 7", b.Field(0).Text);
+        Assert.Equal(("6", "7"), (b.Field("Cell").Text, b.Field("Cell", 1).Text));
         Assert.True(b.View.IsFocused);
 
         // a click on the map takes what was typed first, then does its own work
-        Hand.Type(b.Window, b.Field(0), "6, 8");
+        Hand.Type(b.Window, b.Field("Cell"), "6, 8");
         b.Click(b.At(2, 13));
         Assert.IsType<CoverObject>(b.Thing(6, 8).Thing);
         Assert.Empty(b.Editor.Selection);
 
         // an effect of the newer format can be turned
         b.Editor.Selection = [b.State.Objects.Single(p => p.Thing is EffectObject).Id];
-        Assert.Equal("1, 1, 1", b.Field(2).Text);
-        Hand.Type(b.Window, b.Field(1), "0, 0.5, 0");
+        Assert.Equal(["1", "1", "1"], Enumerable.Range(0, 3).Select(i => b.Field("Size", i).Text));
+        Hand.Type(b.Window, b.Field("Turn", 1), "0.5");
         b.Key(Key.S, Ctrl); // a command takes it too; nothing to save into was picked
         await b.Ready();
         Assert.Equal(0.5f, ((EffectObject)b.State.Find(b.Editor.Selection.Single())!.Thing).Turn!.RotateY);
 
         b.Editor.Selection = [b.State.Exits[0].Id];
-        Hand.Type(b.Window, b.Field(1), "77");
+        Hand.Type(b.Window, b.Field("Number"), "77");
         b.Key(Key.Enter);
         Assert.Equal(new Exit(3, 3, 77), b.State.Exits[0].Thing);
         b.Key(Key.Escape);
@@ -205,14 +205,13 @@ public sealed class KeyTests
         b.Click(b.At(8, 6, TinyClient.TreeMiddle), keys: Shift);
         Assert.Equal(2, b.Editor.Selection.Count);
         b.Window.UpdateLayout();
-        TextBox[] fields = [.. b.Get<PropertyPanel>("Properties").GetVisualDescendants().OfType<TextBox>()];
-        Assert.Equal(["1 x 1", "", "100"], fields.Select(f => f.Text)); // not their cells
-        Assert.Equal("different", fields[1].PlaceholderText);
+        Assert.Equal(["1", "1", "", "-96", "100"], b.Fields.Select(f => f.Text)); // not their cells
+        Assert.Equal("different", b.Field("Fine position").PlaceholderText);
         b.Picture("tiny-two");
-        Click(b.Window, fields[1]);
+        Click(b.Window, b.Field("Fine position"));
         b.Key(Key.Enter); // left as it was
         Assert.Equal("Fine position", b.Editor.UndoName);
-        Hand.Type(b.Window, fields[2], "250");
+        Hand.Type(b.Window, b.Field("Time per picture"), "250");
         b.Key(Key.Enter);
         CoverObject[] both = [(CoverObject)b.Thing(5, 5).Thing, (CoverObject)b.Thing(8, 6).Thing];
         Assert.All(both, c => Assert.Equal(250u, (uint)c.FrameInterval));
@@ -222,7 +221,7 @@ public sealed class KeyTests
         Assert.Equal(100u, (uint)((CoverObject)b.Thing(8, 6).Thing).FrameInterval);
         b.Click(b.At(12, 9, 16), keys: Shift); // a building has none of these
         b.Window.UpdateLayout();
-        Assert.Empty(b.Get<PropertyPanel>("Properties").GetVisualDescendants().OfType<TextBox>());
+        Assert.Empty(b.Fields);
         return Task.CompletedTask;
     });
 }

@@ -96,10 +96,10 @@ public sealed class HabitTests
         b.Key(Key.V);
         b.Click(b.At(5, 5, TinyClient.TreeMiddle));
         b.Window.UpdateLayout();
-        Hand.Type(b.Window, b.Field(0), "nothing");
+        Hand.Type(b.Window, b.Field("Cell"), "nothing");
         b.Key(Key.Enter);
-        Assert.True(b.Field(0).IsFocused); // it can't be, so it is still to be put right
-        Hand.Type(b.Window, b.Field(0), "7, 7");
+        Assert.True(b.Field("Cell").IsFocused); // it can't be, so it is still to be put right
+        Hand.Type(b.Window, b.Field("Cell"), "7, 7");
         b.Key(Key.Enter);
         Assert.NotNull(b.Thing(7, 7));
         Assert.True(b.View.IsFocused);
@@ -335,7 +335,8 @@ public sealed class HabitTests
             b.Picture("habit-autosave");
             Assert.Equal("Autosave failed", problem.Text);
             Assert.NotEmpty(Assert.IsType<string>(ToolTip.GetTip(problem)));
-            Assert.All((string[])["ProblemText", "GoBox", "WholeButton", "InButton"], n => Assert.True(Within(b, n, "Toolbar"), n));
+            Assert.All((string[])["ProblemText", "SizeButton", "GoBox", "ZoomText", "SavedText"],
+                n => Assert.True(Within(b, n, "Toolbar"), n));
             await b.Ready();
         }
     });

@@ -77,7 +77,7 @@ public sealed class BusyWindowTests
         b.Click(b.At(5, 5, TinyClient.TreeMiddle));
         b.Window.UpdateLayout();
         b.PickMap("cave");
-        var box = b.Field(0);
+        var box = b.Field("Cell");
         box.Focus();
         box.Text = "7, 7";
         await b.Ready();

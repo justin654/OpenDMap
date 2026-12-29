@@ -277,8 +277,8 @@ public sealed class MenuTests
         Assert.Equal($"{b.State.Cells.Width} × {b.State.Cells.Height}", b.Get<Button>("SizeButton").Content);
         b.Press("SizeButton");
         b.Window.UpdateLayout();
-        var (info, list) = (b.Get<TextBlock>("InfoText"), b.Get<LayerPanel>("LayerPanel"));
-        Assert.True(new Rect(list.Bounds.Size).Contains(info.TranslatePoint(new(), list)!.Value), "what is said about the map");
+        Assert.True(b.InFront(PanelKind.Properties));
+        Assert.Contains("File format", Hand.Read(b.Window));
 
         (string?, string?) Said() => (b.Get<TextBlock>("TitleText").Text, b.Get<TextBlock>("SavedText").Text);
     });

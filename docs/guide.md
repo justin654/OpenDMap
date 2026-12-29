@@ -19,7 +19,7 @@ or to an empty edge of the map. What is orange is where it will land; Esc leaves
 to move all of them.
 
 Move the view by dragging with **Move view** (H), or with any tool by dragging with the middle button. The mouse wheel zooms.
-A click on the small map goes there.
+A click on the small map goes there. Below it are a slider and a box for the zoom in percent.
 
 ## Paint a road
 
@@ -58,7 +58,7 @@ With **Select** (V):
 | Select | Click, or drag a box. Click again for the thing below. Shift adds |
 | Move | Drag. Arrow keys: one cell. Shift+arrow: ten. Ctrl+arrow: one pixel |
 | Copy | Ctrl+drag, or Ctrl+C and Ctrl+V, also into another map |
-| Change numbers | **Properties**, then Enter |
+| Change numbers | **Properties**, then Enter. With several things selected all of them get the number |
 
 Effects and sounds are hidden at first. Turn them on in the panel **Layers**.
 
@@ -70,8 +70,8 @@ Effects and sounds are hidden at first. Turn them on in the panel **Layers**.
 
 - A GIF moves, with up to 16 pictures. So do several files with **One animation**.
 - **See-through** makes one colour of the picture clear: choose **pick** and click that colour.
-- **Lying** objects lie flat below the players. Only maps with file format 1006 can hold them; the format stands at the end
-  of the panel **Layers**.
+- **Lying** objects lie flat below the players. Only maps with file format 1006 can hold them; with nothing selected,
+  **Properties** says which one the map has.
 
 It stays in the library under **Own**. The right button there deletes it, if the map doesn't use it any more.
 

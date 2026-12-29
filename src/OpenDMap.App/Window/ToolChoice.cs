@@ -145,8 +145,7 @@ internal sealed class ToolChoice
     private static string NameOf(MapThing thing) => LibraryItem.Of(thing) switch
     {
         { Kind: LibraryKind.Exit } => "exit",
-        { Kind: LibraryKind.Scene or LibraryKind.Sound } item => GameText.NameOf(item.Name),
-        { } item => item.Name,
+        { } item => item.Title,
         _ => "",
     };
 }

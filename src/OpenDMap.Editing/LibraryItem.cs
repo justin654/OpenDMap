@@ -7,6 +7,9 @@ public enum LibraryKind { Picture, Scene, Effect, Sound, Exit }
 /// <summary>Something that can be placed. <paramref name="Example"/> is the most common way the client's maps place it.</summary>
 public sealed record LibraryItem(LibraryKind Kind, string Table, string Name, int Uses, MapThing Example)
 {
+    /// <summary>The name without the folder and the ending of its file.</summary>
+    public string Title => Kind is LibraryKind.Scene or LibraryKind.Sound ? GameText.NameOf(Name) : Name;
+
     /// <summary>Null for a background. Only pictures have a table.</summary>
     public static LibraryItem? Of(MapThing thing) => thing switch
     {

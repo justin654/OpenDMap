@@ -148,8 +148,8 @@ internal sealed class WindowActs
         acts.Tie(window.MoveWhole, Zooming(window.WholeButton, "Whole map", view.ShowWhole, "Home"));
         acts.Tie(window.MoveTrueSize, Zooming(window.TrueSizeButton, "True size",
             () => view.CenterOn(view.Middle.X, view.Middle.Y, 1), "Ctrl+D0 Ctrl+NumPad0"));
-        Zooming(window.OutButton, "Zoom out", () => view.ZoomAtMiddle(0.8), "OemMinus Subtract Ctrl+OemMinus Ctrl+Subtract Shift+OemMinus");
-        Zooming(window.InButton, "Zoom in", () => view.ZoomAtMiddle(1.25), "OemPlus Add Ctrl+OemPlus Ctrl+Add Shift+OemPlus");
+        Zooming(window.Zooms.Out, "Zoom out", () => view.ZoomAtMiddle(0.8), "OemMinus Subtract Ctrl+OemMinus Ctrl+Subtract Shift+OemMinus");
+        Zooming(window.Zooms.In, "Zoom in", () => view.ZoomAtMiddle(1.25), "OemPlus Add Ctrl+OemPlus Ctrl+Add Shift+OemPlus");
         acts.Add(window.GoBox, "Map", "Go to a cell", NoMap, () =>
         {
             window.GoBox.Focus();
@@ -167,7 +167,7 @@ internal sealed class WindowActs
                 window.Maps.Find();
         }, "Ctrl+F", inText: true);
         acts.Add(window.MissingButton, "Map", "Missing", () => NoMap() ?? (window.MissingButton.IsVisible ? null : ""),
-            window.Info.ShowMissing, "Ctrl+M");
+            window.Missing.ShowList, "Ctrl+M");
 
         // the letter of a tool with Shift shows what the tool changes
         Dictionary<MapLayers, string> keys = new()

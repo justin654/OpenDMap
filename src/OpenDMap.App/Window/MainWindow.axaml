@@ -108,21 +108,23 @@
           </Grid>
         </app:PanelArea.Middle>
         <app:PanelArea.Panels>
-          <app:DockedPanel Kind="SmallMap" Title="Small map" Fits="True">
-            <app:SmallMap x:Name="Overview" Margin="8" />
+          <app:DockedPanel Kind="SmallMap" Title="Small map" Fits="True" ToolsStay="True">
+            <app:DockedPanel.Tools>
+              <StackPanel Orientation="Horizontal" Margin="0,0,6,0">
+                <Button Name="WholeButton" Classes="tool icon small"><app:Icon Data="{x:Static app:Icons.WholeMap}" /></Button>
+                <Button Name="TrueSizeButton" Classes="tool icon small" Content="100%" />
+              </StackPanel>
+            </app:DockedPanel.Tools>
+            <DockPanel Margin="8" VerticalSpacing="6">
+              <app:ZoomRow x:Name="Zooms" DockPanel.Dock="Bottom" />
+              <app:SmallMap x:Name="Overview" />
+            </DockPanel>
           </app:DockedPanel>
           <app:DockedPanel Kind="Properties" Title="Properties" Fits="True" Least="166">
-            <app:PropertyPanel x:Name="Properties" Margin="12,4,0,8" />
+            <app:PropertyPanel x:Name="Properties" />
           </app:DockedPanel>
           <app:DockedPanel Kind="Layers" Title="Layers" Fits="True" Least="120">
-            <app:LayerPanel x:Name="LayerPanel">
-              <app:LayerPanel.Below>
-                <StackPanel Margin="12,0,12,8">
-                  <TextBlock Name="InfoHead" Classes="head" Text="Map" IsVisible="False" />
-                  <TextBlock Name="InfoText" Classes="dim" TextWrapping="Wrap" />
-                </StackPanel>
-              </app:LayerPanel.Below>
-            </app:LayerPanel>
+            <app:LayerPanel x:Name="LayerPanel" />
           </app:DockedPanel>
           <app:DockedPanel Kind="Textures" Title="Textures" Least="110">
             <app:TexturePanel x:Name="Textures" Margin="12,8" />
@@ -150,14 +152,10 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
           <TextBlock Name="ProblemText" Classes="problem" VerticalAlignment="Center" Margin="0,0,6,0" Text="Autosave failed"
                      IsVisible="False" />
-          <Button Name="SizeButton" Classes="tool icon low" ToolTip.Tip="Layers" />
+          <Button Name="SizeButton" Classes="tool icon low" ToolTip.Tip="Properties" />
           <Button Name="MissingButton" Classes="tool icon low" IsVisible="False" />
           <TextBox Name="GoBox" Classes="low" Width="84" PlaceholderText="Go to x, y" />
-          <Button Name="WholeButton" Classes="tool icon low" Content="Whole map" />
-          <Button Name="TrueSizeButton" Classes="tool icon low" Content="100%" />
-          <Button Name="OutButton" Classes="tool icon low" Content="−" />
           <TextBlock Name="ZoomText" Classes="dim figures" Width="40" TextAlignment="Center" VerticalAlignment="Center" />
-          <Button Name="InButton" Classes="tool icon low" Content="+" />
           <TextBlock Name="SavedText" Classes="dim" MinWidth="54" TextAlignment="Right" VerticalAlignment="Center" />
         </StackPanel>
         <TextBlock Name="CellText" DockPanel.Dock="Right" Classes="dim figures" MinWidth="214" VerticalAlignment="Center"

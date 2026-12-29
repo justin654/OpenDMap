@@ -18,10 +18,10 @@ namespace OpenDMap.App;
 internal sealed class LayerPanel : DockPanel
 {
     private readonly LayerList rows = new();
-    private readonly StackPanel all;
     private readonly BackgroundNumbers foot = new() { IsVisible = false };
     private readonly Button add = IconButton("AddBackground", "Add background", Icons.Plus),
         delete = IconButton("DeleteBackground", "Delete background", Icons.Delete);
+    private readonly ScrollViewer list;
     private readonly LayerDrag drag;
     private MenuFlyout? menu;
     /// <summary>The Id of the background that is chosen, or 0.</summary>
@@ -31,8 +31,7 @@ internal sealed class LayerPanel : DockPanel
     {
         var line = new Border { Height = 2, Background = Colours.Accent, VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false };
-        all = new() { Children = { new Panel { Children = { rows, line } } } };
-        var list = new ScrollViewer { Content = all };
+        list = new() { Content = new Panel { Children = { rows, line } } };
         drag = new(list, rows, line);
         drag.Dropped += (layer, by) => MoveWanted?.Invoke(layer, by);
         foreach (var row in rows.Always.Where(r => ToolOf(r) is not null))
@@ -57,7 +56,6 @@ internal sealed class LayerPanel : DockPanel
 
     /// <summary>For the header of the panel.</summary>
     public StackPanel HeadTools { get; }
-    public Control Below { set => all.Children.Add(value); }
     public IEnumerable<(CheckBox Eye, MapLayers Layer)> Eyes => rows.Always.Select(r => (r.Eye, r.Kind));
 
     public ShownLayers Shown { set => rows.Shown = value; }
@@ -68,8 +66,12 @@ internal sealed class LayerPanel : DockPanel
         get;
         set
         {
+            if (field == value)
+                return;
             field = value;
             ShowLit();
+            if (chosen == 0 && rows.All.FirstOrDefault(r => r.IsLit) is { } row)
+                ScrollTo(row);
         }
     }
 
@@ -216,7 +218,14 @@ internal sealed class LayerPanel : DockPanel
         if (!moved)
             return;
         UpdateLayout(); // the foot takes some of the room
-        row.BringIntoView();
+        ScrollTo(row);
+    }
+
+    /// <summary>Only in the list. What is around it stays where it is.</summary>
+    private void ScrollTo(LayerRow row)
+    {
+        double top = row.Bounds.Top, bottom = row.Bounds.Bottom;
+        list.Offset = new(0, Math.Clamp(list.Offset.Y, Math.Min(top, bottom - list.Viewport.Height), top));
     }
 
     private static void Set(Button button, string tip, string? why)

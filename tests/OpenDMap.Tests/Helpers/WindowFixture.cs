@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -266,13 +267,16 @@ internal sealed class WindowFixture : IDisposable
         list.SelectedItem = list.Items.OfType<MapItem>().Single(m => m.Name == name);
     }
 
-    /// <summary>One of the text boxes for the properties of what is selected.</summary>
-    public TextBox Field(int which)
+    /// <summary>A box for a property of what is selected; <paramref name="part"/>: which one of its line.</summary>
+    public TextBox Field(string name, int part = 0)
     {
         Reveal(PanelKind.Properties);
         Window.UpdateLayout();
-        return Get<PropertyPanel>("Properties").GetVisualDescendants().OfType<TextBox>().ElementAt(which);
+        return Fields.Where(f => AutomationProperties.GetName(f)!.StartsWith(name)).ElementAt(part);
     }
+
+    /// <summary>All boxes that can be seen in Properties.</summary>
+    public TextBox[] Fields => [.. Get<PropertyPanel>("Properties").GetVisualDescendants().OfType<TextBox>()];
 
     /// <summary>The row of the background that is the furthest back.</summary>
     public LayerRow Background()

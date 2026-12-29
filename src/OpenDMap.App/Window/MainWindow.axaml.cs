@@ -17,7 +17,7 @@ public sealed partial class MainWindow : Window
 
     internal Dialogs Dialogs { get; }
     internal StatusLine Status { get; }
-    internal MapInfo Info { get; }
+    internal MissingFiles Missing { get; }
     internal ShownLayers Layers { get; } = new();
     internal Workspaces Workspaces { get; }
     internal WindowKeys Keys { get; }
@@ -55,7 +55,7 @@ public sealed partial class MainWindow : Window
         WindowPlace.Take(this, settings);
         Workspaces = new(Area, Path.Combine(Path.GetDirectoryName(settings.File)!, "panels.json"), Height);
         Status = new(this);
-        Info = new(InfoHead, InfoText, MissingButton);
+        Missing = new(MissingButton);
         Keys = new(this, acts);
         Commands = new(this);
         Clients = new(this, settings);
@@ -77,7 +77,7 @@ public sealed partial class MainWindow : Window
     {
         Layers.Changed += ShowLayers;
         ShowLayers();
-        Overview.View = View;
+        Overview.View = Zooms.View = View;
         Area.Home = View;
         Area.Changing += Finish;
         Area.MiddleMoved += View.Stay;
@@ -147,7 +147,6 @@ public sealed partial class MainWindow : Window
         Painting.Changed += ToolChoice.Show;
         Painting.Refused += why => Hint(why);
         Properties.Entered += () => View.Focus();
-        Properties.DeleteWanted += () => Open?.Tools.Delete();
     }
 
     private async Task Start()
@@ -179,7 +178,7 @@ public sealed partial class MainWindow : Window
             Status.EndHint();
             UpdateState();
         };
-        map.SceneChanged += Info.Show;
+        map.SceneChanged += Missing.Show;
         map.Failed += why => Hint("The picture of the map could not be brought up to date: " + why);
         map.Tools.Refused += why => Hint(why);
         View.Map = map;
@@ -191,14 +190,13 @@ public sealed partial class MainWindow : Window
         if (FocusManager?.GetFocusedElement() is null)
             View.Focus(); // the list of maps keeps it, to go on looking through them
         Maps.Open = map.Item;
-        Info.Map = map;
+        Missing.Map = map;
         UpdateState();
-        Status.ShowZoom();
     }
 
     private void GiveToPanels(OpenMap map)
     {
-        Properties.Editor = map.Editor;
+        Properties.Map = map;
         Things.Map = map.State;
         LayerPanel.PieceSize = map.Project.Info.PieceSize;
         LayerPanel.Files = map.Files;
@@ -242,7 +240,7 @@ public sealed partial class MainWindow : Window
         Popups.Hide();
         Keys.ReleaseArrows();
         Painting.Map = null;
-        Properties.Editor = null;
+        Properties.Map = null;
         Things.Map = LayerPanel.Map = null;
         LayerPanel.Files = null;
         Things.PutAway();
@@ -251,9 +249,8 @@ public sealed partial class MainWindow : Window
         Overview.Map = null;
         Maps.Open = null;
         Open = null;
-        Info.Map = null;
+        Missing.Map = null;
         ShowPictures();
-        Status.ShowZoom();
         ToolChoice.Show();
         UpdateState();
     }
@@ -289,7 +286,6 @@ public sealed partial class MainWindow : Window
         OpenButton.IsVisible = Client is null;
         TitleText.Text = Client is null ? "" : map + Client.Name;
         Status.ShowMap();
-        Info.AfterEdit();
         Status.ShowCell();
     }
 

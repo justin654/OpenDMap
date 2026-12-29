@@ -126,6 +126,20 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
+  <!-- for a number, several beside each other; what is wrong with it stands below all of them -->
+  <Style Selector="TextBox.part">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="TextElement.FontFeatures" Value="tnum" />
+  </Style>
+  <Style Selector="TextBox.part /template/ DataValidationErrors">
+    <Setter Property="Template">
+      <ControlTemplate TargetType="DataValidationErrors">
+        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}" />
+      </ControlTemplate>
+    </Setter>
+  </Style>
+
   <!-- buttons side by side on one ground -->
   <Style Selector="Border.segments">
     <Setter Property="Background" Value="{x:Static app:Colours.Well}" />

@@ -14,11 +14,16 @@ namespace OpenDMap.App;
 public sealed class SmallMap : Border
 {
     private readonly Image image = new() { Name = "OverviewImage", Stretch = Stretch.Uniform };
-    private readonly Border frame = new() { BorderBrush = Colours.Accent, BorderThickness = new(1.5), IsVisible = false };
+    private readonly Border frame = new()
+    {
+        BorderBrush = Colours.White, BorderThickness = new(1), BoxShadow = BoxShadows.Parse("0 0 0 1 #A0000000"), IsVisible = false,
+    };
     private readonly DispatcherTimer later = new();
     private TimeSpan delay = TimeSpan.FromSeconds(2);
     private int asked;
     private GroundPaint? painted;
+    /// <summary>It should have been drawn while it could not be seen.</summary>
+    private bool missed;
 
     public SmallMap()
     {
@@ -42,10 +47,7 @@ public sealed class SmallMap : Border
             if (Map is null)
                 return;
             ShowFrame();
-            if (e.PreviousSize.Width < 1) // until now it could not be seen
-                _ = Draw();
-            else
-                DrawIn(TimeSpan.FromMilliseconds(200)); // it may be changing under the mouse
+            DrawIn(e.PreviousSize.Width < 1 ? TimeSpan.Zero : TimeSpan.FromMilliseconds(200)); // it may be changing under the mouse
         };
     }
 
@@ -114,6 +116,9 @@ public sealed class SmallMap : Border
     {
         if (Map is not { } shown)
             return;
+        missed = !this.IsAttachedToVisualTree();
+        if (missed)
+            return;
         var (scene, paint) = (shown.Scene, shown.State.Paint);
         var (width, height) = (Bounds.Width, Bounds.Height);
         double scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
@@ -124,6 +129,13 @@ public sealed class SmallMap : Border
         (image.Source as IDisposable)?.Dispose();
         image.Source = new Bitmap(new MemoryStream(png));
         ShowFrame();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (missed)
+            DrawIn(TimeSpan.Zero);
     }
 
     /// <summary>As high as its width asks for, if there is so much room.</summary>

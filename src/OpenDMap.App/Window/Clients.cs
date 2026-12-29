@@ -128,7 +128,7 @@ internal sealed class Clients(MainWindow window, Settings settings)
             map.Item = from.Maps.FirstOrDefault(m => m.IsFile(item.File));
         window.Maps.Maps = from.Maps;
         window.Maps.Open = map?.Item;
-        window.Info.Show();
+        window.Properties.Refresh();
     }
 
     /// <summary>What the client's maps have in common, once they are looked through.</summary>

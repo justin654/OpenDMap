@@ -22,11 +22,7 @@ internal sealed class StatusLine
         passing.Tick += (_, _) => Hint(null);
         view.Pointed += ShowCell;
         view.ViewChanged += ShowZoom;
-        window.SizeButton.Click += (_, _) =>
-        {
-            window.Workspaces.Reveal(PanelKind.Layers, open: true);
-            window.InfoText.BringIntoView();
-        };
+        window.SizeButton.Click += (_, _) => window.Workspaces.Reveal(PanelKind.Properties, open: true);
         window.GoBox.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter || view.Map is not { } map)
@@ -65,11 +61,8 @@ internal sealed class StatusLine
             Hint(null);
     }
 
-    public void ShowZoom()
-    {
-        double percent = view.Zoom * 100;
-        window.ZoomText.Text = view.Map is null ? "" : percent >= 10 ? $"{percent:0}%" : $"{percent:0.0}%";
-    }
+    private void ShowZoom() =>
+        window.ZoomText.Text = view.Map is null ? "" : ZoomRow.TextOf(view.Zoom);
 
     public void ShowMap()
     {

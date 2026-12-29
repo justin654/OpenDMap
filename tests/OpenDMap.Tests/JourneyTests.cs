@@ -242,7 +242,7 @@ public sealed class JourneyTests : JourneyTestBase
         b.Click(b.At(21, 13));
         await b.Settled();
         b.Window.UpdateLayout();
-        Hand.Type(b.Window, b.Field(1), "7");
+        Hand.Type(b.Window, b.Field("Number"), "7");
         b.Key(Key.Enter);
         b.Press("HeightsButton");
         b.Press("AreaButton");

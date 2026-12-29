@@ -215,7 +215,7 @@ public sealed class DockingTests
     {
         var thing = b.State.Objects[0];
         b.Editor.Selection = [thing.Id];
-        var field = b.Field(0);
+        var field = b.Field("Cell");
         Hand.Type(b.Window, field, "7, 7");
         Fold(b, PanelKind.Properties);
         Assert.NotSame(thing.Thing, b.State.Objects.Single(p => p.Id == thing.Id).Thing);

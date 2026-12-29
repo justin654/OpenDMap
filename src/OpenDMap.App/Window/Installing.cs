@@ -100,7 +100,7 @@ internal sealed class Installing(MainWindow window, MessageBar bar)
                 await window.Clients.ReadMapsAgain();
                 map.Item ??= client.Maps.FirstOrDefault(m => m.IsFile(map.Project.Info.File));
                 window.Maps.Open = map.Item;
-                window.Info.Show();
+                window.Properties.Refresh();
                 bar.Show($"{map.Project.Info.Name} is in the client. Restart the game to see it.", "Put back", () => PutBack(map.Project));
                 break;
         }

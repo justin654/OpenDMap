@@ -88,6 +88,8 @@ public sealed class MapView : Control
                 ShowWhole();
                 map.Hits.Layers = layers;
             }
+            else
+                ViewChanged?.Invoke();
             OnFrame();
             UpdateCursor();
         }
