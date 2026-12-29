@@ -174,6 +174,9 @@ public sealed class TexturePanelTests : IDisposable
         s.Choose("All");
         s.Type("road");
         Assert.Equal(["Empty", "Original", "road000"], s.Names);
+        s.Panel.Map = s.Panel.Map! with { Own = [Snow with { Name = "beside road000" }] };
+        s.Type("Road000 ");
+        Assert.Equal(["Empty", "Original", "road000", "beside road000"], s.Names);
         return Task.CompletedTask;
     });
 

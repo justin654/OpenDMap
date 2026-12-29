@@ -55,7 +55,8 @@ public class PanelLayoutTests
         Assert.Equal(Usual.Replace(" / History", "+History"), Objects(full: false).ToString());
         Assert.Equal(Layers, Objects(full: false).At(Objects(full: false).Find(History)).Front);
         Assert.Equal((Library, true, 252), Known(Objects()));
-        Assert.Equal((Library, false, 150), Known(Objects(full: false)));
+        Assert.Equal((Library, false, 136), Known(Objects(full: false)));
+        Assert.Equal(376, UsualPanels.For(Workspace.Objects, 1200).Bottom[0].Size);
         Assert.All(Enum.GetValues<Workspace>(), w => AssertSound(UsualPanels.For(w, 1000)));
 
         static (PanelKind, bool, double) Known(PanelLayout layout) =>

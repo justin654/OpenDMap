@@ -180,7 +180,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
         TextureEntry[] first = [.. always, .. Group switch
         {
             All when !IsSearching => UsedLast().Concat(OnMap().Take(MostOfMap)).Concat(own),
-            All => Searched(own),
+            All => own.Concat(all).Where(e => e.Name.Equals(SearchText.Trim(), StringComparison.OrdinalIgnoreCase)).Concat(Searched(own)),
             InMap => Searched(OnMap()),
             OwnGroup => Searched(own),
             RecentGroup => Searched(UsedLast()),

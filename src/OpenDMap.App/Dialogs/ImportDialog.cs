@@ -25,7 +25,7 @@ public sealed class ImportDialog : Dialog
     private readonly TextBox name = new() { Name = "NameBox" };
     private readonly NumberBox size = Number("SizeBox", 100, 5, 1000), alike = Number("AlikeBox", 20, 0, 100);
     private readonly NumberBox time = Number("TimeBox", 100, PictureImport.MinTime, 10000);
-    private readonly NumberBox across = Number("MovesAcross", 0, -500, 500), down = Number("MovesDown", 0, -500, 500);
+    private readonly NumberBox across = Number("DriftAcross", 0, -500, 500), down = Number("DriftDown", 0, -500, 500);
     private readonly ComboBox side = new() { Name = "SideBox", Width = 110, ItemsSource = (int[])[128, 256, 512, 1024], SelectedIndex = 1 };
     private readonly ComboBox through = new() { Name = "ThroughBox", Width = 80, ItemsSource = (string[])["none", "pick"] };
     private readonly CheckBox repeat = new() { Name = "RepeatBox", Content = "Repeat", IsChecked = true };
@@ -115,8 +115,8 @@ public sealed class ImportDialog : Dialog
         Add("Time", WithUnit(time, "ms"), () => One && Kind == ImportKind.Object && source?.Picture.Frames.Length > 1);
         Add("", Beside(standing, lying), () => Kind == ImportKind.Object);
         Add("", repeat, () => Kind == ImportKind.Background);
-        Add("Moves across", across, () => Kind == ImportKind.Background);
-        Add("Moves down", down, () => Kind == ImportKind.Background);
+        Add("Drift across", across, () => Kind == ImportKind.Background);
+        Add("Drift down", down, () => Kind == ImportKind.Background);
         Add("Ground", new TextBlock { Text = SizeText(GroundSize), Margin = new(0, 5, 0, 0) }, () => Kind == ImportKind.GroundPicture);
         Add("", Beside(stretch, keep), () => Kind == ImportKind.GroundPicture);
         AutomationProperties.SetName(alike, "Alike");

@@ -199,7 +199,7 @@ public sealed class BackgroundDialog : Dialog
         {
             Width = 104, Height = 148, Background = Brushes.Transparent,
             Children = { picture, new TextBlock { Text = found.Name, TextTrimming = TextTrimming.PrefixCharacterEllipsis,
-                Margin = new(0, 3, 0, 0) }, new TextBlock { Text = found.Moves ? "moves" : null, Classes = { "dim" } } },
+                Margin = new(0, 3, 0, 0) }, new TextBlock { Text = found.Moves ? "drifts" : null, Classes = { "dim" } } },
         };
         ToolTip.SetTip(tile, found.Own is null ? found.File : found.Name);
         return tile;

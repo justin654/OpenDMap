@@ -30,8 +30,8 @@ public sealed class BackgroundDialogTests
         Headless.Shoot(d, "background-add");
         // own ones first; those that go with the ground, and what is broken or has another size, are not there
         string[] first = Shown(d);
-        Assert.Equal(["clouds", "evening sky moves", "sky moves"], first.Order(StringComparer.Ordinal));
-        Assert.Equal("evening sky moves", first[0]);
+        Assert.Equal(["clouds", "evening sky drifts", "sky drifts"], first.Order(StringComparer.Ordinal));
+        Assert.Equal("evening sky drifts", first[0]);
         Assert.False(Works(d, "Add background"));
         Named<CheckBox>(d, "ShowAll").IsChecked = true;
         Assert.Equal([.. first, "near"], Shown(d)); // behind the others, which stay where they are
@@ -78,7 +78,7 @@ public sealed class BackgroundDialogTests
             Press(d, Key.Enter);
             return Task.CompletedTask;
         }));
-        Assert.Equal(["a", "clouds", "evening sky moves"], await Names(256));
+        Assert.Equal(["a", "clouds", "evening sky drifts"], await Names(256));
         async Task<string[]> Names(int size)
         {
             string[] names = [];
