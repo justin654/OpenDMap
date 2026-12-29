@@ -17,7 +17,8 @@ public sealed partial class MainWindow : Window
     internal Dialogs Dialogs { get; }
     internal StatusLine Status { get; }
     internal MapInfo Info { get; }
-    internal LayerBoxes Layers { get; }
+    internal ShownLayers Layers { get; } = new();
+    internal (CheckBox Box, MapLayers Layer)[] LayerBoxes { get; }
     internal Workspaces Workspaces { get; }
     internal WindowKeys Keys { get; }
     internal Commands Commands { get; }
@@ -64,10 +65,10 @@ public sealed partial class MainWindow : Window
         Backgrounds = new(BackgroundPanel, this);
         ToolChoice = new(this);
         Edits = new(this);
-        Layers = new((BackgroundsBox, MapLayers.Backgrounds), (GroundBox, MapLayers.Ground), (LyingBox, MapLayers.Lying),
+        LayerBoxes = [(BackgroundsBox, MapLayers.Backgrounds), (GroundBox, MapLayers.Ground), (LyingBox, MapLayers.Lying),
             (StandingBox, MapLayers.Standing), (GridBox, MapLayers.Grid), (BlockedBox, MapLayers.Blocked), (HeightsBox, MapLayers.Heights),
-            (GroundTypesBox, MapLayers.GroundTypes), (ExitsBox, MapLayers.Exits),
-            (EffectsBox, MapLayers.Effects), (SoundsBox, MapLayers.Sounds));
+            (GroundTypesBox, MapLayers.GroundTypes), (ExitsBox, MapLayers.Exits), (EffectsBox, MapLayers.Effects),
+            (SoundsBox, MapLayers.Sounds)];
         Popups = new(this, new WindowActs(this, acts));
         Join();
         JoinPanels();
@@ -79,6 +80,12 @@ public sealed partial class MainWindow : Window
     {
         Layers.Changed += ShowLayers;
         ShowLayers();
+        foreach (var (box, layer) in LayerBoxes)
+            box.IsCheckedChanged += (_, _) =>
+            {
+                if (box.IsChecked != Layers.On.HasFlag(layer))
+                    Layers.Switch(layer);
+            };
         MovingBox.IsCheckedChanged += (_, _) => View.Moving = MovingBox.IsChecked == true;
         Overview.View = View;
         Area.Home = View;
@@ -231,8 +238,7 @@ public sealed partial class MainWindow : Window
         Things.Map = BackgroundPanel.Map = null;
         BackgroundPanel.Files = null;
         Things.PutAway();
-        Layers.ShowFor(ToolKind.View);
-        Layers.TurnOff(MapLayers.Grid);
+        Layers.Forget();
         View.Map = null;
         Overview.Map = null;
         Maps.Open = null;
@@ -267,6 +273,9 @@ public sealed partial class MainWindow : Window
     private void ShowLayers()
     {
         View.Layers = MapLayers.Edge | Layers.On;
+        View.Hidden = Layers.Hidden;
+        foreach (var (box, layer) in LayerBoxes)
+            box.IsChecked = Layers.On.HasFlag(layer);
         Edits.LetGoOfHidden();
     }
 

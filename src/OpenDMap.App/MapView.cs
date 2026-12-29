@@ -116,6 +116,7 @@ public sealed class MapView : Control
 
     public bool Moving
     {
+        get => moving;
         set
         {
             moving = value;

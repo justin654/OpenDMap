@@ -3,6 +3,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
+using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
@@ -169,19 +170,19 @@ internal sealed class WindowActs
             window.Info.ShowMissing, "Ctrl+M");
 
         // the letter of a tool with Shift shows what the tool changes
-        Switch(window.GridBox, "Shift+R");
-        Switch(window.BlockedBox, "Shift+B");
-        Switch(window.HeightsBox, "Shift+E");
-        Switch(window.GroundTypesBox, "Shift+G");
-        CheckBox[] rest = [window.BackgroundsBox, window.GroundBox, window.LyingBox, window.StandingBox, window.MovingBox, window.ExitsBox,
-            window.EffectsBox, window.SoundsBox];
-        for (int i = 0; i < rest.Length; i++)
-            Switch(rest[i], $"Shift+D{i + 1}");
+        Dictionary<MapLayers, string> keys = new()
+        {
+            [MapLayers.Grid] = "R", [MapLayers.Blocked] = "B", [MapLayers.Heights] = "E", [MapLayers.GroundTypes] = "G",
+            [MapLayers.Backgrounds] = "D1", [MapLayers.Ground] = "D2", [MapLayers.Lying] = "D3", [MapLayers.Standing] = "D4",
+            [MapLayers.Exits] = "D6", [MapLayers.Effects] = "D7", [MapLayers.Sounds] = "D8",
+        };
+        foreach (var (box, layer) in window.LayerBoxes)
+            Switch(box, keys[layer], () => window.Layers.Switch(layer), () => window.Layers.On.HasFlag(layer));
+        Switch(window.MovingBox, "D5", () => window.MovingBox.IsChecked = !view.Moving, () => view.Moving);
 
         Act Zooming(Control control, string name, Action action, string keys) =>
             acts.Add(control, "View", name, NoMap, action, keys, inDrag: true, notInLists: true);
-        void Switch(CheckBox box, string keys) =>
-            acts.Add(box, "View", (string)box.Content!, () => null, () => window.Layers.Switch(box), keys,
-                isOn: () => box.IsChecked == true);
+        void Switch(CheckBox box, string key, Action action, Func<bool> isOn) =>
+            acts.Add(box, "View", (string)box.Content!, () => null, action, "Shift+" + key, isOn: isOn);
     }
 }
