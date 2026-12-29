@@ -40,7 +40,7 @@ public sealed class DamagedProjectTests : ProjectTestBase
     public void A_newer_format_is_refused_before_anything_else_is_looked_at()
     {
         string path =
-            Changed((entries, json) => { json["format"] = 3; json["kind"] = 7; json.Remove("file"); entries.Remove("map.dmap"); });
+            Changed((entries, json) => { json["format"] = 4; json["kind"] = 7; json.Remove("file"); entries.Remove("map.dmap"); });
         Assert.Equal("This project was made with a newer OpenDMap.",
             Assert.Throws<GameFileException>(() => Opened(path, NotAsked)).Message);
     }

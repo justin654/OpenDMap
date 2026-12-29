@@ -23,15 +23,16 @@ internal sealed class BackgroundChecks(CheckedFiles looked, Library? library, Pr
                 {
                     stop.ThrowIfCancellationRequested();
                     string name = LayerEdits.NameOf(state, back.File.Value, looked.Background, library) ?? back.File.Value;
-                    foreach (var (severity, problem) in Problems(state, layer.Info, pieces, isBehind: place <= ground))
+                    foreach (var (severity, problem) in Problems(state, layer.Info, back, pieces, isBehind: place <= ground))
                         yield return new(severity, $"The background {name} {problem}", null, item.Id, false);
                 }
         }
     }
 
-    private IEnumerable<(Severity Severity, string Text)> Problems(MapState state, MapLayer layer, PieceGround pieces, bool isBehind)
+    private IEnumerable<(Severity Severity, string Text)> Problems(MapState state, MapLayer layer, BackgroundObject back,
+        PieceGround pieces, bool isBehind)
     {
-        if (SizeOfPieces(pieces) is { } size && size != info.PieceSize)
+        if (!WaterSky.Is(back.File.Value) && SizeOfPieces(pieces) is { } size && size != info.PieceSize)
             yield return (Severity.Problem, "has pieces of another size.");
         if (!isBehind || looked.GroundOf(state, info) is not { } ground)
             yield break;

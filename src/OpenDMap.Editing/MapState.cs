@@ -36,6 +36,8 @@ public sealed record MapState
     public required ImmutableDictionary<string, byte[]> Files { get; init; }
     /// <summary>What is painted over <see cref="Ground"/>, which always names the original.</summary>
     public GroundPaint? Paint { get; init; }
+    /// <summary>The cells that only the painted water blocks. They are free again when it goes.</summary>
+    public CellGrid? Flooded { get; init; }
     /// <summary>What was imported, the oldest first. The files are in <see cref="MapProject.Files"/>.</summary>
     public ImmutableArray<OwnThing> Own { get; init; } = [];
     /// <summary>The open client sorts lying pictures instead of drawing them in the file's order. Never written to a file.</summary>
@@ -77,5 +79,6 @@ public sealed record MapState
         || ReferenceEquals(Head, other.Head) && ReferenceEquals(Ground, other.Ground) && ReferenceEquals(Cells, other.Cells)
         && Exits == other.Exits && Lying == other.Lying && Objects == other.Objects && Layers == other.Layers
         && ReferenceEquals(Looks, other.Looks) && ReferenceEquals(Files, other.Files) && ReferenceEquals(Paint, other.Paint)
+        && ReferenceEquals(Flooded, other.Flooded)
         && Own == other.Own && SortsLying == other.SortsLying;
 }

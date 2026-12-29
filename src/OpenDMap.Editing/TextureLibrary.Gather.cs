@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OpenDMap.Client;
 using OpenDMap.Formats;
 
@@ -31,10 +32,14 @@ public sealed partial class TextureLibrary
             Tell();
         });
         var even = new Piece?[pieces.Length];
+        var waters = new ConcurrentBag<(string Path, string Hash)>();
         Parallel.For(0, pieces.Length, half, i =>
         {
-            if (Read(client, pieces[i]) is var (data, picture) && Seams.OfEven(picture) is { } seams)
-                even[i] = new(pieces[i], OwnFiles.Hash(data), Mean(picture), seams);
+            if (Read(client, pieces[i]) is var (data, picture))
+                if (Seams.OfEven(picture) is { } seams)
+                    even[i] = new(pieces[i], OwnFiles.Hash(data), Mean(picture), seams);
+                else if (uses[pieces[i]] >= MapWater.LeastUses && MapWater.IsWater(picture))
+                    waters.Add((pieces[i], OwnFiles.Hash(data)));
             Tell();
         });
 
@@ -55,7 +60,11 @@ public sealed partial class TextureLibrary
             itemOf.TryAdd(one.Path, byHash[one.Hash]);
         foreach (var piece in even.OfType<Piece>())
             itemOf.TryAdd(piece.Path, byHash[piece.Hash]);
-        return new(client, itemOf);
+        return new(client, itemOf)
+        {
+            Waters = [.. waters.OrderByDescending(w => uses[w.Path]).ThenBy(w => w.Path, StringComparer.Ordinal).DistinctBy(w => w.Hash)
+                .Select(w => w.Path)],
+        };
 
         void Tell()
         {
@@ -106,16 +115,7 @@ public sealed partial class TextureLibrary
         return uses;
     }
 
-    private static uint Mean(Picture picture)
-    {
-        long blue = 0, green = 0, red = 0;
-        byte[] a = picture.Pixels;
-        for (int i = 0; i < a.Length; i += 4)
-            (blue, green, red) = (blue + a[i], green + a[i + 1], red + a[i + 2]);
-        return 0xFF000000 | Of(red) << 16 | Of(green) << 8 | Of(blue);
-
-        uint Of(long sum) => (uint)Math.Round(sum / (a.Length / 4.0));
-    }
+    private static uint Mean(Picture picture) => 0xFF000000 | PictureMix.MeanOf(picture);
 
     private static string GroupOf(string path)
     {

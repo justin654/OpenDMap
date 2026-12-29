@@ -51,6 +51,15 @@ public sealed class CellGrid
         return new(width, height, chunks);
     }
 
+    /// <summary>All zero.</summary>
+    public static CellGrid Empty(int width, int height)
+    {
+        int columns = Count(width), rows = Count(height);
+        var shared = new MapCell[ChunkSize * ChunkSize];
+        return new(width, height, [.. Enumerable.Range(0, columns * rows).Select(i => new CellChunk(shared,
+            Math.Min(ChunkSize, width - i % columns * ChunkSize), Math.Min(ChunkSize, height - i / columns * ChunkSize)))]);
+    }
+
     public MapCell[] ToArray()
     {
         var cells = new MapCell[Width * Height];

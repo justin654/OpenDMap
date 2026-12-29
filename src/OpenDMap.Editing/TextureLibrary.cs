@@ -19,6 +19,8 @@ public sealed partial class TextureLibrary
     private readonly Dictionary<string, TextureItem> itemOf;
 
     public ImmutableArray<TextureItem> Items { get; }
+    /// <summary>The pictures of water in the grounds, the most used first.</summary>
+    public ImmutableArray<string> Waters { get; private init; } = [];
 
     private TextureLibrary(GameClient client, Dictionary<string, TextureItem> itemOf)
     {
@@ -105,7 +107,7 @@ public sealed partial class TextureLibrary
             foreach (ushort corner in row)
                 if (corner >= GroundPaint.FirstSource)
                     tiles[corner - GroundPaint.FirstSource] += 1 / 16.0;
-        return paint.Sources.Zip(tiles).Where(s => s.Second > 0);
+        return paint.Sources.Zip(tiles).Where(s => s.Second > 0).Concat(PaintedWith(paint.Water));
     }
 
     public static bool Has(TextureItem item, string text)

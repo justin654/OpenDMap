@@ -57,6 +57,28 @@ public sealed class GroundColours
         return means;
     }
 
+    /// <summary>No square of the ground is mostly clear, with this paint on it. Slow if much is painted.</summary>
+    internal bool AreWhole(GroundPaint? paint)
+    {
+        var under = Pixels.Base.Stamp;
+        int wide = under.Columns * under.PieceSize / Square, high = under.Rows * under.PieceSize / Square;
+        return Parallel.For(0, tiles.Length, () => new byte[PaintPlane.Count * 4], (i, loop, colours) =>
+        {
+            int column = i % columns, row = i / columns;
+            uint[]? means = tiles[i];
+            if (GroundChecks.IsPainted(paint, column, row))
+            {
+                Pixels.Tile(paint, column, row, colours);
+                means = Means(colours);
+            }
+            for (int y = 0; y < Math.Min(InTile, high - row * InTile); y++)
+                for (int x = 0; x < Math.Min(InTile, wide - column * InTile); x++)
+                    if (means is null || means[y * InTile + x] >> 24 < 128)
+                        loop.Stop();
+            return colours;
+        }, _ => { }).IsCompleted;
+    }
+
     /// <summary>Blue, green, red, alpha from the lowest byte on. In squares from the ground's top left.</summary>
     internal uint this[int x, int y] => tiles[y / InTile * columns + x / InTile]?[y % InTile * InTile + x % InTile] ?? 0;
 

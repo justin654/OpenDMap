@@ -19,6 +19,10 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
     /// <summary>The user's own textures and pictures among the sources.</summary>
     public ImmutableArray<OwnThing> Own { get; init; } = [];
 
+    /// <summary>Its water, as <see cref="Tiles"/>, and what that looks like. A map that has water already keeps its look.</summary>
+    public ImmutableArray<(int X, int Y, PaintTile Tile)> Water { get; init; } = [];
+    public PaintSource? WaterLook { get; init; }
+
     /// <summary>The most cells a side that can be picked up.</summary>
     public const int MaxCells = 100;
 
@@ -46,7 +50,11 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
             throw new ArgumentException($"{wide} x {high} cells can't be picked up.");
         int width = (wide + high) * MapGeometry.CellWidth / 2, height = (wide + high) * MapGeometry.CellHeight / 2;
         var place = PlaceOf(s.Places, area.Left, area.Top, wide, high, width, height);
-        var (sources, tiles) = PaintIn(s.Paint, ground, place.RelativeTo(ground.Place), files);
+        var box = place.RelativeTo(ground.Place);
+        var (sources, tiles) = PaintIn(s.Paint, ground, box, files);
+        var water = TilesIn(s.Paint?.Water, box, (_, _, tile) => tile);
+        var look = water.IsEmpty ? null : s.Paint!.Water!.Sources[0];
+        var shown = look is null ? sources : sources.Add(look);
 
         var cells = new MapCell[wide * high];
         for (int i = 0; i < cells.Length; i++)
@@ -54,11 +62,13 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
 
         ImmutableArray<Placed> lying = Inside(s.Lying), objects = Inside(s.Objects);
         var things = ObjectEdits.ToClip(s, lying.Concat(objects).Select(p => p.Id).ToHashSet()) with { X = area.Left, Y = area.Top };
-        var alone = s with { Paint = GroundPaint.None(ground.Stamp) with { Sources = sources }, Ground = new(260), Lying = lying,
+        var alone = s with { Paint = GroundPaint.None(ground.Stamp) with { Sources = shown }, Ground = new(260), Lying = lying,
             Objects = objects, Layers = [], Own = [] };
-        var painted = sources.Where(p => p.Paths.Length > 0).Select(p => (p.Kind, p.Paths[0])).ToHashSet();
+        var painted = shown.Where(p => p.Paths.Length > 0)
+            .Select(p => (p.Kind == PaintKind.Water ? PaintKind.Texture : p.Kind, p.Paths[0])).ToHashSet();
         return new(wide, high, width, height, sources, tiles, cells, things, OwnFiles.Needed(alone, files).Files)
         {
+            Water = water, WaterLook = look,
             Own = [.. s.Own.Where(t => t.Kind == OwnKind.Texture && painted.Contains((PaintKind.Texture, t.Files[0]))
                 || t.Kind == OwnKind.Picture && painted.Contains((PaintKind.Picture, t.Files[0])))],
         };
@@ -80,21 +90,16 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
         PaintBase ground, PixelRect box, GameFiles files)
     {
         // a ground without any piece has nothing to show, so nothing has to be read later
-        bool hasPieces = ground.File is not PieceGround pieces || pieces.Pieces.AsSpan().ContainsAnyExcept(PieceGround.Empty);
-        var original = hasPieces ? PaintEdits.OwnGround(ground.Stamp).Moved(-box.Left, -box.Top) : PaintSource.Hole;
+        var original = ground.HasPieces ? PaintEdits.OwnGround(ground.Stamp).Moved(-box.Left, -box.Top) : PaintSource.Hole;
         var sources = new List<PaintSource> { original };
-        var tiles = ImmutableArray.CreateBuilder<(int, int, PaintTile)>();
-        const int size = PaintPlane.Size;
-        for (int row = Math.Max(0, box.Top) / size; row < paint?.Rows && row * size < box.Bottom; row++)
-            for (int column = Math.Max(0, box.Left) / size; column < paint.Columns && column * size < box.Right; column++)
-            {
-                var parts = CornerPaint.Any(paint, column, row) ? CornerPaint.Flat(paint, (PaintedGround)ground.File, files, column, row)
-                    : [.. (paint.Tile(column, row)?.Parts ?? []).Select(p => (paint.Sources[p.Source], p.Weight))];
-                ImmutableArray<PaintPart> here = [.. parts.Select(p => new PaintPart(Number(p.Source), p.Weight)).Where(p => p.Source > 0)];
-                if (here.Length > 0)
-                    tiles.Add((column * size - box.Left, row * size - box.Top, new(here)));
-            }
-        return ([.. sources], tiles.ToImmutable());
+        var tiles = TilesIn(paint, box, (column, row, tile) =>
+        {
+            var parts = CornerPaint.Any(paint!, column, row) ? CornerPaint.Flat(paint!, (PaintedGround)ground.File, files, column, row)
+                : [.. (tile?.Parts ?? []).Select(p => (paint!.Sources[p.Source], p.Weight))];
+            ImmutableArray<PaintPart> here = [.. parts.Select(p => new PaintPart(Number(p.Source), p.Weight)).Where(p => p.Source > 0)];
+            return here.Length > 0 ? new(here) : null;
+        });
+        return ([.. sources], tiles);
 
         int Number(PaintSource source)
         {
@@ -103,6 +108,18 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
                 sources.Add(source);
             return sources.IndexOf(source);
         }
+    }
+
+    private static ImmutableArray<(int X, int Y, PaintTile Tile)> TilesIn(GroundPaint? paint, PixelRect box,
+        Func<int, int, PaintTile?, PaintTile?> look)
+    {
+        var tiles = ImmutableArray.CreateBuilder<(int, int, PaintTile)>();
+        const int size = PaintPlane.Size;
+        for (int row = Math.Max(0, box.Top) / size; row < paint?.Rows && row * size < box.Bottom; row++)
+            for (int column = Math.Max(0, box.Left) / size; column < paint.Columns && column * size < box.Right; column++)
+                if (look(column, row, paint.Tile(column, row)) is { } tile)
+                    tiles.Add((column * size - box.Left, row * size - box.Top, tile));
+        return tiles.ToImmutable();
     }
 
     /// <summary>An own picture once, in its own size, over the smallest square of cells that is about as large.</summary>

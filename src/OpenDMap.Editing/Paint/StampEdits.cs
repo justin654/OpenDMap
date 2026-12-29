@@ -1,9 +1,16 @@
+using System.Collections.Immutable;
 using OpenDMap.Formats;
 
 namespace OpenDMap.Editing;
 
 [Flags]
-public enum StampParts { None = 0, Ground = 1, Cells = 2, Things = 4, All = Ground | Cells | Things }
+public enum StampParts
+{
+    None = 0, Ground = 1, Cells = 2, Things = 4,
+    /// <summary>With the ground: its water comes along, and the map's own goes. Else the ground is laid below the water.</summary>
+    Water = 8,
+    All = Ground | Cells | Things | Water,
+}
 
 public static class StampEdits
 {
@@ -14,38 +21,52 @@ public static class StampEdits
     /// </summary>
     public static MapState Stamp(MapState s, GroundPixels pixels, GroundPick pick, int cellX, int cellY, int soft, StampParts parts)
     {
+        bool withCells = parts.HasFlag(StampParts.Cells) && pick.FromMap;
         if (parts.HasFlag(StampParts.Ground))
         {
-            var paint = OnGround(s.Paint ?? GroundPaint.None(pixels.Base.Stamp), s.Places, pixels, pick, cellX, cellY, soft);
+            var before = s;
+            var paint = OnGround(s.Paint ?? GroundPaint.None(pixels.Base.Stamp), s.Places, pixels, pick, cellX, cellY, soft,
+                parts.HasFlag(StampParts.Water));
             s = PaintEdits.SetPaint(pick.Own.Aggregate(s, OwnPictures.Add), paint);
+            s = WaterCells.Follow(before, s, pixels.Base.Place, withCells);
         }
-        if (parts.HasFlag(StampParts.Cells) && pick.FromMap)
+        if (withCells)
             s = CellEdits.Put(s, cellX, cellY, pick.CellsX, pick.CellsY, pick.Cells);
         return parts.HasFlag(StampParts.Things) && pick.Things.Things.Length > 0
             ? ObjectEdits.Paste(s, pick.Things, cellX, cellY, out _) : s;
     }
 
     private static GroundPaint OnGround(GroundPaint paint, MapGeometry places, GroundPixels pixels, GroundPick pick, int cellX, int cellY,
-        int soft)
+        int soft, bool withWater)
     {
         var box = pick.Place(places, cellX, cellY).RelativeTo(pixels.Base.Place);
         var shape = pick.FromMap ? SoftShape.Cells(box, pick.CellsX, pick.CellsY, soft, 100) : SoftShape.Whole(box, soft, 100);
         var (with, sources) = WithSourcesOf(pick, paint, box);
         int own = with.Sources.IndexOf(PaintEdits.OwnGround(paint.Under));
-        var next = PaintTiles.Change(with, box, (column, row, tile) =>
+        var next = Lay(with, pick.Tiles, sources, sources[0], (column, row, covers) =>
         {
-            using var mask = new RentedBytes(Count);
-            shape.Cover(with.Under, column, row, mask.Span);
-            if (!mask.Span.ContainsAnyExcept((byte)0))
-                return tile;
-            var covers = CoversOf(pick, with, sources, box, pixels, column, row, mask.Span);
             // the map's own ground at its own place is the original
             int original = covers.FindIndex(c => c.Source == own);
             if (original >= 0 && !CornerPaint.Any(with, column, row))
                 covers[original] = (-1, covers[original].Cover);
+        });
+        next = ReferenceEquals(next, with) ? paint : next;
+        if (!withWater || (pick.WaterLook ?? paint.Water?.Sources[0]) is not { } look)
+            return next;
+        return WaterEdits.With(next, Lay(WaterEdits.Of(paint, look), pick.Water, [0], -1, (_, _, _) => { }));
+
+        GroundPaint Lay(GroundPaint on, ImmutableArray<(int X, int Y, PaintTile Tile)> tiles, List<int> numbers, int rest,
+            Action<int, int, List<(int Source, byte[] Cover)>> change) => PaintTiles.Change(on, box, (column, row, tile) =>
+        {
+            using var mask = new RentedBytes(Count);
+            shape.Cover(on.Under, column, row, mask.Span);
+            if (!mask.Span.ContainsAnyExcept((byte)0))
+                return tile;
+            var covers = CoversOf(tiles, numbers, rest, pick.Sources[0].Moved(box.Left, box.Top), on.Under, box, pixels, column, row,
+                mask.Span);
+            change(column, row, covers);
             return TileEdits.Put(tile, covers);
         }, default);
-        return ReferenceEquals(next, with) ? paint : next;
     }
 
     private static (GroundPaint Paint, List<int> Numbers) WithSourcesOf(GroundPick pick, GroundPaint paint, PixelRect box)
@@ -60,18 +81,19 @@ public static class StampEdits
     }
 
     /// <summary>What a pick lays over one tile of the map, by its sources there.</summary>
-    /// <param name="paint">With the pick's sources, whose numbers in it are <paramref name="sources"/>.</param>
+    /// <param name="sources">The numbers on the map of those that the tiles name.</param>
+    /// <param name="rest">The number of what shows where the tiles leave something over; its <paramref name="first"/> source.</param>
     /// <param name="mask">How strongly the pick covers each pixel of the tile.</param>
-    private static List<(int Source, byte[] Cover)> CoversOf(GroundPick pick, GroundPaint paint, List<int> sources, PixelRect box,
-        GroundPixels pixels, int column, int row, ReadOnlySpan<byte> mask)
+    private static List<(int Source, byte[] Cover)> CoversOf(ImmutableArray<(int X, int Y, PaintTile Tile)> tiles, List<int> sources,
+        int rest, PaintSource first, GroundStamp under, PixelRect box, GroundPixels pixels, int column, int row, ReadOnlySpan<byte> mask)
     {
         using var rentedWeight = new RentedBytes(Count);
         using var rentedSum = new RentedBytes(Count);
         Span<byte> weight = rentedWeight.Span, sum = rentedSum.Span;
         sum.Clear();
         var covers = new List<(int Source, byte[] Cover)>();
-        var part = PaintTiles.Part(paint.Under, box, column, row);
-        foreach (var (x, y, painted) in pick.Tiles)
+        var part = PaintTiles.Part(under, box, column, row);
+        foreach (var (x, y, painted) in tiles)
         {
             int left = box.Left + x - column * Size, top = box.Top + y - row * Size;
             PixelRect both = new(Math.Max(part.Left, left), Math.Max(part.Top, top), Math.Min(part.Right, left + Size),
@@ -84,13 +106,11 @@ public static class StampEdits
                 AddShare(CoverOf(sources[source]), weight, left, top, both, sum, mask);
             }
         }
-        // the first source has what the others leave
         weight.Fill(255);
         TileBytes.Subtract(weight, sum);
-        var first = paint.Sources[sources[0]];
         if (first.Kind == PaintKind.Picture)
             pixels.Limit(first, column, row, weight);
-        AddShare(CoverOf(sources[0]), weight, 0, 0, part, sum, mask);
+        AddShare(CoverOf(rest), weight, 0, 0, part, sum, mask);
         return covers;
 
         byte[] CoverOf(int source)

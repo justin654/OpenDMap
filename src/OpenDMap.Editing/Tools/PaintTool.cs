@@ -5,8 +5,6 @@ public enum PaintShape { Brush, Area, Fill, Stamp }
 /// <summary>Paints the ground. The right button brings the original back or puts the stamp away. Alt takes from the map.</summary>
 public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
 {
-    private sealed record Stroke(PaintStroke Brush, GroundPaint Before, bool Corners, EditGroup Edits, OwnThing? Own);
-
     /// <summary>A file counts the parts of a tile in one byte.</summary>
     private const int MostParts = byte.MaxValue;
     private const string TooManyText = "Too many textures here";
@@ -39,7 +37,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         }
     }
 
-    /// <summary>What the left button paints. Null is the original.</summary>
+    /// <summary>What the left button paints. Null is the original. With water in the hand neither button touches the ground.</summary>
     public PaintSource? Source
     {
         get;
@@ -65,6 +63,10 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     public int StampSoft { get; set; }
     public int Strength { get; set; } = 100;
     public int Alike { get; set; } = 20;
+    /// <summary>New water blocks the cells below it.</summary>
+    public bool Blocks { get; set; } = true;
+    /// <summary>The water is shown, so land that is painted there takes it away. Else it goes below.</summary>
+    public bool SeesWater { get; set; } = true;
     /// <summary>Pixels instead of corners on a blended ground.</summary>
     public bool Fine { get; set; }
     // what a stamp from a map puts down
@@ -221,8 +223,8 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         var before = Editor.State;
         // the ticks are only for what comes from a map
         var parts = (WithGround || !pick.FromMap ? StampParts.Ground : 0) | (WithCells ? StampParts.Cells : 0)
-            | (WithThings ? StampParts.Things : 0);
-        var after = StampEdits.Stamp(before, Pixels!, pick, x, y, StampSoft, parts);
+            | (WithThings ? StampParts.Things : 0) | (SeesWater ? StampParts.Water : 0);
+        var after = WithSky(before, StampEdits.Stamp(before, Pixels!, pick, x, y, StampSoft, parts), Pixels!, ColoursOf(Pixels!), default);
         if (after.Paint is { } paint && TooMany(Ground!, before.Paint ?? GroundPaint.None(Ground!.Stamp), paint))
             Refuse(TooManyText);
         else
@@ -258,7 +260,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         var (x, y) = OnGround(at);
         double width = Size * MapGeometry.CellWidth;
         var from = at.Shift && !Active ? LastEnd<(double X, double Y)>() : null;
-        bool corners = stroke?.Corners ?? !Fine && With(Source) is var (paint, number) && CornerPaint.Takes(paint, number);
+        bool corners = (stroke?.On ?? CanvasFor(Source)).OnCorners;
         return new(x, y, width, Soft / 100.0, corners ? CornerPaint.Under(Ground!, from, x, y, width) : [], from);
     }
 }

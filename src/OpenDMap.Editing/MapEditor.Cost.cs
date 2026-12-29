@@ -9,12 +9,15 @@ public sealed partial class MapEditor
     /// <summary>Roughly the memory a step holds that the state beside it doesn't share.</summary>
     private static long Cost(MapState before, MapState after)
     {
-        long cost = (long)before.Cells.ChangedChunks(after.Cells) * CellGrid.ChunkSize * CellGrid.ChunkSize * BytesPerCell;
+        long chunks = before.Cells.ChangedChunks(after.Cells);
+        if (after.Flooded is { } flooded)
+            chunks += before.Flooded is { } old ? old.ChangedChunks(flooded) : flooded.ChunkCount;
+        long cost = chunks * CellGrid.ChunkSize * CellGrid.ChunkSize * BytesPerCell;
         cost += Cost(before.Exits, after.Exits) + Cost(before.Lying, after.Lying) + Cost(before.Objects, after.Objects);
         if (before.Layers != after.Layers)
             cost += before.Layers.Zip(after.Layers).Sum(l => Cost(l.First.Items, l.Second.Items));
-        if (after.Looks is { } looks && before.Looks is { } old && !ReferenceEquals(looks, old))
-            cost += looks.Cost(old);
+        if (after.Looks is { } looks && before.Looks is { } oldLooks && !ReferenceEquals(looks, oldLooks))
+            cost += looks.Cost(oldLooks);
         if (after.Paint is { } paint && !ReferenceEquals(paint, before.Paint))
             cost += Cost(before.Paint, paint);
         if (!ReferenceEquals(before.Files, after.Files))
@@ -26,7 +29,7 @@ public sealed partial class MapEditor
     {
         if (before?.Under != after.Under)
             before = null;
-        long cost = 0;
+        long cost = after.Water is { } water && !ReferenceEquals(water, before?.Water) ? Cost(before?.Water, water) : 0;
         for (int y = 0; y < after.Tiles.Length; y++)
         {
             var row = after.Tiles[y];

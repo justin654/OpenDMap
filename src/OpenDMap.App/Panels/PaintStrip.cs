@@ -114,12 +114,14 @@ public sealed class PaintStrip : ToolStrip
     /// <summary>What the mouse does.</summary>
     public string Hint => Settings.PaintShape switch
     {
-        PaintShape.Brush => "Left: paint   Right: original   Shift: line   Alt: take",
-        PaintShape.Area => "Drag: paint   Right: original   Alt: take",
-        PaintShape.Fill => "Click: fill   Right: original   Shift: everywhere   Alt: take",
+        PaintShape.Brush => $"Left: paint   Right: {OnRight}   Shift: line   Alt: take",
+        PaintShape.Area => $"Drag: paint   Right: {OnRight}   Alt: take",
+        PaintShape.Fill => $"Click: fill   Right: {OnRight}   Shift: everywhere   Alt: take",
         _ when tool?.Pick is null => "Drag: pick up",
         _ => "Click: stamp   Right: put away   Alt+drag: pick up",
     };
+
+    private string OnRight => tool?.Source is { Kind: PaintKind.Water } ? "erase" : "original";
 
     protected override void ShowValues()
     {
@@ -163,7 +165,7 @@ public sealed class PaintStrip : ToolStrip
             { FromMap: false, Own: [var own, ..] } => (own.Name, own.Files[0], null),
             var pick => ($"{pick.CellsX} × {pick.CellsY} cells", null, Icons.Stamp),
         }
-        : (tool?.SourceName ?? "", tool?.Source is { Kind: PaintKind.Texture or PaintKind.Picture, Paths: [var first, ..] } ? first : null,
+        : (tool?.SourceName ?? "", tool?.Source is { Kind: not PaintKind.Ground, Paths: [var first, ..] } ? first : null,
             tool is { Source: null, SourceName.Length: > 0 } ? Icons.Ground : null);
 
     private void ShowSwatch()

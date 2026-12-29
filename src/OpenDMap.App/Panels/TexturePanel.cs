@@ -111,6 +111,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
     {
         PaintKind.Empty => TextureEntry.Empty.Name,
         PaintKind.Ground => "From here",
+        PaintKind.Water => "Water",
         _ => (known.GetValueOrDefault(KeyOf(source.Paths)) ?? own.FirstOrDefault(e => KeyOf(e.Own!.Files) == KeyOf(source.Paths)))?.Name
             ?? Path.GetFileNameWithoutExtension(GameText.PathKey(source.Paths[0])), // from a project that was painted with another client
     };

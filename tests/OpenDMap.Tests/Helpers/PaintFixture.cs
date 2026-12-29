@@ -19,8 +19,11 @@ internal sealed class PaintFixture : IDisposable
         Road = new(PaintKind.Texture, ["data/map/puzzle/road/road000.tga"]);
 
     /// <param name="map">"mud", 4 x 3 tiles of pieces of 128, or "blend", 3 x 3 blocks.</param>
-    public PaintFixture(string map, byte[]? ground = null, int pieceSize = 128)
+    /// <param name="water">The client also has the <see cref="WaterFiles"/>.</param>
+    public PaintFixture(string map, byte[]? ground = null, int pieceSize = 128, bool water = false)
     {
+        if (water)
+            Tiny.WithWater();
         var client = Tiny.Open();
         Files = new(client, new Dictionary<string, byte[]>());
         State = MapState.From(client.ReadMap(Tiny.FileOf(map))!);

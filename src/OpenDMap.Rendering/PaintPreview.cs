@@ -61,7 +61,7 @@ internal sealed class PaintPreview : IDisposable
         {
             var ground = PaintBase.Of(map, new LayeredFiles(files, new Dictionary<string, byte[]> { [path] = empty }), size)!;
             var pixels = new GroundPixels(files, new(files, 64L << 20), ground);
-            return new(map.Places, pixels, StampEdits.Stamp(map, pixels, pick, 0, 0, 0, StampParts.Ground).Paint);
+            return new(map.Places, pixels, StampEdits.Stamp(map, pixels, pick, 0, 0, 0, StampParts.Ground | StampParts.Water).Paint);
         }
         catch (Exception e) when (FileProblems.Is(e))
         {

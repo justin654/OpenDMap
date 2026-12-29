@@ -35,9 +35,12 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
     private readonly Ground own = new(ground.File, ground.Stamp.PieceSize, files);
     private readonly ConcurrentDictionary<string, Ground?> others = new();
     private readonly StretchedPictures stretched = new(files, pictures);
+    private readonly Lazy<MapWater?> water = new(() => MapWater.Of(ground, files, pictures));
 
     public GameFiles Files => files;
     public PaintBase Base => ground;
+    /// <summary>The water that is in the original ground, or null if it has none. Slow the first time.</summary>
+    public MapWater? Water => water.Value;
 
     /// <summary>Goes up when a picture is left out only because another program has it open.</summary>
     public int Held => pictures.Held;
@@ -61,12 +64,46 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
         var target = new Target(column * Size, row * Size, side, side, halves, to[..(side * side * 4)]);
         if (paint?.Under.Fits(ground.Stamp) == false)
             paint = null;
+        var wet = paint?.Water?.Tile(column, row)?.Parts[0].Weight;
+        if (!ReferenceEquals(wet, PaintPlane.Full))
+            DrawGround(paint, column, row, target);
+        if (wet is not null)
+            LayWater(paint!.Water!.Sources[0], wet, target);
+    }
+
+    private void DrawGround(GroundPaint? paint, int column, int row, Target target)
+    {
         if (paint?.Tile(column, row) is not { } tile)
             Below(paint, column, row, target);
         else if (tile.Parts is [var only] && ReferenceEquals(only.Weight, PaintPlane.Full))
             Show(paint.Sources[only.Source], target);
         else
             Mix(paint, tile, column, row, target);
+    }
+
+    /// <param name="target">Has the ground already.</param>
+    private void LayWater(PaintSource water, PaintPlane plane, Target target)
+    {
+        if (ReferenceEquals(plane, PaintPlane.Full))
+        {
+            WaterPixels.Draw(pictures, water, target);
+            return;
+        }
+        int count = target.Width * target.Height;
+        using var colours = new RentedBytes(count * 4);
+        using var weight = new RentedBytes(Count);
+        plane.Read(weight.Span);
+        Means(weight.Span, target.Halves);
+        WaterPixels.Draw(pictures, water, new(target.Left, target.Top, target.Width, target.Height, target.Halves, colours.Span));
+        int[] sums = ArrayPool<int>.Shared.Rent(count * 4);
+        sums.AsSpan(0, count * 4).Clear();
+        var share = weight.Span[..count];
+        Add(colours.Span, share, sums);
+        foreach (ref byte one in share)
+            one = (byte)(255 - one);
+        Add(target.Pixels, share, sums);
+        Divide(sums.AsSpan(0, count * 4), target.Pixels);
+        ArrayPool<int>.Shared.Return(sums);
     }
 
     private void Mix(GroundPaint paint, PaintTile tile, int column, int row, Target target)
@@ -200,6 +237,9 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
             case PaintKind.Ground:
                 RepeatedTextures.FillMagenta(to.Pixels);
                 break;
+            case PaintKind.Water:
+                WaterPixels.Draw(pictures, source, to);
+                break;
             default:
                 to.Pixels.Clear();
                 break;
@@ -303,8 +343,8 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
     }
 
     /// <summary>
-    /// What shows at this ground pixel most, or on a blended ground the texture on top. Null for the original where it has no texture of
-    /// its own.
+    /// What shows at this ground pixel most: the water, a source of the paint, the original's own water, or on a blended ground the texture
+    /// on top. Null for the original where it has none of these.
     /// </summary>
     public PaintSource? At(GroundPaint? paint, double x, double y)
     {
@@ -312,6 +352,8 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
         if (!PaintFill.Contains(under, x, y))
             return null;
         paint = paint?.Under.Fits(under) == true ? paint : GroundPaint.None(under);
+        if (WaterEdits.IsWet(paint, x, y))
+            return paint.Water!.Sources[0];
         var (source, corner) = PaintFill.Strongest(paint, (int)x, (int)y);
         if (source >= 0 && !PaintFill.IsOwn(paint, source))
             return paint.Sources[source];
@@ -320,11 +362,19 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
         if (corner == GroundPaint.HoleCorner)
             return PaintSource.Hole;
         if (ground.File is not PaintedGround blended)
-            return null;
+            return IsClearHere((int)x, (int)y) ? Water?.Look : null;
         int top = PaintFill.TopTexture(blended, (int)Math.Round(x * 4 / Size), (int)Math.Round(y * 4 / Size));
         if (top < 0)
             return PaintSource.Hole;
         return own.PathOf(top) is { } path ? new(PaintKind.Texture, [path]) : null;
+    }
+
+    /// <summary>Shores are pieces of their own, which hold land and water.</summary>
+    private bool IsClearHere(int x, int y)
+    {
+        byte[] tile = new byte[Count * 4];
+        Tile(null, x / Size, y / Size, tile);
+        return MapWater.IsClear(tile[AlphaAt(x, y)]);
     }
 
     /// <summary>A picture of it isn't there or is damaged; it is drawn magenta.</summary>

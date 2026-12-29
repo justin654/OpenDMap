@@ -28,6 +28,18 @@ internal static class PictureMix
 {
     private const int Size = PaintPlane.Size, Apart = Size / 4;
 
+    /// <summary>As 0xAARRGGBB.</summary>
+    public static uint MeanOf(Picture picture)
+    {
+        Span<long> sums = stackalloc long[4];
+        for (int i = 0; i < picture.Pixels.Length; i++)
+            sums[i & 3] += picture.Pixels[i];
+        uint mean = 0;
+        for (int i = 0; i < 4; i++)
+            mean |= (uint)Math.Round(sums[i] / (picture.Pixels.Length / 4.0)) << 8 * i;
+        return mean;
+    }
+
     /// <summary>Parts without a picture are left out, as if they weren't there.</summary>
     public static void Blend(PaintedPart[] parts, Func<int, Decoded> pictureOf, int column, int row, Target to)
     {

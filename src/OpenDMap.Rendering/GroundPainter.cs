@@ -30,7 +30,7 @@ internal sealed class GroundPainter(PictureStore pictures) : IDisposable
         if (scene.Pixels is not null)
             Tiles.Draw(canvas);
 
-        bool IsShown(int column, int row) => paint.Tile(column, row) is null || !Tiles.Covers(column, row);
+        bool IsShown(int column, int row) => !paint.HasTile(column, row) || !Tiles.Covers(column, row);
     }
 
     public void DrawBackgrounds(SKCanvas canvas, MapWindow window, MapScene scene, BackgroundPlace place, long time,

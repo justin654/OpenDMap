@@ -111,7 +111,7 @@ public static class OwnFiles
     private static IEnumerable<string> NamedBy(MapState state)
     {
         yield return state.Ground.Value;
-        foreach (string path in (state.Paint?.Sources ?? []).SelectMany(s => s.Paths))
+        foreach (string path in (state.Paint?.AllSources ?? []).SelectMany(s => s.Paths))
             yield return path;
         foreach (var item in state.Layers.SelectMany(l => l.Items))
             if (item.Thing is BackgroundObject back)

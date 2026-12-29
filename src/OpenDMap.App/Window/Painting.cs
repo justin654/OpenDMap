@@ -104,6 +104,8 @@ internal sealed class Painting
         tool.Source = source;
         tool.SourceName = name;
         tool.Own = own;
+        if (source is { Kind: PaintKind.Water } && map!.Ground is not null && !WaterSky.HasBackground(map.State))
+            _ = map.Colours(); // the first water asks for them, and then nobody should have to wait
         tools.NoTexture = panel.Textures is null && panel.Problem is null ? "Still reading the textures" : "Choose a texture";
     }
 

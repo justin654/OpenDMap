@@ -1,3 +1,4 @@
+using OpenDMap.Client;
 using OpenDMap.Formats;
 
 namespace OpenDMap.Editing;
@@ -5,25 +6,56 @@ namespace OpenDMap.Editing;
 /// <summary>Brush, area and fill.</summary>
 public sealed partial class PaintTool
 {
+    /// <summary>
+    /// What is painted on, each with the number of the source there: the ground, the water, or both when land goes over the water.
+    /// </summary>
+    private sealed record Canvas(GroundPaint Paint, int? Land, GroundPaint? Water, int WaterSource, bool OnCorners)
+    {
+        /// <param name="edit">Gets a paint, the source, and whether that goes on corners.</param>
+        public GroundPaint Change(Func<GroundPaint, int, bool, GroundPaint> edit)
+        {
+            var next = Land is { } land ? edit(Paint, land, OnCorners) : Paint;
+            return Water is null ? next : WaterEdits.With(next, edit(Water, WaterSource, false));
+        }
+    }
+
+    private sealed record Stroke(Canvas On, PaintStroke? Land, PaintStroke? Water, EditGroup Edits, OwnThing? Own);
+
+    private bool HasWater => Source is { Kind: PaintKind.Water };
+
+    private Canvas CanvasFor(PaintSource? source)
+    {
+        var paint = Editor.State.Paint ?? GroundPaint.None(Ground!.Stamp);
+        if (HasWater)
+            return new(paint, null, WaterEdits.Of(paint, Source!), source is null ? -1 : 0, false);
+        (paint, int number) = source is null ? (paint, -1) : PaintEdits.With(paint, source);
+        return new(paint, number, SeesWater ? paint.Water : null, -1, !Fine && CornerPaint.Takes(paint, number));
+    }
+
     private void Begin(ToolPoint at)
     {
         var source = SourceAt(at);
-        var (paint, number) = With(source);
-        var brush = new PaintStroke(paint, Pixels!, number, Size * MapGeometry.CellWidth, Soft, Strength, !Fine);
-        stroke = new(brush, paint, !Fine && CornerPaint.Takes(paint, number), Editor.Begin(NameOf("Paint", source)),
+        var on = CanvasFor(source);
+        stroke = new(on, on.Land is { } land ? BrushOn(on.Paint, land, on.OnCorners) : null,
+            on.Water is { } water ? BrushOn(water, on.WaterSource, false) : null, Editor.Begin(NameOf("Paint", source)),
             source is null ? null : Own);
         if (at.Shift && LastEnd<(double X, double Y)>() is { } from)
             Draw(from);
         Draw(OnGround(at));
+
+        PaintStroke BrushOn(GroundPaint paint, int number, bool corners) =>
+            new(paint, Pixels!, number, Size * MapGeometry.CellWidth, Soft, Strength, corners);
     }
 
     private void Draw((double X, double Y) to)
     {
         var now = stroke!;
         last = to;
-        var paint = now.Brush.To(to.X, to.Y);
+        var paint = now.Land?.To(to.X, to.Y) ?? now.On.Paint;
+        if (now.Water is { } water)
+            paint = WaterEdits.With(paint, water.To(to.X, to.Y));
         // that its source is in the list now is no edit
-        if (!ReferenceEquals(paint, now.Before))
+        if (!ReferenceEquals(paint, now.On.Paint))
             now.Edits.Apply(s => SetPaint(s, paint, now.Own));
     }
 
@@ -32,11 +64,14 @@ public sealed partial class PaintTool
         if (stroke is not { } ended)
             return;
         stroke = null;
-        bool tooMany = keep && Editor.State.Paint is { } paint && TooMany(Ground!, ended.Before, paint);
+        bool tooMany = keep && Editor.State.Paint is { } paint && TooMany(Ground!, ended.On.Paint, paint);
         if (!keep || tooMany)
             ended.Edits.Dispose();
         else
         {
+            var (pixels, colours) = (Pixels!, ColoursOf(Pixels!));
+            ended.Edits.Apply(s => WithSky(ended.Edits.Before,
+                WaterCells.Follow(ended.Edits.Before, s, pixels.Base.Place, Blocks), pixels, colours, default));
             ended.Edits.Commit();
             KeepEnd(last);
             KeepMoved(start);
@@ -48,15 +83,33 @@ public sealed partial class PaintTool
     private static MapState SetPaint(MapState s, GroundPaint paint, OwnThing? own) =>
         PaintEdits.SetPaint(own is null ? s : OwnPictures.Add(s, own), paint);
 
+    private Func<CancellationToken, GroundColours> ColoursOf(GroundPixels pixels) => Colours ?? (stop => GroundColours.Of(pixels, stop));
+
+    /// <summary>The first water of a map also gets a background to show through it.</summary>
+    private static MapState WithSky(MapState before, MapState after, GroundPixels pixels, Func<CancellationToken, GroundColours> colours,
+        CancellationToken stop)
+    {
+        if (before.Paint?.Water is not null || after.Paint?.Water is null)
+            return after;
+        try
+        {
+            return WaterSky.Add(after, pixels, () => colours(stop));
+        }
+        catch (Exception e) when (FileProblems.OnDisk(e))
+        {
+            return after; // the water is worth more than what is behind it
+        }
+    }
+
     private void PaintArea(CellRect area)
     {
         var source = SourceAt(start);
-        var (paint, number) = With(source);
+        var on = CanvasFor(source);
         // the work may run while the tool gets other values
-        var (pixels, places, soft, strength, corners) = (Pixels!, Editor.State.Places, Soft, Strength, !Fine);
+        var (pixels, places, soft, strength) = (Pixels!, Editor.State.Places, Soft, Strength);
         KeepMoved(start);
-        Run(NameOf("Area", source), source, paint, stop =>
-            PaintEdits.Area(paint, pixels, places, area, number, soft, strength, corners, stop));
+        Run(NameOf("Area", source), source, on.Paint, stop => on.Change((paint, number, corners) =>
+            PaintEdits.Area(paint, pixels, places, area, number, soft, strength, corners, stop)));
     }
 
     private void Fill()
@@ -66,22 +119,33 @@ public sealed partial class PaintTool
             Refuse("No ground here");
             return;
         }
-        var source = SourceAt(start);
-        var (paint, number) = With(source);
-        var pixels = Pixels!;
+        var (source, hand) = (SourceAt(start), Source);
+        var on = CanvasFor(source);
         var options = new FillOptions(Alike, Strength, Everywhere: start.Shift);
         var (x, y) = OnGround(start);
-        var colours = Colours ?? (stop => GroundColours.Of(pixels, stop));
-        bool corners = !Fine && CornerPaint.Takes(paint, number);
+        var (pixels, colours, water) = (Pixels!, ColoursOf(Pixels!), HasWater);
         KeepMoved(start);
-        Run(NameOf("Fill", source), source, paint, stop => corners
-            ? PaintFill.Corners(paint, pixels, x, y, number, options.Everywhere, stop)
-            : PaintFill.Pixels(paint, colours(stop), x, y, number, options, stop));
+        Run(NameOf("Fill", source), source, on.Paint, stop =>
+            !water ? FillLand(on, pixels, colours, x, y, options, stop)
+            : source is null ? WaterEdits.Drain(on.Paint, colours(stop), x, y, null, options, stop)
+            : WaterEdits.Fill(on.Paint, hand!, colours(stop), x, y, options, stop));
+    }
+
+    private static GroundPaint? FillLand(Canvas on, GroundPixels pixels, Func<CancellationToken, GroundColours> colours, double x, double y,
+        FillOptions options, CancellationToken stop)
+    {
+        var (paint, number) = (on.Paint, on.Land!.Value);
+        if (on.Water is not null && WaterEdits.Drain(paint, colours(stop), x, y, number, options, stop) is { } drained)
+            return drained;
+        var bare = on.Water is null ? paint with { Water = null } : paint; // water that isn't shown is no edge
+        var filled = on.OnCorners ? PaintFill.Corners(bare, pixels, x, y, number, options.Everywhere, stop)
+            : PaintFill.Pixels(bare, colours(stop), x, y, number, options, stop);
+        return filled is null ? null : filled with { Water = paint.Water };
     }
 
     private void Run(string name, PaintSource? source, GroundPaint before, Func<CancellationToken, GroundPaint?> work)
     {
-        var (ground, own) = (Ground!, source is null ? null : Own);
+        var (own, pixels, colours, blocks) = (source is null ? null : Own, Pixels!, ColoursOf(Pixels!), Blocks);
         if (Work is not null)
             Work(name, Painted);
         else
@@ -95,18 +159,14 @@ public sealed partial class PaintTool
             var next = work(stop);
             if (next is null || ReferenceEquals(next, before))
                 return s;
-            return TooMany(ground, before, next) ? throw new InvalidOperationException(TooManyText) : SetPaint(s, next, own);
+            if (TooMany(pixels.Base, before, next))
+                throw new InvalidOperationException(TooManyText);
+            return WithSky(s, WaterCells.Follow(s, SetPaint(s, next, own), pixels.Base.Place, blocks), pixels, colours, stop);
         }
     }
 
-    private (GroundPaint Paint, int Number) With(PaintSource? source)
-    {
-        var paint = Editor.State.Paint ?? GroundPaint.None(Ground!.Stamp);
-        return source is null ? (paint, -1) : PaintEdits.With(paint, source);
-    }
-
     private string NameOf(string verb, PaintSource? source) =>
-        source is null ? "Original" : source.Kind == PaintKind.Empty ? "Hole" : $"{verb} {SourceName}".TrimEnd();
+        source is null ? HasWater ? "Erase Water" : "Original" : source.Kind == PaintKind.Empty ? "Hole" : $"{verb} {SourceName}".TrimEnd();
 
     private static bool TooMany(PaintBase ground, GroundPaint before, GroundPaint now)
     {

@@ -17,10 +17,10 @@ public abstract class PaintToolTestBase : IDisposable
 
     public void Dispose() => fixture?.Dispose();
 
-    protected void Open(string map, bool fine = false, byte[]? ground = null)
+    protected void Open(string map, bool fine = false, byte[]? ground = null, bool water = false)
     {
         fixture?.Dispose();
-        fixture = new(map, ground);
+        fixture = new(map, ground, water: water);
         Take(new(fixture.State));
         tool.Fine = fine;
     }

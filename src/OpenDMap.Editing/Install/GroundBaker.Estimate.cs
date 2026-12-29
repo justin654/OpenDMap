@@ -9,25 +9,31 @@ public static partial class GroundBaker
     /// <summary>At most so many rows (or textures) and bytes of pictures. Equal pictures aren't found, so it can be much less.</summary>
     public static (int Rows, long Bytes) Estimate(PaintBase ground, GroundPaint paint, GameFiles? files = null)
     {
-        int size = ground.Stamp.PieceSize, inTile = PaintPlane.Size / size, solid = 0, soft = 0;
+        int size = ground.Stamp.PieceSize, inTile = PaintPlane.Size / size, solid = 0, soft = 0, marks = 0;
         bool[] painted = new bool[ground.File.Columns * ground.File.Rows];
-        var repeats = new ConcurrentDictionary<(int, string, int, int), byte>();
+        var repeats = new ConcurrentDictionary<(int Cover, string, int, int), byte>();
         ParallelWork.Run(TilesOf(paint), Environment.ProcessorCount, () => new byte[PaintPlane.Count], (at, weights) =>
         {
-            Span<int> covers = stackalloc int[inTile * inTile];
-            PaintPlaces.Covers(at.Tile, covers, weights);
+            Span<int> covers = stackalloc int[inTile * inTile], wet = stackalloc int[inTile * inTile];
+            var tile = paint.Tile(at.Column, at.Row);
+            PaintPlaces.Covers(tile, covers, weights);
+            PaintPlaces.Covers(paint.Water?.Tile(at.Column, at.Row), wet, weights);
             for (int i = 0; i < covers.Length; i++)
             {
-                int x = at.Column * inTile + i % inTile, y = at.Row * inTile + i / inTile, cover = covers[i];
+                int x = at.Column * inTile + i % inTile, y = at.Row * inTile + i / inTile, cover = PaintPlaces.Seen(covers[i], wet[i]);
                 if (cover == PaintPlaces.Bare || x >= ground.File.Columns || y >= ground.File.Rows)
                     continue;
                 painted[y * ground.File.Columns + x] = true;
-                var source = cover == PaintPlaces.Mixed ? null : paint.Sources[cover];
+                if (wet[i] == PaintPlaces.Mixed)
+                    Interlocked.Increment(ref marks);
+                var source = cover == PaintPlaces.Mixed ? null : PaintPlaces.SourceOf(paint, cover);
                 if (source?.Kind == PaintKind.Empty)
                     continue;
-                if (source?.Kind == PaintKind.Texture && PaintPlaces.Repeat(source, x, y, size, files) is var (path, left, top))
+                if (source?.Kind is PaintKind.Texture or PaintKind.Water
+                    && PaintPlaces.Repeat(source, x, y, size, files) is var (path, left, top))
                     repeats[(cover, path, left, top)] = 0;
-                else if (source is null ? IsThere(x, y) && at.Tile.Parts.All(p => PaintPlaces.IsSolid(paint.Sources[p.Source], x, y, size))
+                else if (source is null ? wet[i] == PaintPlaces.Bare && IsThere(x, y)
+                        && tile!.Parts.All(p => PaintPlaces.IsSolid(paint.Sources[p.Source], x, y, size))
                     : PaintPlaces.IsSolid(source, x, y, size))
                     Interlocked.Increment(ref solid);
                 else
@@ -38,8 +44,11 @@ public static partial class GroundBaker
             ? pieces.Pieces.Where((p, i) => !painted[i] && p != PieceGround.Empty).Distinct().Count()
             : ((PaintedGround)ground.File).Textures.Count
                 + paint.Corners.Distinct().SelectMany(r => r).Where(c => c >= GroundPaint.FirstSource).Distinct().Count();
+        int water = repeats.Keys.Count(k => k.Cover == PaintPlaces.Water);
+        marks += water > 0 ? 1 : 0; // the white one
         // half a byte for a pixel, or one where something is clear
-        return (kept + repeats.Count + solid + soft, (repeats.Count + solid) * (128L + size * size / 2) + soft * (128L + size * size));
+        return (kept + repeats.Count + solid + soft, (repeats.Count - water + solid) * (128L + size * size / 2)
+            + (water + soft) * (128L + size * size) + marks * (long)WaterMarks.BytesFor(size));
 
         bool IsThere(int x, int y) => ground.File is PieceGround of ? of.Pieces[y * of.Columns + x] != PieceGround.Empty
             : CornerPaint.FirstBits(CornerPaint.Block(((PaintedGround)ground.File).Blocks[y * ground.File.Columns + x], paint, x, y,
@@ -54,7 +63,7 @@ public static partial class GroundBaker
         int size = ground.Stamp.PieceSize, own = ground.File is PieceGround pieces ? pieces.Pieces.Distinct().Count()
             : ((PaintedGround)ground.File).Textures.Count;
         long places = TilesOf(paint).Count * (long)(PaintPlane.Count / (size * size));
-        if (own + paint.Sources.Length + places <= MostRows && places * (128 + size * size) <= MostBytes)
+        if (own + paint.Sources.Length + places <= MostRows && places * (128 + size * size + WaterMarks.BytesFor(size)) <= MostBytes)
             return null; // it fits whatever is painted there
         var (rows, bytes) = Estimate(ground, paint, files);
         return rows > MostRows ? TooManyPieces : bytes > MostBytes ? $"The painted ground would need {bytes >> 20} MB of pictures." : null;

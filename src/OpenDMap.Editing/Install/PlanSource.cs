@@ -63,7 +63,7 @@ internal sealed record PlanSource(ProjectInfo Info, MapState? Original, byte[]? 
     private static string[] Missing(GroundPaint paint, PaintBase ground, GameFiles files)
     {
         var pixels = new GroundPixels(files, new(files), ground);
-        return [.. paint.Sources.SelectMany(s => s.Paths.Where(p => IsMissing(s with { Paths = [p] }))).Distinct()];
+        return [.. paint.AllSources.SelectMany(s => s.Paths.Where(p => IsMissing(s with { Paths = [p] }))).Distinct()];
 
         bool IsMissing(PaintSource source)
         {

@@ -34,7 +34,7 @@ public sealed partial class MapProject
         ThrowIfTaken(client, name, number);
         var state = from.Editor.State;
         // a map file holds neither paint nor imported things
-        MapState originalState = from.Original ?? state with { Paint = null, Own = [] };
+        MapState originalState = from.Original ?? state with { Paint = null, Flooded = null, Own = [] };
         byte[] original = from.original ?? from.MapBytes(state);
         byte[]? originalOtherData = from.Original is null ? state.OtherData(null) : from.originalOtherData;
         // a ground that no client has goes along under the copy's own name
@@ -49,6 +49,7 @@ public sealed partial class MapProject
                 state = state with { Paint = paint with
                 {
                     Under = paint.Under with { Path = path },
+                    Water = paint.Water is { } water ? water with { Under = paint.Under with { Path = path } } : null,
                     Sources = [.. paint.Sources.Select(s => s.Kind == PaintKind.Ground && GameText.PathKey(s.Paths[0]) == ground
                         ? s with { Paths = [path] } : s)],
                 } };

@@ -34,6 +34,9 @@ public sealed partial class MapProject
             Paint = file.Paint, Own = file.Own };
         if (state.Paint is { } paint && GameText.PathKey(paint.Under.Path) != GameText.PathKey(state.Ground.Value))
             throw new GameFileException($"{name} can't be opened: its paint belongs to another ground.");
+        if (file.Flooded is { } bits)
+            state = state with { Flooded = WaterCells.Read(bits, state.Cells.Width, state.Cells.Height)
+                ?? throw new GameFileException($"{name} can't be opened: the file is damaged.") };
         var original = file.Original is null ? null : StateOf(file.Original, file.OriginalOtherData, name, sortsLying);
         return new(file, state, original, saved, home(SafeFiles.Hash(data)));
     }
@@ -90,7 +93,9 @@ public sealed partial class MapProject
         var ours = needed.RemoveRange(state.Files.Keys.Select(GameText.PathKey));
         var file = new ProjectFile(Info, map, state.OtherData(null), original, originalOtherData, ours.AddRange(state.Files))
         {
-            Paint = paint, Own = state.Own, UnknownEntries = unknownEntries, UnknownFields = unknownFields,
+            Paint = paint, Own = state.Own,
+            Flooded = paint?.Water is not null && state.Flooded is { } flooded ? WaterCells.Pack(flooded) : null,
+            UnknownEntries = unknownEntries, UnknownFields = unknownFields,
         };
         var data = file.Pack();
         try
@@ -99,7 +104,8 @@ public sealed partial class MapProject
             if (again.Info != file.Info || !Same(again.Map, map) || !Same(again.OtherData, file.OtherData)
                 || !Same(again.Original, original) || !Same(again.OriginalOtherData, originalOtherData)
                 || again.Files.Count != file.Files.Count || again.Files.Any(f => !Same(f.Value, file.Files.GetValueOrDefault(f.Key)))
-                || !PaintFile.Same(again.Paint, paint) || !again.Own.SequenceEqual(file.Own, SameThing)
+                || !PaintFile.Same(again.Paint, paint) || !Same(again.Flooded, file.Flooded)
+                || !again.Own.SequenceEqual(file.Own, SameThing)
                 || !Same(MapBytes(MapState.From(DMapFile.Read(map))), map))
                 throw new InvalidOperationException("it would not come back the same, which is a mistake in OpenDMap");
         }

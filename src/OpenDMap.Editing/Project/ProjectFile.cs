@@ -12,9 +12,10 @@ namespace OpenDMap.Editing;
 internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherData, byte[]? Original, byte[]? OriginalOtherData,
     ImmutableDictionary<string, byte[]> Files)
 {
-    private const int Format = 2, MaxEntries = 200_000; // 1 had no paint and nothing imported
+    private const int Format = 3, MaxEntries = 200_000; // 1 had no paint and nothing imported, 2 no water
     private const long MaxEntry = 256L << 20, MaxTotal = 1L << 30;
-    private const string Tiles = "paint/tiles.bin"; // only MaxTotal limits it
+    private const string PaintFolder = "paint/", WaterFolder = "water/", FloodedPath = "water/cells.bin";
+    private const string Tiles = "tiles.bin"; // in both folders; only MaxTotal limits it
     internal static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true, RespectNullableAnnotations = true,
@@ -23,6 +24,8 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
     };
 
     public GroundPaint? Paint { get; init; }
+    /// <summary>As <see cref="WaterCells.Pack"/> makes it. Null without water.</summary>
+    public byte[]? Flooded { get; init; }
     public ImmutableArray<OwnThing> Own { get; init; } = [];
 
     /// <summary>What this version doesn't know is kept when saving.</summary>
@@ -48,20 +51,17 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
         var entries = new List<(string Path, byte[] Data)>();
         Add("project.json", JsonSerializer.SerializeToUtf8Bytes(new Head
         {
-            Format = Format, Id = Info.Id, Kind = Info.Kind.ToString().ToLowerInvariant(), Name = Info.Name, File = Info.File,
+            Format = Paint?.Water is null ? 2 : Format,
+            Id = Info.Id, Kind = Info.Kind.ToString().ToLowerInvariant(), Name = Info.Name, File = Info.File,
             Number = Info.Number, PieceSize = Info.PieceSize, Own = Own.IsEmpty ? null : [.. Own], Unknown = UnknownFields,
         }, Options));
         Add("map.dmap", Map);
         Add("map.otherdata", OtherData);
         Add("original.dmap", Original);
         Add("original.otherdata", OriginalOtherData);
-        if (Paint is not null)
-        {
-            var paint = PaintFile.Of(Paint);
-            Add("paint/paint.json", paint.Head);
-            Add(Tiles, paint.Tiles);
-            Add("paint/corners.bin", paint.Corners);
-        }
+        AddPaint(PaintFolder, Paint);
+        AddPaint(WaterFolder, Paint?.Water);
+        Add(FloodedPath, Flooded);
         foreach (var (path, data) in Files)
             Add("files/" + path, data);
         foreach (var (path, data) in UnknownEntries)
@@ -76,7 +76,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             foreach (var (path, bytes) in entries)
             {
                 // these are packed already
-                bool stored = path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) || path == Tiles;
+                bool stored = path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) || IsTiles(path);
                 using var entry = zip.CreateEntry(path, stored ? CompressionLevel.NoCompression : CompressionLevel.Optimal).Open();
                 entry.Write(bytes);
             }
@@ -87,10 +87,22 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             if (data is not null)
                 entries.Add((path, data));
         }
+        void AddPaint(string folder, GroundPaint? paint)
+        {
+            if (paint is null)
+                return;
+            var file = PaintFile.Of(paint);
+            Add(folder + "paint.json", file.Head);
+            Add(folder + Tiles, file.Tiles);
+            Add(folder + "corners.bin", file.Corners);
+        }
         GameFileException TooLarge() => new($"The project is too large: {total >> 20} MB of pictures.");
     }
 
-    private static long Most(string path) => path.Equals(Tiles, StringComparison.OrdinalIgnoreCase) ? MaxTotal : MaxEntry;
+    private static long Most(string path) => IsTiles(path) ? MaxTotal : MaxEntry;
+
+    private static bool IsTiles(string path) => path.Equals(PaintFolder + Tiles, StringComparison.OrdinalIgnoreCase)
+        || path.Equals(WaterFolder + Tiles, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Throws <see cref="GameFileException"/> with words for the user, whatever the bytes are.</summary>
     public static ProjectFile Unpack(ArraySegment<byte> data, string name, CancellationToken stop = default)
@@ -126,17 +138,27 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             foreach (string path in entries.Keys.Where(p => p.StartsWith("files/", StringComparison.OrdinalIgnoreCase)).ToList())
                 files.Add(IsGround(path[6..], info) || OwnFiles.IsOurs(path[6..]) ? path[6..]
                     : throw Wrong($"it brings {path[6..]}, which doesn't belong to its map"), Take(path)!);
-            GroundPaint? paint = null;
-            if (Take("paint/paint.json") is { } start)
-                paint = new PaintFile(start, Take(Tiles) ?? throw Damaged(), Take("paint/corners.bin")).Read(stop);
-            else if (Take(Tiles) is not null || Take("paint/corners.bin") is not null)
+            GroundPaint? paint = TakePaint(PaintFolder, isWater: false), water = TakePaint(WaterFolder, isWater: true);
+            byte[]? flooded = Take(FloodedPath);
+            if (water is null ? flooded is not null : water.Under != paint?.Under)
                 throw Damaged();
+            if (water is not null)
+                paint = paint! with { Water = water };
             if (paint is { Under: { Blended: false, PieceSize: var size } } && size != info.PieceSize || head.Own?.All(IsPossible) == false)
                 throw Damaged();
             return new(info, map, otherData, original, originalOther, files.ToImmutable())
             {
-                Paint = paint, Own = [.. head.Own ?? []], UnknownEntries = entries.ToImmutableDictionary(), UnknownFields = head.Unknown,
+                Paint = paint, Flooded = flooded, Own = [.. head.Own ?? []],
+                UnknownEntries = entries.ToImmutableDictionary(), UnknownFields = head.Unknown,
             };
+
+            GroundPaint? TakePaint(string folder, bool isWater)
+            {
+                byte[]? start = Take(folder + "paint.json"), tiles = Take(folder + Tiles), corners = Take(folder + "corners.bin");
+                if (start is not null && tiles is not null)
+                    return new PaintFile(start, tiles, corners).Read(stop, isWater);
+                return (start ?? tiles ?? corners) is null ? null : throw Damaged();
+            }
         }
         catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException or JsonException or ArgumentException
             or OverflowException)

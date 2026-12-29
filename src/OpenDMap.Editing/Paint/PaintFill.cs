@@ -151,6 +151,8 @@ public static partial class PaintFill
         {
             using var share = new RentedBytes(Count);
             Share(paint, tile, column, row, old, share.Span);
+            if (paint.Water?.Tile(column, row) is { Parts: [var water] })
+                HideUnder(water.Weight, share.Span);
             for (int v = row * InTile; v < Math.Min(rows, (row + 1) * InTile); v++)
                 for (int u = column * InTile; u < Math.Min(columns, (column + 1) * InTile); u++)
                     if (AnyIn(share.Span, u % InTile, v % InTile))
@@ -212,6 +214,17 @@ public static partial class PaintFill
                 part.Weight.Read(weight.Span);
                 TileBytes.Add(to, weight.Span);
             }
+    }
+
+    /// <summary>What lies under water isn't seen, so a fill stops at it.</summary>
+    private static void HideUnder(PaintPlane water, Span<byte> share)
+    {
+        using var rented = new RentedBytes(Count);
+        var wet = rented.Span;
+        water.Read(wet);
+        for (int i = 0; i < Count; i++)
+            if (wet[i] >= 128)
+                share[i] = 0;
     }
 
     private static bool AnyIn(ReadOnlySpan<byte> share, int x, int y)

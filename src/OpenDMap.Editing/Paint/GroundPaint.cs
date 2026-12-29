@@ -26,6 +26,11 @@ public sealed record GroundPaint(GroundStamp Under, ImmutableArray<PaintSource> 
     /// <summary>What a corner holds: one of these, or <see cref="FirstSource"/> + the index in <see cref="Sources"/>.</summary>
     public const ushort NotPainted = 0, HoleCorner = 1, FirstSource = 2;
 
+    /// <summary>
+    /// The water that lies over all this: a paint of its own whose only source is what the water looks like. Null if there is none.
+    /// </summary>
+    public GroundPaint? Water { get; init; }
+
     /// <summary>Tiles of 256 pixels from the ground's top left; the last one may hang over.</summary>
     public int Columns => TilesFor(Under.Columns, Under.PieceSize);
     public int Rows => TilesFor(Under.Rows, Under.PieceSize);
@@ -37,6 +42,8 @@ public sealed record GroundPaint(GroundStamp Under, ImmutableArray<PaintSource> 
 
     /// <summary>Null where there is no paint, also outside the ground.</summary>
     public PaintTile? Tile(int column, int row) => (uint)column < (uint)Columns && (uint)row < (uint)Rows ? Tiles[row][column] : null;
+    /// <summary>It has paint or water. A tile without can still have painted corners.</summary>
+    public bool HasTile(int column, int row) => (Tile(column, row) ?? Water?.Tile(column, row)) is not null;
     /// <summary><see cref="NotPainted"/> outside the ground too.</summary>
     public ushort Corner(int x, int y) => (uint)x < (uint)CornerColumns && (uint)y < (uint)CornerRows ? Corners[y][x] : NotPainted;
 
@@ -88,6 +95,8 @@ public sealed record GroundPaint(GroundStamp Under, ImmutableArray<PaintSource> 
     private static ImmutableArray<ImmutableArray<T>> Empty<T>(int columns, int rows) =>
         [.. Enumerable.Repeat(ImmutableArray.Create(new T[columns]), rows)];
 
-    public bool IsEmpty => !HasCorners && Tiles.All(r => r.All(t => t is null));
+    /// <summary>Also what the water looks like.</summary>
+    internal IEnumerable<PaintSource> AllSources => Sources.Concat(Water?.Sources ?? []);
+    public bool IsEmpty => Water is null && !HasCorners && Tiles.All(r => r.All(t => t is null));
     internal bool HasCorners => Corners.Any(r => r.AsSpan().ContainsAnyExcept(NotPainted));
 }

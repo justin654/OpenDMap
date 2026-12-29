@@ -269,6 +269,28 @@ public sealed class GroundDrawingTests : IDisposable
     }
 
     [Fact]
+    public void Water_is_drawn_anew_when_it_changes_or_goes()
+    {
+        mud.Tiny.WithWater();
+        var files = mud.Tiny.Open();
+        var scene = MapScene.Build(mud.State, files, 128);
+        using var pictures = new PictureStore(files);
+        using var painter = new MapPainter(pictures);
+        var pixels = new GroundPixels(files, new(files), mud.Ground);
+        var land = mud.With(PaintFixture.Road).WithTiles([(1, 1, First)]);
+        foreach (var paint in new[] { land, WaterFiles.Shore(land), WaterFiles.Shore(land, WaterEdits.Flat), land })
+        {
+            var right = Draw(files, scene, paint);
+            byte[] seen = TileOf(right, paint, 1, 1), want = new byte[seen.Length];
+            pixels.Tile(paint, 1, 1, want);
+            for (int i = 0; i < want.Length; i++)
+                if (i % 4 != 3)
+                    Assert.InRange(seen[i] - want[i] * want[i | 3] / 255, -2, 2); // over black
+            Settled(painter, scene, paint, p => p.SequenceEqual(right));
+        }
+    }
+
+    [Fact]
     public void Tiles_out_of_sight_go_when_there_are_too_many()
     {
         using var tiles = new TileStore { Wait = true, Budget = 300_000 }; // one tile takes 262,144

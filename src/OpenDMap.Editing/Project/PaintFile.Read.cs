@@ -18,11 +18,12 @@ internal sealed partial record PaintFile
     /// <summary>
     /// Nothing in it is trusted. Throws <see cref="InvalidDataException"/>, <see cref="JsonException"/> or <see cref="ArgumentException"/>.
     /// </summary>
-    public GroundPaint Read(CancellationToken stop = default)
+    /// <param name="isWater">It is a <see cref="GroundPaint.Water"/>.</param>
+    public GroundPaint Read(CancellationToken stop = default, bool isWater = false)
     {
         try
         {
-            return ReadAll(stop);
+            return ReadAll(isWater, stop);
         }
         catch (GameFileException) // one of the two files is too short
         {
@@ -30,14 +31,17 @@ internal sealed partial record PaintFile
         }
     }
 
-    private GroundPaint ReadAll(CancellationToken stop)
+    private GroundPaint ReadAll(bool isWater, CancellationToken stop)
     {
         var (under, sources) = JsonSerializer.Deserialize<Start>(Head, ProjectFile.Options) ?? throw Damaged();
         Check(IsPath(under.Path) && (under.PieceSize == PaintedGround.BlockSize || under is { PieceSize: 128, Blended: false })
             && PaintBase.IsPossible(under.Columns, under.Rows, under.PieceSize) && under.Blended == Corners is not null);
         Check(sources.Length <= ushort.MaxValue - GroundPaint.FirstSource && sources.All(IsPossible));
+        Check(isWater ? sources is [{ Kind: PaintKind.Water }] : sources.All(s => s.Kind != PaintKind.Water));
         var paint = GroundPaint.None(under) with { Sources = sources };
-        return paint with { Tiles = ReadTiles(paint, stop), Corners = Corners is null ? [] : ReadCorners(paint, Corners) };
+        paint = paint with { Tiles = ReadTiles(paint, stop), Corners = Corners is null ? [] : ReadCorners(paint, Corners) };
+        Check(!isWater || !paint.HasCorners && !paint.IsEmpty);
+        return paint;
     }
 
     private static bool IsPossible(PaintSource source) =>
@@ -48,6 +52,7 @@ internal sealed partial record PaintFile
             PaintKind.Texture => source.Paths.Length > 0,
             PaintKind.Picture => source is { Paths.Length: 1, Width: > 0, Height: > 0 },
             PaintKind.Ground => source is { Paths.Length: 1, Width: 128 or 256 },
+            PaintKind.Water => source.Paths.Length <= 1 && (source.Tint != 0 || source.Paths.Length == 1),
             PaintKind.Empty => source == PaintSource.Hole,
             _ => false,
         };

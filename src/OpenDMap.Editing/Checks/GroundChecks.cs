@@ -47,9 +47,9 @@ internal sealed class GroundChecks(CheckedFiles looked, Library? library, Projec
         _ => false,
     };
 
-    /// <summary>The tile has paint, or one of its corners: on a block every corner counts for all of it.</summary>
+    /// <summary>The tile has paint or water, or one of its corners: on a block every corner counts for all of it.</summary>
     public static bool IsPainted(GroundPaint? paint, int column, int row) =>
-        paint is not null && (paint.Tile(column, row) is not null || CornerPaint.Any(paint, column, row));
+        paint is not null && (paint.HasTile(column, row) || CornerPaint.Any(paint, column, row));
 
     /// <summary>One tile as it is seen; full of <paramref name="unknown"/> while another program holds what it needs.</summary>
     public static void ReadTile(GroundPixels pixels, GroundPaint? paint, int column, int row, byte[] to, byte unknown)
@@ -74,7 +74,7 @@ internal sealed class GroundChecks(CheckedFiles looked, Library? library, Projec
 
     private IEnumerable<string> MissingInPaint(MapState state, GroundPaint? paint)
     {
-        foreach (var source in paint?.Sources ?? [])
+        foreach (var source in paint?.AllSources ?? [])
             foreach (string path in source.Paths.Where(p => !OwnFiles.IsOurs(p) && !Planner.SamePath(p, state.Ground.Value)))
                 if (source.Kind == PaintKind.Ground)
                 {
@@ -112,20 +112,21 @@ internal sealed class GroundChecks(CheckedFiles looked, Library? library, Projec
         byte[] weights = new byte[PaintPlane.Count];
         for (int y = 0; y < pieces.Rows; y++)
             for (int x = 0; x < pieces.Columns; x++)
-                if (paint.Tile(x / inTile, y / inTile) is { } tile && HasPiece(ground, x, y)
+                if (paint.HasTile(x / inTile, y / inTile) && HasPiece(ground, x, y)
                     && looked.PicturesOf(pieces, pieces.Pieces[y * pieces.Columns + x]) is { Length: > 1 }
-                    && IsPaintedOn(tile, x % inTile * size, y % inTile * size))
+                    && (IsPaintedOn(paint, x, y) || paint.Water is { } water && IsPaintedOn(water, x, y)))
                     return state.Places.CellAt(ground.Place.Left + (x + 0.5) * size, ground.Place.Top + (y + 0.5) * size);
         return null;
 
-        bool IsPaintedOn(PaintTile tile, int left, int top) => inTile == 1 || tile.Parts.Any(part =>
+        bool IsPaintedOn(GroundPaint on, int x, int y) => on.Tile(x / inTile, y / inTile) is { } tile
+            && (inTile == 1 || tile.Parts.Any(part =>
         {
             part.Weight.Read(weights);
-            for (int y = top; y < top + size; y++)
-                if (weights.AsSpan(y * PaintPlane.Size + left, size).ContainsAnyExcept((byte)0))
+            for (int line = y % inTile * size, end = line + size; line < end; line++)
+                if (weights.AsSpan(line * PaintPlane.Size + x % inTile * size, size).ContainsAnyExcept((byte)0))
                     return true;
             return false;
-        });
+        }));
     }
 
     /// <summary>A free cell on a painted tile. Changed: by the project; if not, only the paint can have taken its ground away.</summary>
@@ -179,7 +180,7 @@ internal sealed class GroundChecks(CheckedFiles looked, Library? library, Projec
             () => (Now: new byte[PaintPlane.Count * 4], Before: new byte[PaintPlane.Count * 4]), (one, _, tiles) =>
         {
             var (column, row) = one.Key;
-            if (paint.Tile(column, row) is { Parts: [var only] } && only.Weight == PaintPlane.Full
+            if (paint.Water?.Tile(column, row) is null && paint.Tile(column, row) is { Parts: [var only] } && only.Weight == PaintPlane.Full
                 && paint.Sources[only.Source].Kind is PaintKind.Texture or PaintKind.Picture)
                 return tiles; // painted all over
             ReadTile(pixels, paint, column, row, tiles.Now, unknown: 255);

@@ -6,18 +6,24 @@ namespace OpenDMap.Editing;
 internal static class PaintPlaces
 {
     /// <summary>In place of a source's number.</summary>
-    public const int Mixed = -1, Bare = -2;
+    public const int Mixed = -1, Bare = -2, Water = -3;
 
-    public static void Covers(PaintTile tile, Span<int> covers, Span<byte> weights)
+    /// <summary>What is seen, from the covers of the ground and of the water that lies over it.</summary>
+    public static int Seen(int land, int water) => water switch { Bare => land, Mixed => Mixed, _ => Water };
+
+    public static PaintSource SourceOf(GroundPaint paint, int cover) => cover == Water ? paint.Water!.Sources[0] : paint.Sources[cover];
+
+    /// <param name="weights">Room for a plane. If a single part doesn't cover all of the tile, its weights are in there then.</param>
+    public static void Covers(PaintTile? tile, Span<int> covers, Span<byte> weights)
     {
-        if (tile.Parts is [var only] && ReferenceEquals(only.Weight, PaintPlane.Full))
+        if (tile?.Parts is [var only] && ReferenceEquals(only.Weight, PaintPlane.Full))
         {
             covers.Fill(only.Source);
             return;
         }
         int inTile = (int)Math.Sqrt(covers.Length), size = PaintPlane.Size / inTile;
         covers.Fill(Bare);
-        foreach (var part in tile.Parts)
+        foreach (var part in tile?.Parts ?? [])
         {
             part.Weight.Read(weights);
             for (int i = 0; i < covers.Length; i++)
@@ -39,6 +45,8 @@ internal static class PaintPlaces
     /// <param name="files">Without them, or without the picture, it counts as being as large as a piece.</param>
     public static (string Path, int X, int Y)? Repeat(PaintSource texture, int x, int y, int size, GameFiles? files)
     {
+        if (texture.Paths.IsEmpty) // one colour
+            return ("", 0, 0);
         var (width, height) = files?.SizeOf(texture.Paths[0]) ?? (size, size);
         if (texture.Paths.Length > 1 && (width % size != 0 || height % size != 0)) // several of the family lie on one piece
             return null;

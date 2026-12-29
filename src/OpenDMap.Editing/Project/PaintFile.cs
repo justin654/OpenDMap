@@ -9,7 +9,7 @@ namespace OpenDMap.Editing;
 /// The paint of a map as the files of a project. paint.json has the ground it was made on and its sources. tiles.bin has the number of
 /// planes, each with its length and its packed strengths (a length of 0 means full), then the number of tiles, each with its column, row,
 /// number of parts (one byte) and for each part its source and its plane. corners.bin is only there for a blended ground: runs of equal
-/// corners, row by row, each with its length (int32) and value (uint16).
+/// corners, row by row, each with its length (int32) and value (uint16). Its water is written as a paint of its own.
 /// </summary>
 internal sealed partial record PaintFile(byte[] Head, byte[] Tiles, byte[]? Corners)
 {
@@ -120,7 +120,8 @@ internal sealed partial record PaintFile(byte[] Head, byte[] Tiles, byte[]? Corn
             && one.Corners.Zip(other.Corners).All(r => r.First.AsSpan().SequenceEqual(r.Second.AsSpan()))
             && one.Tiles.Length == other.Tiles.Length
             && one.Tiles.Zip(other.Tiles)
-            .All(r => r.First.Length == r.Second.Length && r.First.Zip(r.Second).All(t => SameTile(t.First, t.Second)));
+            .All(r => r.First.Length == r.Second.Length && r.First.Zip(r.Second).All(t => SameTile(t.First, t.Second)))
+            && Same(one.Water, other.Water);
 
         static bool SameTile(PaintTile? a, PaintTile? b) => a is null || b is null ? a == b
             : a.Parts.Length == b.Parts.Length

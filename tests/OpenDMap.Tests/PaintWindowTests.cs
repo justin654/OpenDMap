@@ -20,6 +20,27 @@ namespace OpenDMap.Tests;
 public sealed class PaintWindowTests
 {
     [Fact]
+    public Task The_water_of_the_map_painted_over_its_shore() => With("mud", async (b, _) =>
+    {
+        b.Press("PaintButton");
+        b.Click(b.At(14, 5), keys: RawInputModifiers.Alt);
+        Assert.Equal((WaterFiles.Look, "Water"), (Tool(b).Source, Tool(b).SourceName));
+        Assert.Equal("Left: paint   Right: erase   Shift: line   Alt: take", b.Said);
+        b.Drag(b.At(4, 12), b.At(10, 12));
+        await Idle(b);
+        Assert.Equal("Paint Water", b.Editor.UndoName);
+        Assert.Equal(WaterFiles.Look, Shows(b, 7, 12));
+        Assert.True(b.State.Cells[7, 12].IsBlocked);
+        Assert.Single(b.State.Layers); // the sky
+        await Sees(b, 7, 12, Blue);
+        b.Picture("job-water");
+        b.Click(b.At(7, 12), MouseButton.Right);
+        Assert.Equal("Erase Water", b.Editor.UndoName);
+        await Sees(b, 7, 12, Brown);
+        Assert.False(b.State.Cells[7, 12].IsBlocked);
+    }, tiny => tiny.WithWater().Write("map/puzzle/mud.pul", WaterFiles.Lake));
+
+    [Fact]
     public Task A_road() => With("mud", async (b, _) =>
     {
         b.Get<CheckBox>("GroundBox").IsChecked = false;

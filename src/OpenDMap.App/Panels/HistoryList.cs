@@ -120,7 +120,7 @@ public sealed class HistoryList : UserControl
     private static Geometry? IconOf(string step) => step.Split(' ')[0] switch
     {
         "Start" => Icons.Program,
-        "Paint" or "Original" or "Hole" => Icons.Paint,
+        "Paint" or "Original" or "Hole" or "Erase" => Icons.Paint,
         "Block" or "Free" => Icons.Blocked,
         "Height" or "Raise" or "Lower" => Icons.Heights,
         "Ground" => Icons.GroundTypes,

@@ -16,9 +16,12 @@ public sealed partial class TileStore : IDisposable
 
     /// <param name="corners">Those of a block and around it, or none if no corner of its own is painted.</param>
     /// <param name="numbering">Which sources the numbers in the corners mean.</param>
-    private sealed class Look(PaintTile? tile, ushort[] corners, int numbering)
+    /// <param name="water">Both null where there is none.</param>
+    private sealed class Look(PaintTile? tile, ushort[] corners, int numbering, (PaintTile? Tile, PaintSource? Look) water)
     {
-        public bool Is(PaintTile? otherTile, ReadOnlySpan<ushort> otherCorners, int otherNumbering) => ReferenceEquals(tile, otherTile)
+        public bool Is(PaintTile? otherTile, ReadOnlySpan<ushort> otherCorners, int otherNumbering,
+            (PaintTile? Tile, PaintSource? Look) otherWater) =>
+            ReferenceEquals(tile, otherTile) && ReferenceEquals(water.Tile, otherWater.Tile) && water.Look == otherWater.Look
             && otherCorners.SequenceEqual(corners) && (numbering == otherNumbering || tile is null && corners.Length == 0);
     }
 
@@ -98,7 +101,7 @@ public sealed partial class TileStore : IDisposable
             frame++;
             seen = [];
             foreach (var at in InView())
-                if (!onlyPainted || paint?.Tile(at.Column, at.Row) is not null)
+                if (!onlyPainted || paint?.HasTile(at.Column, at.Row) == true)
                     seen.Add(See(at));
                 else if (entries.GetValueOrDefault(at) is { } bare)
                     Empty(bare); // or the next paint would first show the last one again
@@ -169,8 +172,11 @@ public sealed partial class TileStore : IDisposable
             if (!any)
                 corners = [];
             var tile = paint?.Tile(at.Column, at.Row);
-            if (entry.Wanted?.Is(tile, corners, numbering) != true)
-                entry.Wanted = entry.Shown?.Is(tile, corners, numbering) == true ? entry.Shown : new(tile, corners.ToArray(), numbering);
+            var wet = paint?.Water?.Tile(at.Column, at.Row);
+            var water = (wet, wet is null ? null : paint!.Water!.Sources[0]);
+            if (entry.Wanted?.Is(tile, corners, numbering, water) != true)
+                entry.Wanted = entry.Shown?.Is(tile, corners, numbering, water) == true ? entry.Shown
+                    : new(tile, corners.ToArray(), numbering, water);
         }
         return entry;
     }

@@ -15,9 +15,11 @@ internal static class PaintWindow
 {
     public static PaintSource Texture(string name) => new(PaintKind.Texture, [$"data/map/puzzle/{name}.tga"]);
 
-    public static Task With(string map, Func<WindowFixture, TinyClient, Task> test) => Headless.Run(async () =>
+    public static Task With(string map, Func<WindowFixture, TinyClient, Task> test, Action<TinyClient>? before = null) =>
+        Headless.Run(async () =>
     {
         using var client = TinyClient.WithGrounds(TinyKind.Json);
+        before?.Invoke(client);
         using var fixture = new WindowFixture(client.Folder, realDialogs: true);
         await fixture.Open(map);
         await Until(() => fixture.Get<TexturePanel>("Textures").Textures is not null, "the textures");

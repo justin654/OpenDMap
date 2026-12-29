@@ -11,6 +11,9 @@ public sealed class PaintBase
     /// <summary>Where it lies on the map.</summary>
     public PixelRect Place { get; }
 
+    /// <summary>A new map starts with a ground of nothing but holes.</summary>
+    internal bool HasPieces => File is not PieceGround pieces || pieces.Pieces.AsSpan().ContainsAnyExcept(PieceGround.Empty);
+
     /// <summary>Only a damaged file says more, and drawing that could take a gigabyte.</summary>
     private const int MaxSide = 1 << 18;
 

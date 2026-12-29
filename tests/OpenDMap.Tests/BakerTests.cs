@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using OpenDMap.Client;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
@@ -415,5 +416,17 @@ public class BakerTests(ITestOutputHelper output)
         using var stop = new CancellationTokenSource();
         Assert.ThrowsAny<OperationCanceledException>(() =>
             GroundBaker.Bake(fixture.Ground, paint, fixture.Files, new Told(_ => stop.Cancel()), stop.Token));
+    }
+
+    /// <summary>Whoever installs a map again with a newer OpenDMap gets the same files, unless there is a reason.</summary>
+    [Theory]
+    [InlineData("mud", "21fb4ecfe026f05e"), InlineData("large", "4350f7b7f2b0a418"), InlineData("blend", "508695c187c52afd")]
+    public void Every_version_makes_the_same_files(string kind, string hash)
+    {
+        using var fixture = EditFixture(kind);
+        var baked = GroundBaker.Bake(fixture.Ground, Mixture(fixture), fixture.Files, null, Stop);
+        byte[] all = [.. baked.Files.OrderBy(f => f.Key, StringComparer.Ordinal)
+            .SelectMany(f => Encoding.ASCII.GetBytes(f.Key).Concat(f.Value))];
+        Assert.Equal(hash, OwnFiles.Hash(all));
     }
 }

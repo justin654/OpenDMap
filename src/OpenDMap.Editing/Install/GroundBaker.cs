@@ -30,117 +30,137 @@ public static partial class GroundBaker
             throw new GameFileException(TooManyTextures);
         var strict = new StrictFiles(files);
         var made = new BakedFiles();
-        string?[] pictures = Pictures(ground, paint, strict, made, progress, stop);
+        var places = Pictures(ground, paint, strict, made, progress, stop);
         strict.ThrowIfOneWasInUse();
-        return made.Done(ground.File is PieceGround pieces ? Pieces(pieces, pictures, files, made)
-            : Blocks((PaintedGround)ground.File, paint, pictures, made));
+        return made.Done(ground.File is PieceGround pieces ? Pieces(pieces, places, files, made)
+            : Blocks((PaintedGround)ground.File, paint, places, made));
     }
 
-    private static List<(int Column, int Row, PaintTile Tile)> TilesOf(GroundPaint paint) =>
-        [.. from row in Enumerable.Range(0, paint.Rows) from column in Enumerable.Range(0, paint.Columns)
-            let tile = paint.Tile(column, row) where tile is not null select (column, row, tile)];
+    /// <summary>What a place gets.</summary>
+    /// <param name="Picture"><see cref="Clear"/> for a hole, or null where nobody painted.</param>
+    private readonly record struct Baked(string? Picture, string? Water);
 
-    /// <summary>For every place its picture, <see cref="Clear"/>, or null where nobody painted.</summary>
-    private static string?[] Pictures(PaintBase ground, GroundPaint paint, GameFiles files, BakedFiles made, IProgress<double>? progress,
+    private static List<(int Column, int Row)> TilesOf(GroundPaint paint) =>
+        [.. from row in Enumerable.Range(0, paint.Rows) from column in Enumerable.Range(0, paint.Columns)
+            where paint.HasTile(column, row) select (column, row)];
+
+    private static Baked[] Pictures(PaintBase ground, GroundPaint paint, GameFiles files, BakedFiles made, IProgress<double>? progress,
         CancellationToken stop)
     {
         int size = ground.Stamp.PieceSize, inTile = PaintPlane.Size / size, done = 0;
-        string?[] pictures = new string?[ground.File.Columns * ground.File.Rows];
+        var places = new Baked[ground.File.Columns * ground.File.Rows];
         var tiles = TilesOf(paint);
         var cache = new PixelCache(files);
         var pixels = new GroundPixels(files, cache, ground);
         var repeats = new ConcurrentDictionary<(int, string, int, int), string>();
-        ParallelWork.Run(tiles, Math.Min(16, Environment.ProcessorCount), () => new byte[PaintPlane.Count * 4], (at, colours) =>
+        var marks = new WaterMarks(made, size);
+        ParallelWork.Run(tiles, Math.Min(16, Environment.ProcessorCount),
+            () => (Colours: new byte[PaintPlane.Count * 4], Weights: new byte[PaintPlane.Count]), (at, room) =>
         {
-            Span<int> covers = stackalloc int[inTile * inTile];
-            PaintPlaces.Covers(at.Tile, covers, colours.AsSpan(0, PaintPlane.Count));
+            Span<int> covers = stackalloc int[inTile * inTile], wet = stackalloc int[inTile * inTile];
+            PaintPlaces.Covers(paint.Tile(at.Column, at.Row), covers, room.Weights);
+            PaintPlaces.Covers(paint.Water?.Tile(at.Column, at.Row), wet, room.Weights);
             bool drawn = false;
             for (int i = 0; i < covers.Length; i++)
             {
-                int x = at.Column * inTile + i % inTile, y = at.Row * inTile + i / inTile, cover = covers[i];
+                int x = at.Column * inTile + i % inTile, y = at.Row * inTile + i / inTile, cover = PaintPlaces.Seen(covers[i], wet[i]);
                 if (cover == PaintPlaces.Bare || x >= ground.File.Columns || y >= ground.File.Rows)
                     continue;
-                pictures[y * ground.File.Columns + x] = cover == PaintPlaces.Mixed ? Draw() : paint.Sources[cover].Kind switch
+                int left = i % inTile * size, top = i / inTile * size;
+                bool isWet = wet[i] != PaintPlaces.Bare;
+                var source = cover == PaintPlaces.Mixed ? null : PaintPlaces.SourceOf(paint, cover);
+                places[y * ground.File.Columns + x] = new(source?.Kind switch
                 {
                     PaintKind.Empty => Clear,
-                    PaintKind.Texture when PaintPlaces.Repeat(paint.Sources[cover], x, y, size, files) is var (path, left, top) =>
-                        IsItself(paint.Sources[cover], path, ground.Stamp, cache) ? path
-                        : repeats.GetOrAdd((cover, path, left, top), _ => Draw()),
+                    PaintKind.Texture or PaintKind.Water when PaintPlaces.Repeat(source, x, y, size, files) is var (path, u, v) =>
+                        IsItself(source, path, ground.Stamp, cache) ? path : repeats.GetOrAdd((cover, path, u, v), _ => Draw()),
                     _ => Draw(),
-                };
+                }, isWet ? marks.Of(wet[i], room.Weights, left, top) : null);
 
                 string Draw()
                 {
                     if (!drawn)
-                        pixels.Tile(paint, at.Column, at.Row, colours);
+                        pixels.Tile(paint, at.Column, at.Row, room.Colours);
                     drawn = true;
-                    return Cut(colours, i % inTile * size, i / inTile * size, size, made);
+                    return Cut(room.Colours, left, top, size, isWet, made);
                 }
             }
             progress?.Report((double)Interlocked.Increment(ref done) / tiles.Count);
         }, stop);
-        return pictures;
+        return places;
     }
 
-    /// <summary>The client's own picture can be used there. Not with clear parts, for paint has none.</summary>
+    /// <summary>The client's own picture can be used there. Only water may have clear parts.</summary>
     private static bool IsItself(PaintSource texture, string path, GroundStamp under, PixelCache cache)
     {
-        if (cache.Find(path) is not { Picture: { } picture, Opaque: true })
+        if (texture.Tint != 0 || cache.Find(path) is not { Picture: { } picture, Opaque: var opaque }
+            || !opaque && texture.Kind != PaintKind.Water)
             return false;
         return under.Blended && texture.Paths.Length == 1
             || (picture.Width, picture.Height) == (under.PieceSize, under.PieceSize) && cache.Get(texture.Paths[0]) is { } first
             && (first.Width, first.Height) == (picture.Width, picture.Height);
     }
 
-    private static string Cut(byte[] tile, int left, int top, int size, BakedFiles made)
+    private static string Cut(byte[] tile, int left, int top, int size, bool hasWater, BakedFiles made)
     {
         byte[] piece = new byte[size * size * 4];
         for (int line = 0; line < size; line++)
             tile.AsSpan(((top + line) * PaintPlane.Size + left) * 4, size * 4).CopyTo(piece.AsSpan(line * size * 4));
+        if (hasWater)
+            Dither(piece, size);
         for (int i = 3; i < piece.Length; i += 4)
             if (piece[i] != 0)
                 return made.AddPicture(DdsWriter.Write(new(size, size, piece)));
         return Clear;
     }
 
-    private static byte[] Pieces(PieceGround original, string?[] pictures, GameFiles files, BakedFiles made)
+    /// <summary>A file has only 16 strengths of alpha, and along a soft shore their steps would be seen as lines.</summary>
+    private static void Dither(byte[] piece, int size)
     {
-        var rows = new List<string[]>();
+        ReadOnlySpan<byte> order = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+        for (int i = 0; i < size * size; i++)
+            piece[i * 4 + 3] = (byte)((piece[i * 4 + 3] * 16 + order[i / size % 4 * 4 + i % 4] * 17) / 272 * 17);
+    }
+
+    private static byte[] Pieces(PieceGround original, Baked[] places, GameFiles files, BakedFiles made)
+    {
+        var rows = new List<PieceRow>();
         var numbers = new Dictionary<string, ushort>();
         var kept = new Dictionary<ushort, ushort> { [PieceGround.Empty] = PieceGround.Empty };
-        ushort[] pieces = [.. original.Pieces.Select((old, i) => pictures[i] switch
+        ushort[] pieces = [.. original.Pieces.Select((old, i) => places[i].Picture switch
         {
             null => kept.TryGetValue(old, out ushort number) ? number
-                : kept[old] = Number(files.Frames(original.Ani.Value, $"Puzzle{old}") ?? []),
+                : kept[old] = Number(files.Frames(original.Ani.Value, $"Puzzle{old}") ?? [],
+                    files.Frames(original.Ani.Value, WaterMarks.KeyOf(old))?.FirstOrDefault()),
             Clear => PieceGround.Empty,
-            var path => Number([path]),
+            var path => Number([path], places[i].Water),
         })];
         return original.With(made.AddTable(rows), pieces).Write();
 
-        ushort Number(string[] frames)
+        ushort Number(string[] frames, string? water)
         {
             if (frames.Length == 0) // the client's table lacks it
                 return PieceGround.Empty;
-            string all = string.Join('|', frames);
+            string all = string.Join('|', water is null ? frames : [.. frames, "", water]);
             if (numbers.TryGetValue(all, out ushort number))
                 return number;
             if (rows.Count == MostRows)
                 throw new GameFileException(TooManyPieces);
-            rows.Add(frames);
+            rows.Add(new(frames, water));
             return numbers[all] = (ushort)(rows.Count - 1);
         }
     }
 
-    private static byte[] Blocks(PaintedGround original, GroundPaint paint, string?[] pictures, BakedFiles made)
+    private static byte[] Blocks(PaintedGround original, GroundPaint paint, Baked[] places, BakedFiles made)
     {
-        var rows = new List<string[]>();
-        var numbers = new Dictionary<string, ushort>();
-        PaintedPart[][] blocks = [.. original.Blocks.Select((parts, i) => pictures[i] switch
+        var rows = new List<PieceRow>();
+        var numbers = new Dictionary<(string, string?), ushort>();
+        PaintedPart[][] blocks = [.. original.Blocks.Select((parts, i) => places[i].Picture switch
         {
             null => CornerPaint.Block(parts, paint, i % original.Columns, i / original.Columns,
-                source => Number(paint.Sources[source].Paths[0])),
+                source => Number(paint.Sources[source].Paths[0], null)),
             Clear => [],
-            var path => [new(Number(path), AllCorners)],
+            var path => [new(Number(path, places[i].Water), AllCorners)],
         })];
         if (rows.Count == 0)
             return original.With([], blocks).Write();
@@ -149,14 +169,14 @@ public static partial class GroundBaker
         var textures = rows.Select((_, i) => new GroundTexture("odm"u8.ToArray(), table, $"Puzzle{i}", [5, 6, 4, 1, -1]));
         return original.With(textures, blocks).Write();
 
-        ushort Number(string path)
+        ushort Number(string path, string? water)
         {
-            if (numbers.TryGetValue(path, out ushort number))
+            if (numbers.TryGetValue((path, water), out ushort number))
                 return number;
             if (original.Textures.Count + rows.Count == MostRows)
                 throw new GameFileException(TooManyPieces);
-            rows.Add([path]);
-            return numbers[path] = (ushort)(original.Textures.Count + rows.Count - 1);
+            rows.Add(new([path], water));
+            return numbers[(path, water)] = (ushort)(original.Textures.Count + rows.Count - 1);
         }
     }
 

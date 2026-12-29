@@ -130,7 +130,7 @@ public sealed partial class MapScene
     public bool FitsObjectsOf(MapState state) => SameObjects(State, state);
 
     internal static bool SameObjects(MapState one, MapState other) =>
-        other.SameAs(one with { Cells = other.Cells, Exits = other.Exits, Paint = other.Paint, Own = other.Own });
+        other.SameAs(one with { Cells = other.Cells, Exits = other.Exits, Paint = other.Paint, Flooded = other.Flooded, Own = other.Own });
 
     /// <summary>
     /// In drawing order, for things that aren't on the map (yet). The Id of each is the place of its thing among <paramref name="things"/>.
