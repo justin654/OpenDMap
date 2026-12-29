@@ -140,8 +140,9 @@ public sealed class WindowTests
             Assert.Equal(keys.Count, keys.Distinct().Count());
         }
         var known = acts.Select(a => a.Tip()).ToHashSet();
-        // the bar speaks of an install, and Installs does the same; the swatch tells what is painted with, the size opens a panel
-        string[] others = ["SizeButton", "BarButton", "BarClose", "Swatch", "CancelWork"];
+        // the bar speaks of an install, and Installs does the same; the swatch tells what is painted with, the size opens a panel,
+        // and two show what the water looks like
+        string[] others = ["SizeButton", "BarButton", "BarClose", "Swatch", "CancelWork", "WaterColour", "WaterPicture", "TakeWater"];
         foreach (var button in b.Window.GetLogicalDescendants().OfType<Button>()
             .Where(x => x.Name is { } n && !n.StartsWith("PART_") && !others.Contains(n)))
         {

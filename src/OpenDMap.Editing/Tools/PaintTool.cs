@@ -8,6 +8,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     /// <summary>A file counts the parts of a tile in one byte.</summary>
     private const int MostParts = byte.MaxValue;
     private const string TooManyText = "Too many textures here";
+    public const string OtherSize = "The painted ground has another size than this client's";
 
     private ToolPoint start;
     private bool picking;
@@ -108,7 +109,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
 
     private string? WhyNot() => Ground is null ? "This map's ground is missing"
         : Shape == PaintShape.Stamp && Pick?.FromMap == true && !(WithGround || WithCells || WithThings) ? "Nothing ticked"
-        : Editor.State.Paint?.Under.Fits(Ground.Stamp) == false ? "The painted ground has another size than this client's" : null;
+        : Editor.State.Paint?.Under.Fits(Ground.Stamp) == false ? OtherSize : null;
 
     public override void Move(ToolPoint at)
     {

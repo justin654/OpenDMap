@@ -27,8 +27,8 @@ public sealed class GroundDrawingTests : IDisposable
         map with { Layers = [.. layers.Select(index => new PlacedLayer(new(index, 4, 30, 30, [], []), [new(Placed.NewId(), Sky)]))] };
 
     /// <summary>The whole ground.</summary>
-    private static SKColor[] Draw(MapPainter painter, MapScene scene, GroundPaint? paint, MapLayers layers = MapLayers.Ground,
-        ToolPreview? preview = null, int line = 1, params ImmutableHashSet<int> hidden)
+    private static SKColor[] Draw(MapPainter painter, MapScene scene, GroundPaint? paint,
+        MapLayers layers = MapLayers.Ground | MapLayers.Water, ToolPreview? preview = null, int line = 1, params ImmutableHashSet<int> hidden)
     {
         var place = scene.GroundPlace;
         var window = new MapWindow(place.Left, place.Top, 1, place.Width, place.Height, line);
@@ -38,8 +38,8 @@ public sealed class GroundDrawingTests : IDisposable
         return bitmap.Pixels;
     }
 
-    private static SKColor[] Draw(GameFiles files, MapScene scene, GroundPaint? paint, MapLayers layers = MapLayers.Ground,
-        ToolPreview? preview = null, int line = 1)
+    private static SKColor[] Draw(GameFiles files, MapScene scene, GroundPaint? paint,
+        MapLayers layers = MapLayers.Ground | MapLayers.Water, ToolPreview? preview = null, int line = 1)
     {
         using var pictures = new PictureStore(files) { Wait = true };
         using var painter = new MapPainter(pictures);

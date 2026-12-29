@@ -1,7 +1,7 @@
 namespace OpenDMap.Editing;
 
 /// <summary>Changes of <see cref="GroundPaint.Water"/>, and of the ground through it.</summary>
-public static class WaterEdits
+public static partial class WaterEdits
 {
     private const int Count = PaintPlane.Count;
 
@@ -16,6 +16,20 @@ public static class WaterEdits
     {
         var next = water.IsEmpty ? null : water;
         return ReferenceEquals(next, paint.Water) ? paint : paint with { Water = next };
+    }
+
+    /// <summary>Another picture, colour or alpha for all of the water. Without water nothing changes.</summary>
+    public static GroundPaint WithLook(GroundPaint paint, PaintSource look) =>
+        paint.Water is { } water && water.Sources[0] != look ? paint with { Water = water with { Sources = [look] } } : paint;
+
+    /// <summary>The strengths of the water on a tile, or null if it has none.</summary>
+    internal static byte[]? WeightsOn(GroundPaint? paint, int column, int row)
+    {
+        if (paint?.Water?.Tile(column, row) is not { } tile)
+            return null;
+        byte[] weights = new byte[Count];
+        tile.Parts[0].Weight.Read(weights);
+        return weights;
     }
 
     /// <summary>The water is most of what shows at this ground pixel.</summary>

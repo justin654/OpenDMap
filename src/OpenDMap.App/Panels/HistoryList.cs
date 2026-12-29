@@ -121,6 +121,7 @@ public sealed class HistoryList : UserControl
     {
         "Start" => Icons.Program,
         "Paint" or "Original" or "Hole" or "Erase" => Icons.Paint,
+        "Water" or "Take" => Icons.Water,
         "Block" or "Free" => Icons.Blocked,
         "Height" or "Raise" or "Lower" => Icons.Heights,
         "Ground" => Icons.GroundTypes,

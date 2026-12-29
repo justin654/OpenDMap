@@ -61,7 +61,7 @@ public sealed partial class MapEditor(MapState start, bool saved = true)
     /// <summary>False if it changed nothing.</summary>
     public bool Apply(string name, Func<MapState, MapState> edit)
     {
-        ThrowIfBusy();
+        MakeWay();
         var before = state;
         var after = edit(before);
         if (after.SameAs(before))
@@ -72,14 +72,17 @@ public sealed partial class MapEditor(MapState start, bool saved = true)
         return true;
     }
 
-    public EditGroup Begin(string name)
+    /// <param name="yields">The next edit ends this one and keeps it. Otherwise there must be no other until it is over.</param>
+    public EditGroup Begin(string name, bool yields = false)
     {
-        ThrowIfBusy();
-        return group = new(this, name);
+        MakeWay();
+        return group = new(this, name, yields);
     }
 
-    private void ThrowIfBusy()
+    private void MakeWay()
     {
+        if (group is { Yields: true } open)
+            open.Commit();
         if (Busy)
             throw new InvalidOperationException("Another edit is still going on.");
     }
@@ -127,6 +130,8 @@ public sealed partial class MapEditor(MapState start, bool saved = true)
     /// <summary>Undoing back to the saved state makes it false again.</summary>
     public bool Unsaved => savedState is not { } last || !state.SameAs(last);
     public void MarkSaved(MapState saved) => savedState = saved;
+
+    internal bool IsOpen(EditGroup one) => group == one;
 
     internal void ApplyIn(EditGroup from, Func<MapState, MapState> edit)
     {

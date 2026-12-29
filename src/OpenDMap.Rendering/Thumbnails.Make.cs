@@ -35,7 +35,8 @@ public sealed partial class Thumbnails
         int width = Math.Max(1, (int)Math.Round(all.Width * zoom)), height = Math.Max(1, (int)Math.Round(all.Height * zoom));
         using var pictures = new PictureStore(files) { Wait = true, Budget = 16L << 20 };
         using var painter = new GroundPainter(pictures);
-        return Drawn(width, height, canvas => painter.Draw(canvas, new(all.Left, all.Top, zoom, width, height), scene, null));
+        return Drawn(width, height,
+            canvas => painter.Draw(canvas, new(all.Left, all.Top, zoom, width, height), scene, null, MapLayers.Pictures));
     }
 
     private MapScene LayOut(FixedText ground, int pieceSize, params MapObject[] things)

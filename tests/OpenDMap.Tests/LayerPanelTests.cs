@@ -52,7 +52,7 @@ public sealed class LayerPanelTests
                 Do($"roll {across} {down}", s => LayerEdits.Change(s, item, path));
             };
             Panel.Entered += () => Told.Add("entered");
-            Panel.ToolWanted += tool => Told.Add($"{tool}");
+            Panel.ToolWanted += (tool, water) => Told.Add(water ? "Water" : $"{tool}");
             DockPanel.SetDock(Panel.HeadTools, Dock.Top);
             Window = new() { Width = 250, Height = height, Content = new DockPanel { Children = { Panel.HeadTools, Panel } } };
             Window.Show();
@@ -99,12 +99,12 @@ public sealed class LayerPanelTests
     public Task The_list_shows_what_lies_over_what() => Headless.Run(() =>
     {
         using var b = new PanelFixture(Map(1006, 0, 1, 3));
-        Assert.Equal("Standing objects, Lying objects, c, Ground, b, a", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, c, Water, Ground, b, a", b.Lines);
         Headless.Shoot(b.Window, "backgrounds");
         b.Panel.Map = Map(1004, 0);
-        Assert.Equal("Standing objects, Lying objects, Ground, a", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, a", b.Lines);
         b.Panel.Map = null;
-        Assert.Equal("Standing objects, Lying objects, Ground", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground", b.Lines);
         Assert.Equal(("No map open", "No background chosen"), (b.Tip("AddBackground"), b.Tip("DeleteBackground")));
         Assert.False(b.Can("AddBackground") || b.Can("DeleteBackground"));
         Assert.All(b.Panel.Acts(), act => Assert.Equal("No background chosen", act.WhyNot()));
@@ -120,21 +120,21 @@ public sealed class LayerPanelTests
     {
         using var b = new PanelFixture(Map(1006));
         b.Click("AddBackground");
-        Assert.Equal("Standing objects, Lying objects, Ground, [sky]", b.Lines); // the new one is chosen
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, [sky]", b.Lines); // the new one is chosen
         Assert.Equal((false, "Behind all"), (b.Can("BackgroundDown"), b.Tip("BackgroundDown")));
         b.Click("BackgroundUp");
         b.Click("BackgroundUp");
-        Assert.Equal("Standing objects, [sky], Lying objects, Ground", b.Lines);
+        Assert.Equal("Standing objects, [sky], Lying objects, Water, Ground", b.Lines);
         b.Click("BackgroundUp");
-        Assert.Equal("[sky], Standing objects, Lying objects, Ground", b.Lines);
+        Assert.Equal("[sky], Standing objects, Lying objects, Water, Ground", b.Lines);
         Assert.Equal((false, "In front of all"), (b.Can("BackgroundUp"), b.Tip("BackgroundUp")));
         b.Click("BackgroundDown");
         b.Editor.Undo();
-        Assert.Equal("[sky], Standing objects, Lying objects, Ground", b.Lines);
+        Assert.Equal("[sky], Standing objects, Lying objects, Water, Ground", b.Lines);
         b.Click("DeleteBackground");
-        Assert.Equal("Standing objects, Lying objects, Ground", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground", b.Lines);
         b.Editor.Undo();
-        Assert.Equal("[sky], Standing objects, Lying objects, Ground", b.Lines);
+        Assert.Equal("[sky], Standing objects, Lying objects, Water, Ground", b.Lines);
         Assert.Equal(["add", "move 1", "move 1", "move 1", "move -1", "delete"], b.Told);
         return Task.CompletedTask;
     });
@@ -143,22 +143,22 @@ public sealed class LayerPanelTests
     public Task The_keys_of_the_list() => Headless.Run(() =>
     {
         using var b = new PanelFixture(Map(1004, 0, 1, 3));
-        Assert.Equal("Standing objects, Lying objects, c, Ground, b, a", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, c, Water, Ground, b, a", b.Lines);
         b.Pick("c");
         Press(b.Window, Key.Down); // over the ground
-        Assert.Equal("Standing objects, Lying objects, c, Ground, [b], a", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, c, Water, Ground, [b], a", b.Lines);
         Press(b.Window, Key.Up, RawInputModifiers.Alt);
-        Assert.Equal("Standing objects, Lying objects, c, [b], Ground, a", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, c, [b], Water, Ground, a", b.Lines);
         Press(b.Window, Key.Up, RawInputModifiers.Alt); // the keys are still with the list
-        Assert.Equal("Standing objects, Lying objects, [b], c, Ground, a", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, [b], c, Water, Ground, a", b.Lines);
         Press(b.Window, Key.Down, RawInputModifiers.Alt);
         Press(b.Window, Key.Delete);
-        Assert.Equal("Standing objects, Lying objects, c, Ground, [a]", b.Lines); // the one that came to its place
+        Assert.Equal("Standing objects, Lying objects, c, Water, Ground, [a]", b.Lines); // the one that came to its place
         Press(b.Window, Key.Down, RawInputModifiers.Alt); // it is the last
         Assert.Equal(["move 1", "move 1", "move -1", "delete"], b.Told);
         Press(b.Window, Key.Delete);
         Press(b.Window, Key.Delete);
-        Assert.Equal("Standing objects, Lying objects, Ground", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground", b.Lines);
         return Task.CompletedTask;
     });
 
@@ -167,15 +167,15 @@ public sealed class LayerPanelTests
     {
         using var b = new PanelFixture(Map(1004, [Layer(1004, 0, Back("a"), Back("b"), Fire(1004), Back("c")),
             Layer(1004, 1, Back("sky"))]));
-        Assert.Equal("Standing objects, Lying objects, Ground, sky, c, b, a", b.Lines); // within a layer the last one is in front
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, sky, c, b, a", b.Lines); // within a layer the last one is in front
         b.Pick("b");
         Headless.Shoot(b.Window, "backgrounds-several");
         b.Click("BackgroundUp");
-        Assert.Equal("Standing objects, Lying objects, Ground, c, [b], a, sky", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, c, [b], a, sky", b.Lines);
         b.Type("SpeedDown", "20");
         await Until(() => b.Told.Contains("speed 30 20"), "the speed");
         b.Click("DeleteBackground");
-        Assert.Equal("Standing objects, Lying objects, Ground, c, [a], sky", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, c, [a], sky", b.Lines);
         Assert.Equal((2, 30, 20),
             (b.Editor.State.Layers.Length, b.Editor.State.Layers[1].Info.MoveRateX, b.Editor.State.Layers[1].Info.MoveRateY));
     });
@@ -200,13 +200,13 @@ public sealed class LayerPanelTests
         Assert.Equal("speed 200 50", b.Told[^1]);
         // the one chosen before
         Assert.Equal((200, 50), (b.Editor.State.Layers[1].Info.MoveRateX, b.Editor.State.Layers[1].Info.MoveRateY));
-        Assert.Equal((30m, "Standing objects, Lying objects, Ground, b, [a]"), (b.Box("SpeedAcross").Value, b.Lines));
+        Assert.Equal((30m, "Standing objects, Lying objects, Water, Ground, b, [a]"), (b.Box("SpeedAcross").Value, b.Lines));
         b.Type("SpeedDown", "60");
         b.Type("DriftDown", "-70");
         Assert.Equal("speed 30 60", b.Told[^1]);
         b.Click("BackgroundUp");
         Assert.Equal(["roll 0 -70", "move 1"], b.Told[^2..]);
-        Assert.Equal("Standing objects, Lying objects, Ground, [sky], b", b.Lines); // by its table
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, [sky], b", b.Lines); // by its table
 
         // left empty, the number that counts comes back
         int told = b.Told.Count;
@@ -276,7 +276,7 @@ public sealed class LayerPanelTests
             new PanelFixture(Map(1004, [Layer(1004, 0, Back("sky")) with { MoveRateX = 0, MoveRateY = 250 }, Layer(1004, 1, Back("gone")),
             Layer(1004, 2, Back("broken"))]));
         b.Tiny.Write("map/puzzle/broken.pul", [1, 2, 3]);
-        Assert.Equal("Standing objects, Lying objects, Ground, broken, gone, sky", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, broken, gone, sky", b.Lines);
         b.Pick("broken");
         Assert.Equal((("Missing", false), ("Speed across", true), 100m), (Off("DriftAcross"), Off("SpeedAcross"), b.Box("SpeedDown").Value));
         b.Pick("gone");
@@ -324,11 +324,13 @@ public sealed class LayerPanelTests
     {
         // from the back: a, b, ground, lying, c, standing, d
         using var b = new PanelFixture(Map(1006, 0, 1, 4, 6));
-        const string before = "d, Standing objects, c, Lying objects, Ground, b, a";
+        const string before = "d, Standing objects, c, Lying objects, Water, Ground, b, a";
         Assert.Equal(before, b.Lines);
         string[] rest = before.Split(", ")[..^1];
         for (int place = 0; place < rest.Length; place++)
         {
+            if (rest[place] == "Ground")
+                continue; // nothing comes between it and its water
             Drag("a", b.At(b.Row(rest[place]), 0.2));
             Assert.Equal(string.Join(", ", (string[])[.. rest[..place], "[a]", .. rest[place..]]), b.Lines);
             Assert.StartsWith("move", b.Editor.UndoName);
@@ -336,7 +338,7 @@ public sealed class LayerPanelTests
             Assert.Equal((before, (string?)null), (b.Lines.Replace("[a]", "a"), b.Editor.UndoName));
         }
         Drag("d", b.At(b.Row("a"), 0.9));
-        Assert.Equal("Standing objects, c, Lying objects, Ground, b, a, [d]", b.Lines);
+        Assert.Equal("Standing objects, c, Lying objects, Water, Ground, b, a, [d]", b.Lines);
         b.Editor.Undo();
 
         // beside its own place nothing changes, and Esc ends it
@@ -374,7 +376,7 @@ public sealed class LayerPanelTests
     public Task Below_1006_nothing_comes_between_standing_and_lying_objects() => Headless.Run(() =>
     {
         using var b = new PanelFixture(Map(1004, 0));
-        Assert.Equal("Standing objects, Lying objects, Ground, a", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, a", b.Lines);
         var from = b.At(b.Row("a"));
         b.Window.MouseDown(from, MouseButton.Left);
         List<double> lines = [];
@@ -384,11 +386,11 @@ public sealed class LayerPanelTests
             if (Line(b) is { IsVisible: true } line)
                 lines.Add(line.Margin.Top + 1);
         }
-        Assert.Equal([b.Row("Standing objects").Bounds.Top, b.Row("Ground").Bounds.Top], lines.Distinct());
+        Assert.Equal([b.Row("Standing objects").Bounds.Top, b.Row("Water").Bounds.Top], lines.Distinct());
         var to = b.At(b.Row("Standing objects"), 0.1);
         b.Window.MouseMove(to, RawInputModifiers.LeftMouseButton);
         b.Window.MouseUp(to, MouseButton.Left);
-        Assert.Equal("[a], Standing objects, Lying objects, Ground", b.Lines);
+        Assert.Equal("[a], Standing objects, Lying objects, Water, Ground", b.Lines);
         return Task.CompletedTask;
     });
 
@@ -404,7 +406,7 @@ public sealed class LayerPanelTests
         b.Window.MouseMove(to, RawInputModifiers.LeftMouseButton);
         await Until(() => b.List.Offset.Y == 0, "the top of the list");
         b.Window.MouseUp(to, MouseButton.Left);
-        Assert.Equal("[a], Standing objects, Lying objects, Ground, c, b", b.Lines);
+        Assert.Equal("[a], Standing objects, Lying objects, Water, Ground, c, b", b.Lines);
         Assert.Single(b.Told);
         var seen = new Rect(b.List.TranslatePoint(new(), b.Window)!.Value, b.List.Bounds.Size);
         Assert.True(seen.Contains(b.At(b.Row("a"))), "the row that was dragged");
@@ -441,9 +443,9 @@ public sealed class LayerPanelTests
             b.Window.MouseMove(b.At(row));
             bool light = ReferenceEquals(row.Background, Colours.Hover);
             Hand.Click(b.Window, row);
-            Assert.Equal(row.Text is "Ground" or "Blocked" or "Heights" or "Ground types" or "a", light);
+            Assert.Equal(row.Text is "Water" or "Ground" or "Blocked" or "Heights" or "Ground types" or "a", light);
         }
-        Assert.Equal(["Blocked", "Heights", "GroundTypes", "Paint"], b.Told);
+        Assert.Equal(["Blocked", "Heights", "GroundTypes", "Water", "Paint"], b.Told);
         Assert.True(b.Row("a").IsLit);
         return Task.CompletedTask;
     });
@@ -464,7 +466,7 @@ public sealed class LayerPanelTests
         Assert.Equal([true, true, false, true], entries.Select(e => e.IsEnabled));
         Headless.Shoot(b.Window, "layers-menu");
         Hand.Click(b.Window, entries[1]);
-        Assert.Equal("Standing objects, Lying objects, Ground, [a], b", b.Lines);
+        Assert.Equal("Standing objects, Lying objects, Water, Ground, [a], b", b.Lines);
         return Task.CompletedTask;
     });
 

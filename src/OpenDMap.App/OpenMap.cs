@@ -83,6 +83,7 @@ public sealed class OpenMap : IDisposable
         Tools = new(Editor, Hits);
         Moves = AnyMoves(Scene);
         MakeFrame();
+        _ = Pixels?.Water; // slow the first time, and the window asks for it
         pictures.Loaded += () => PictureLoaded?.Invoke();
         painter.Loaded += () => PictureLoaded?.Invoke();
         Editor.Changed += OnEdited;

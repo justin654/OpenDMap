@@ -25,6 +25,15 @@ public static class WaterSky
         return !pixels.Base.HasPieces || colours().AreWhole(land) ? LayerEdits.Add(s, sky) : s;
     }
 
+    /// <summary>The one that gives the water its movement: the nearest behind it that drifts or is made for it.</summary>
+    /// <param name="read">Null for what can't be read.</param>
+    public static (int Item, PieceGround Ground)? Of(MapState s, Func<string, PieceGround?> read) =>
+        LayerEdits.Rows(s).TakeWhile(row => row != LayerOrder.Ground).Where(row => row >= 0).Reverse()
+            .SelectMany(row => s.Layers[row].Items.Reverse())
+            .Select(p => p.Thing is BackgroundObject { File.Value: var file } && read(file) is { } ground
+                && (ground.RollX != 0 || ground.RollY != 0 || Is(file)) ? (p.Id, ground) : ((int, PieceGround)?)null)
+            .FirstOrDefault(found => found is not null);
+
     public static bool HasBackground(MapState s) => LayerEdits.Rows(s).TakeWhile(row => row != LayerOrder.Ground)
         .Any(row => row >= 0 && s.Layers[row].Items.Any(p => p.Thing is BackgroundObject));
 }

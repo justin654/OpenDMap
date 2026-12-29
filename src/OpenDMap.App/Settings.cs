@@ -42,6 +42,7 @@ public sealed class Settings
     public int PaintStrength { get; set; } = 100;
     public int PaintAlike { get; set; } = 20;
     public bool PaintFine { get; set; }
+    public bool WaterBlocks { get; set; } = true;
     public bool StampGround { get; set; } = true;
     public bool StampCells { get; set; } = true;
     public bool StampThings { get; set; } = true;
@@ -76,6 +77,7 @@ public sealed class Settings
         Shape = Known(Shape);
         Mode = Known(Mode);
         PaintShape = Known(PaintShape);
+        Layers |= MapLayers.Water; // older files don't have it, and at the start all water is shown
 
         static List<string> Sound(List<string>? list) => [.. (list ?? []).Where(text => text is not null)];
         static T Known<T>(T value) where T : struct, Enum => Enum.IsDefined(value) ? value : default;

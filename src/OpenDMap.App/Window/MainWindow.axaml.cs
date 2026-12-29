@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     internal Painting Painting { get; }
     internal Importing Importing { get; }
     internal Backgrounds Backgrounds { get; }
+    internal Waters Waters { get; }
 
     internal OpenClient? Client => Clients.Open;
     internal OpenMap? Open { get; private set; }
@@ -66,6 +67,7 @@ public sealed partial class MainWindow : Window
         Painting = new(PaintOptions, Textures, Slow);
         Importing = new(this);
         Backgrounds = new(LayerPanel, this);
+        Waters = new(LayerPanel, this);
         ToolChoice = new(this);
         Edits = new(this);
         Popups = new(this, new WindowActs(this, acts));
@@ -113,12 +115,12 @@ public sealed partial class MainWindow : Window
     {
         Maps.Picked += async item => await Projects.Pick(item);
         LayerPanel.Shown = Layers;
-        LayerPanel.ToolWanted += kind =>
+        LayerPanel.ToolWanted += (kind, water) =>
         {
             if (Open is null)
                 Hint(ActList.NoMap);
             else
-                ToolChoice.TakeByHand(kind);
+                ToolChoice.TakeByHand(kind, water);
         };
         foreach (var panel in (Control[])[Properties, LayerPanel, LayerPanel.HeadTools, History])
             panel.AddHandler(PointerPressedEvent, (_, e) =>
@@ -147,7 +149,7 @@ public sealed partial class MainWindow : Window
         Textures.DeleteWanted += Importing.Delete;
         Textures.SizeChosen += ShowSize;
         Things.SizeChosen += ShowSize;
-        PaintOptions.TexturesWanted += () => Workspaces.Reveal(PanelKind.Textures, open: true);
+        PaintOptions.TexturesWanted += () => Workspaces.Reveal(Painting.PaintsWater ? PanelKind.Layers : PanelKind.Textures, open: true);
         Painting.Wanted += () =>
         {
             if (Open is null)
@@ -196,6 +198,7 @@ public sealed partial class MainWindow : Window
         Overview.Map = map;
         ShowPictures();
         GiveToPanels(map);
+        ShowLayers();
         ToolChoice.TakeFirst(map);
         Message.IsVisible = false;
         if (FocusManager?.GetFocusedElement() is null)
@@ -219,8 +222,9 @@ public sealed partial class MainWindow : Window
         map.Tools.Stopped += () => ToolChoice.Choose(ToolKind.Select);
         map.Tools.Beginning += () =>
         {
+            LayerPanel.Finish();
             LayerPanel.LetGo();
-            Layers.ShowFor(map.Tools.Kind); // it may have been hidden since the tool was taken
+            ToolChoice.ShowWhatChanges(); // it may have been hidden since the tool was taken
             if (map.Tools.Place.Thing is { } thing)
                 Layers.Show(thing);
         };
@@ -290,6 +294,7 @@ public sealed partial class MainWindow : Window
     {
         View.Layers = MapLayers.Edge | Layers.On;
         View.Hidden = Layers.Hidden;
+        Open?.Tools.Paint.SeesWater = Layers.On.HasFlag(MapLayers.Water);
         Edits.LetGoOfHidden();
     }
 

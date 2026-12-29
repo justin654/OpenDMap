@@ -13,7 +13,8 @@ internal sealed class LayerList : StackPanel
     private readonly LayerRow exits = new(MapLayers.Exits, Icons.Exit, "Exits"),
         effects = new(MapLayers.Effects, Icons.Effects, "Effects"), sounds = new(MapLayers.Sounds, Icons.Sounds, "Sounds"),
         standing = new(MapLayers.Standing, Icons.Standing, "Standing objects", "Standing objects and scenes"),
-        lying = new(MapLayers.Lying, Icons.Lying, "Lying objects"), ground = new(MapLayers.Ground, Icons.Ground, "Ground");
+        lying = new(MapLayers.Lying, Icons.Lying, "Lying objects"), water = new(MapLayers.Water, Icons.Water, "Water"),
+        ground = new(MapLayers.Ground, Icons.Ground, "Ground");
     /// <summary>Over every map, in this order.</summary>
     private readonly LayerRow[] onTop;
     private readonly Dictionary<int, LayerRow> backgrounds = [];
@@ -24,7 +25,7 @@ internal sealed class LayerList : StackPanel
     {
         onTop = [exits, effects, sounds, new(MapLayers.Grid, Icons.Grid, "Grid"), new(MapLayers.Blocked, Icons.Blocked, "Blocked"),
             new(MapLayers.Heights, Icons.Heights, "Heights"), new(MapLayers.GroundTypes, Icons.GroundTypes, "Ground types")];
-        Always = [.. onTop, standing, lying, ground];
+        Always = [.. onTop, standing, lying, water, ground];
         foreach (var row in Always)
             row.Switched += OnSwitched;
         Children.AddRange(Always);
@@ -109,12 +110,12 @@ internal sealed class LayerList : StackPanel
         bool together = !layers.Contains(LayerOrder.Lying); // nothing can come between the lying and the standing objects then
         standing.Layer = LayerOrder.Standing;
         lying.Layer = together ? LayerOrder.Standing : LayerOrder.Lying;
-        ground.Layer = LayerOrder.Ground;
+        water.Layer = ground.Layer = LayerOrder.Ground;
         return layers.Reverse().SelectMany<int, LayerRow>(layer => layer switch
         {
             LayerOrder.Standing => together ? [standing, lying] : [standing],
             LayerOrder.Lying => [lying],
-            LayerOrder.Ground => [ground],
+            LayerOrder.Ground => [water, ground],
             _ => BackgroundsOf(map, layer),
         });
     }

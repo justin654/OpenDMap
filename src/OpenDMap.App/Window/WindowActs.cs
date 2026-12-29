@@ -55,7 +55,7 @@ internal sealed class WindowActs
     private void AddTools()
     {
         foreach (var (button, icon, name, kind, key) in window.ToolChoice.All)
-            Tool(button, icon, name, () => window.ToolChoice.TakeByHand(kind), key);
+            Tool(button, icon, name, () => window.ToolChoice.TakeByHand(kind, button == window.WaterButton), key);
         Tool(window.ExitButton, Icons.Exit, "Place an exit", window.ToolChoice.PlaceExits, "X");
 
         void Tool(ToggleButton button, Geometry icon, string name, Action take, string key)
@@ -79,6 +79,8 @@ internal sealed class WindowActs
         Tick(paint.Ground, 5);
         Tick(paint.Cells, 6);
         Tick(paint.Things, 7);
+        Number(paint.Blocks, "Block", () => Paints() && paint.HasBlocks, () => paint.Blocks.IsChecked = paint.Blocks.IsChecked != true, 5,
+            () => paint.Blocks.IsChecked == true);
 
         bool Paints() => window.Open?.Tools.Kind == ToolKind.Paint;
         void Tick(CheckBox box, int key) =>
@@ -196,6 +198,7 @@ internal sealed class WindowActs
             IsOn = () => window.Workspaces.InFront(p.Kind),
         }),
         .. window.LayerPanel.Acts().Select(a => a with { WhyNot = () => NoOpenMap() ?? a.WhyNot() }),
+        new("Map", "Take map's water", () => NoOpenMap() ?? window.Waters.WhyNotTake(), () => window.Commands.Run(window.Waters.Take), []),
     ];
 
     private IEnumerable<Act> Recent() => window.Clients.Before.Select(folder => new Act("File", folder, NoOther,
@@ -232,7 +235,7 @@ internal sealed class WindowActs
         Dictionary<MapLayers, string> keys = new()
         {
             [MapLayers.Grid] = "R", [MapLayers.Blocked] = "B", [MapLayers.Heights] = "E", [MapLayers.GroundTypes] = "G",
-            [MapLayers.Ground] = "D2", [MapLayers.Lying] = "D3", [MapLayers.Standing] = "D4",
+            [MapLayers.Water] = "W", [MapLayers.Ground] = "D2", [MapLayers.Lying] = "D3", [MapLayers.Standing] = "D4",
             [MapLayers.Exits] = "D6", [MapLayers.Effects] = "D7", [MapLayers.Sounds] = "D8",
         };
         foreach (var (eye, layer) in window.LayerPanel.Eyes)

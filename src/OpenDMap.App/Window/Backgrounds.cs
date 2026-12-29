@@ -100,7 +100,7 @@ internal sealed class Backgrounds
         }
     }
 
-    private void SetRoll(int item, int across, int down)
+    public void SetRoll(int item, int across, int down)
     {
         if (Busy() || window.Open is not { } map || map.State.Find(item)?.Thing is not BackgroundObject background)
             return;

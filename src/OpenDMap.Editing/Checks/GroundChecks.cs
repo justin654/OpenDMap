@@ -185,7 +185,9 @@ internal sealed class GroundChecks(CheckedFiles looked, Library? library, Projec
                 return tiles; // painted all over
             ReadTile(pixels, paint, column, row, tiles.Now, unknown: 255);
             ReadTile(pixels, null, column, row, tiles.Before, unknown: 255);
-            var gone = one.Value.Where(c => tiles.Now[c.AlphaAt] < half && (c.Changed || tiles.Before[c.AlphaAt] >= half));
+            byte[]? water = WaterEdits.WeightsOn(paint, column, row); // however clear, it is no hole
+            var gone = one.Value.Where(c => tiles.Now[c.AlphaAt] < half && !(water?[c.AlphaAt / 4] >= half)
+                && (c.Changed || tiles.Before[c.AlphaAt] >= half));
             lock (found)
                 found.AddRange(gone.Select(c => (c.X, c.Y)));
             return tiles;

@@ -8,7 +8,8 @@ namespace OpenDMap.App;
 /// <summary>Something to paint with. Without a source it is the original. <paramref name="Own"/> is set if it was imported.</summary>
 internal sealed record TextureEntry(string Name, PaintSource? Source, TextureItem? Item = null, OwnThing? Own = null)
 {
-    public static readonly TextureEntry Empty = new("Empty", PaintSource.Hole), Original = new("Original", null);
+    public static readonly TextureEntry Empty = new("Empty", PaintSource.Hole), Original = new("Original", null),
+        Water = new("Water", new(PaintKind.Water, []));
 }
 
 /// <summary>What there is to paint with. It changes nothing itself.</summary>
@@ -16,7 +17,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
 {
     /// <summary>So many of those that are on the map stand at the front among all.</summary>
     private const int MostOfMap = 12;
-    private static readonly TextureEntry[] always = [TextureEntry.Empty, TextureEntry.Original];
+    private static readonly TextureEntry[] always = [TextureEntry.Empty, TextureEntry.Original, TextureEntry.Water];
 
     private TextureEntry[] all = [], own = [];
     private TileGroup[] folders = [];
@@ -88,6 +89,19 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
         }
     }
 
+    /// <summary>What the water of the map looks like.</summary>
+    public PaintSource Water
+    {
+        private get;
+        set
+        {
+            if (value.Equals(field))
+                return;
+            field = value;
+            Fill(again: true);
+        }
+    } = WaterEdits.Flat;
+
     protected override int FirstFound => always.Length;
 
     /// <summary>
@@ -111,7 +125,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
     {
         PaintKind.Empty => TextureEntry.Empty.Name,
         PaintKind.Ground => "From here",
-        PaintKind.Water => "Water",
+        PaintKind.Water => TextureEntry.Water.Name,
         _ => (known.GetValueOrDefault(KeyOf(source.Paths)) ?? own.FirstOrDefault(e => KeyOf(e.Own!.Files) == KeyOf(source.Paths)))?.Name
             ?? Path.GetFileNameWithoutExtension(GameText.PathKey(source.Paths[0])), // from a project that was painted with another client
     };
@@ -151,9 +165,16 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
 
     protected override TileLook LookOf(TextureEntry entry)
     {
+        var from = Pictures;
+        if (entry == TextureEntry.Water)
+            return new(entry.Name, entry.Name + "  W")
+            {
+                Behind = 0xFF000000 | Water.Tint,
+                Picture = from is not null && Water is { Tint: 0, Paths: [var wet, ..] }
+                    ? (size, stop) => from.GetPicture(wet, stop, size) : null,
+            };
         if (entry.Source is not { Kind: not PaintKind.Empty, Paths: var paths })
             return new(entry.Name, entry.Name) { Word = entry.Name };
-        var from = Pictures;
         string tip = entry.Item is null ? entry.Name : $"{entry.Name}\n{Path.GetDirectoryName(paths[0])?.Replace('\\', '/')}";
         return new(entry.Name, tip)
         {

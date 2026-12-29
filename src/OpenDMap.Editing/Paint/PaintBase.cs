@@ -53,6 +53,14 @@ public sealed class PaintBase
         }
     }
 
+    /// <summary>The same with only some of its pieces, or as a blended ground without any texture.</summary>
+    internal PaintBase Only(Predicate<ushort> piece) => new(File switch
+    {
+        PieceGround pieces => pieces.With(pieces.Ani.Value, [.. pieces.Pieces.Select(p => piece(p) ? p : PieceGround.Empty)]),
+        PaintedGround blended => blended.With([], [.. blended.Blocks.Select(_ => Array.Empty<PaintedPart>())]),
+        _ => File,
+    }, Stamp, Place);
+
     /// <summary>The pixel of the ground below the middle of a cell; null where no ground lies.</summary>
     internal (int X, int Y)? Below(MapGeometry places, int cellX, int cellY)
     {

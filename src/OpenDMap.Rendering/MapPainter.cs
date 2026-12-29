@@ -43,8 +43,8 @@ public sealed partial class MapPainter : IDisposable
         places = frame.Scene.State.Places;
         canvas.Clear(SKColors.Black);
         Backgrounds(BackgroundPlace.BelowGround);
-        if (layers.HasFlag(MapLayers.Ground))
-            ground.Draw(canvas, window, scene, frame.Paint, frame.Preview.Brush is { } brush ? (brush.X, brush.Y) : null);
+        if ((layers & (MapLayers.Ground | MapLayers.Water)) != 0)
+            ground.Draw(canvas, window, scene, frame.Paint, layers, frame.Preview.Brush is { } brush ? (brush.X, brush.Y) : null);
         if (frame.Preview.Stamp is { } stamp && scene.Pixels is { } pixels)
             paint.DrawStamp(canvas, window, places, stamp, pixels.Files);
         Backgrounds(BackgroundPlace.OverGround);

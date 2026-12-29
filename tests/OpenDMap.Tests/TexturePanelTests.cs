@@ -78,7 +78,7 @@ public sealed class TexturePanelTests : IDisposable
     public Task The_panel_shows_what_there_is() => WithPanel((s, client) =>
     {
         Assert.Contains("Looking through the client's maps…", Hand.Read(s.Window));
-        Assert.Equal(["Empty", "Original", "snow", "logo"], s.Names); // these don't have to wait
+        Assert.Equal(["Empty", "Original", "Water", "snow", "logo"], s.Names); // these don't have to wait
         s.Panel.Problem = "The client's maps could not be looked through";
         s.Update();
         Assert.Contains(s.Panel.Problem, Hand.Read(s.Window));
@@ -86,27 +86,27 @@ public sealed class TexturePanelTests : IDisposable
         s.Update();
         Assert.DoesNotContain(s.Panel.Problem, Hand.Read(s.Window));
         // what is on the map stands before all the others, each only once
-        Assert.Equal(["Empty", "Original", "mud 00", "snow", "logo", "earth000", "grass000", "road000"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "mud 00", "snow", "logo", "earth000", "grass000", "road000"], s.Names);
         Assert.Equal(["earth", "grass", "road"], Browser.Heads(s.Panel));
         Assert.Equal([("All", 6), ("In this map", 1), ("Own", 2), ("Recent", 0), ("earth", 1), ("grass", 1), ("mud", 1), ("road", 1)],
             Browser.Counts(s.Panel));
         Headless.Shoot(s.Window, "textures-tiny");
 
         s.Choose("grass");
-        Assert.Equal(["Empty", "Original", "grass000"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "grass000"], s.Names);
         s.Choose("Own");
-        Assert.Equal(["Empty", "Original", "snow", "logo"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "snow", "logo"], s.Names);
         s.Choose("In this map");
-        Assert.Equal(["Empty", "Original", "mud 00"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "mud 00"], s.Names);
         s.Panel.Map = WithSnow(s.Panel);
         s.Update();
-        Assert.Equal(["Empty", "Original", "mud 00", "snow"], s.Names); // nothing that was there moves
+        Assert.Equal(["Empty", "Original", "Water", "mud 00", "snow"], s.Names); // nothing that was there moves
         Assert.Contains(("In this map", 2), Browser.Counts(s.Panel));
         s.Panel.Map = null; // the map was closed
         s.Update();
-        Assert.Equal(["Empty", "Original"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water"], s.Names);
         s.Choose("All");
-        Assert.Equal(["Empty", "Original", .. s.Textures.Items.Select(i => i.Name)], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", .. s.Textures.Items.Select(i => i.Name)], s.Names);
         Assert.Equal(["grass", "mud", "road"], Browser.Heads(s.Panel)); // the first line needs none
         Assert.False(s.Panel.Tools.Import.IsEnabled);
         Assert.Equal("No map open", ToolTip.GetTip(s.Panel.Tools.Import));
@@ -119,13 +119,13 @@ public sealed class TexturePanelTests : IDisposable
         s.Panel.Textures = s.Textures;
         s.Update();
         Assert.Empty(s.Marked);
-        foreach (string name in (string[])["grass000", "Empty", "Original", "logo", "snow", "mud 00"])
+        foreach (string name in (string[])["grass000", "Empty", "Original", "Water", "logo", "snow", "mud 00"])
         {
             s.Click(name);
             Assert.Equal([name], s.Marked);
         }
-        Assert.Equal(["chosen grass000 Texture", "chosen Empty Empty", "chosen Original null", "picture logo", "chosen snow Texture",
-            "chosen mud 00 Texture"], s.Raised);
+        Assert.Equal(["chosen grass000 Texture", "chosen Empty Empty", "chosen Original null", "chosen Water Water", "picture logo",
+            "chosen snow Texture", "chosen mud 00 Texture"], s.Raised);
         s.Raised.Clear();
         var mine = s.Panel.Map!.Ground.Value;
         foreach (var (source, name) in ((PaintSource?, string?)[])[(null, "Original"),
@@ -156,7 +156,7 @@ public sealed class TexturePanelTests : IDisposable
         settings.RecentTextures.AddRange([TexturePanel.KeyOf(Of("road").Paths), "data/of/another/client.dds"]);
         s.Panel.Recent = settings.RecentTextures;
         s.Update();
-        string[] before = ["Empty", "Original", "road000", "mud 00", "snow", "logo", "earth000", "grass000"];
+        string[] before = ["Empty", "Original", "Water", "road000", "mud 00", "snow", "logo", "earth000", "grass000"];
         Assert.Equal(before, s.Names);
         Assert.Contains(("Recent", 1), Browser.Counts(s.Panel));
         s.Panel.Used(Of("mud"));
@@ -166,17 +166,18 @@ public sealed class TexturePanelTests : IDisposable
         Assert.Equal(before, s.Names); // one is still painting and aims at them
         s.Panel.PutAway();
         s.Update();
-        Assert.Equal(["Empty", "Original", "snow", "mud 00", "road000", "logo", "earth000", "grass000"], s.Names); // each only once
+        string[] now = ["Empty", "Original", "Water", "snow", "mud 00", "road000", "logo", "earth000", "grass000"];
+        Assert.Equal(now, s.Names); // each only once
         s.Choose("Recent");
-        Assert.Equal(["Empty", "Original", "snow", "mud 00", "road000"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "snow", "mud 00", "road000"], s.Names);
         s.Choose("mud");
-        Assert.Equal(["Empty", "Original", "mud 00"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "mud 00"], s.Names);
         s.Choose("All");
         s.Type("road");
-        Assert.Equal(["Empty", "Original", "road000"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "road000"], s.Names);
         s.Panel.Map = s.Panel.Map! with { Own = [Snow with { Name = "beside road000" }] };
         s.Type("Road000 ");
-        Assert.Equal(["Empty", "Original", "road000", "beside road000"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "road000", "beside road000"], s.Names);
         return Task.CompletedTask;
     });
 
@@ -188,10 +189,10 @@ public sealed class TexturePanelTests : IDisposable
         s.Resize(600, 122 + s.Panel.Tools.Bounds.Height);
         string[] Seen() => [.. s.Tiles.Where(t => t.TranslatePoint(new(0, t.Bounds.Height), s.Window)!.Value.Y <= s.Window.Height)
             .Select(t => t.Look!.Name)];
-        Assert.Equal(["Empty", "Original", "mud 00", "snow"], Seen());
+        Assert.Equal(["Empty", "Original", "Water", "mud 00"], Seen());
         Assert.Equal(4, s.Tiles.Length); // nothing of the next line, which would only be cut off
         s.Type("road");
-        Assert.Equal(["Empty", "Original", "road000"], Seen());
+        Assert.Equal(["Empty", "Original", "Water", "road000"], Seen());
         Hand.Press(s.Window, Key.Enter);
         Assert.Equal(["chosen road000 Texture"], s.Raised);
         return Task.CompletedTask;
@@ -217,7 +218,7 @@ public sealed class TexturePanelTests : IDisposable
         s.Panel.Find();
         s.Window.KeyTextInput("puzzle earth");
         s.Update();
-        Assert.Equal(["Empty", "Original", "earth000"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "earth000"], s.Names);
         Hand.Press(s.Window, Key.Enter);
         Assert.Equal(["chosen earth000 Texture"], s.Raised);
         s.Panel.Find();
@@ -229,7 +230,7 @@ public sealed class TexturePanelTests : IDisposable
         s.Panel.Find();
         s.Window.KeyTextInput("sno");
         s.Update();
-        Assert.Equal(["Empty", "Original", "snow"], s.Names); // own ones by their name
+        Assert.Equal(["Empty", "Original", "Water", "snow"], s.Names); // own ones by their name
         Hand.Press(s.Window, Key.A, RawInputModifiers.Control);
         Hand.Press(s.Window, Key.Delete);
         s.Raised.Clear();
@@ -306,7 +307,7 @@ public sealed class TexturePanelTests : IDisposable
         Assert.Equal("grass", ((TileGroup)choice.SelectedItem!).Name);
         choice.SelectedIndex = 2;
         s.Update();
-        Assert.Equal(["Empty", "Original", "snow", "logo"], s.Names);
+        Assert.Equal(["Empty", "Original", "Water", "snow", "logo"], s.Names);
         foreach (var part in s.Panel.Tools.Children)
             Assert.InRange(part.TranslatePoint(new(part.Bounds.Width, 0), s.Window)!.Value.X, 40, 400);
         s.Resize(600, 600);

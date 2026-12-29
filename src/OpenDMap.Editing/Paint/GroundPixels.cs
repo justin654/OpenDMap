@@ -35,12 +35,36 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
     private readonly Ground own = new(ground.File, ground.Stamp.PieceSize, files);
     private readonly ConcurrentDictionary<string, Ground?> others = new();
     private readonly StretchedPictures stretched = new(files, pictures);
-    private readonly Lazy<MapWater?> water = new(() => MapWater.Of(ground, files, pictures));
+    private readonly Lazy<MapWater?> water = new(() => Library.Try(() => MapWater.Of(ground, files, pictures)));
+    private GroundPixels? whole, onlyLand, onlyWater;
 
     public GameFiles Files => files;
     public PaintBase Base => ground;
+    /// <summary>What a <see cref="Part"/> was made from, or this itself.</summary>
+    public GroundPixels Whole => whole ?? this;
     /// <summary>The water that is in the original ground, or null if it has none. Slow the first time.</summary>
     public MapWater? Water => water.Value;
+
+    /// <summary>
+    /// The ground without its own water, or only that. Shores count as land, since they are pieces that hold both.
+    /// </summary>
+    public GroundPixels Part(bool wet) => wet ? onlyWater ??= Only(true) : Water is null ? this : onlyLand ??= Only(false);
+
+    private GroundPixels Only(bool wet) =>
+        new(files, pictures, ground.Only(piece => Water?.Pieces.Contains(piece) == true == wet)) { whole = this };
+
+    /// <summary>The mean colour of a water and its alpha, as 0xAARRGGBB.</summary>
+    public uint ColourOf(PaintSource water) => water.Tint != 0 ? water.Tint
+        : water.Paths is [var first, ..] && pictures.Get(first) is { } picture ? PictureMix.MeanOf(picture) : WaterEdits.Flat.Tint;
+
+    /// <summary>The alpha of the original in an area, which may reach beyond it.</summary>
+    internal void OriginalAlpha(int left, int top, int width, int height, Span<byte> to)
+    {
+        using var colours = new RentedBytes(width * height * 4);
+        Original(own, new(left, top, width, height, 0, colours.Span));
+        for (int i = 0; i < width * height; i++)
+            to[i] = colours.Span[i * 4 + 3];
+    }
 
     /// <summary>Goes up when a picture is left out only because another program has it open.</summary>
     public int Held => pictures.Held;

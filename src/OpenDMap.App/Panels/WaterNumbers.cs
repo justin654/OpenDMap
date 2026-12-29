@@ -1,0 +1,180 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using OpenDMap.Editing;
+using OpenDMap.Formats;
+using OpenDMap.Rendering;
+
+namespace OpenDMap.App;
+
+/// <summary>What all the water of a map looks like, and the background that moves behind it.</summary>
+/// <param name="Usual">The colour of its picture, as <see cref="GroundPixels.ColourOf"/>.</param>
+/// <param name="Name">Of its picture.</param>
+/// <param name="Still">Why the drift can't be changed.</param>
+internal sealed record WaterView(PaintSource Look, uint Usual, string Name, MapLayer? Layer, PieceGround? Behind, string? Still)
+{
+    public uint Colour => Look.Tint != 0 ? Look.Tint : Usual;
+}
+
+/// <summary>The foot of <see cref="LayerPanel"/> while the water is in the hand.</summary>
+internal sealed class WaterNumbers : Border
+{
+    /// <summary>In percent. Clearer than this nobody would find it again.</summary>
+    private const int MostClear = 95;
+
+    private readonly ColourPicker picker = new();
+    private readonly Border chip = new() { Width = 28, Height = 18, CornerRadius = new(3) };
+    private readonly ThumbnailBox picture = new(28, full: true) { Height = 18 };
+    private readonly NumberRow clear;
+    private readonly NumberPairs pairs = new();
+    private readonly NumberRow across, down;
+    /// <summary>Ends the change of <see cref="clear"/>.</summary>
+    private readonly DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private WaterView? shown;
+    private (string? Path, Thumbnails? From) pictured;
+    private bool filling;
+
+    public WaterNumbers()
+    {
+        clear = new("Clear", new("WaterClear", 50) { Minimum = 0, Maximum = MostClear }, withSlider: true) { NameWidth = 40 };
+        clear.Box.Unit = "%";
+        (across, down, var drift) = pairs.Add("WaterDrift", "Drift", ChangeDrift);
+        Colour = Button("WaterColour", "Colour", chip);
+        Picture = Button("WaterPicture", "Picture", picture);
+        Colour.Flyout = new Flyout { Content = picker, Placement = PlacementMode.LeftEdgeAlignedTop };
+        Colour.Flyout.Opened += (_, _) => picker.Show(shown!.Colour & 0xFFFFFF, shown.Usual & 0xFFFFFF);
+        Colour.Flyout.Closed += (_, _) => Done?.Invoke();
+        Classes.Add("foot");
+        Child = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20,
+                    Children = { Named("Colour", Colour), Named("Picture", Picture) } },
+                clear, drift, Take,
+            },
+        };
+        Join();
+    }
+
+    public Button Colour { get; }
+    /// <summary>Opens the list of pictures.</summary>
+    public Button Picture { get; }
+    /// <summary>Hidden if the map has none.</summary>
+    public Button Take { get; } = new() { Name = "TakeWater", Content = "Take map's water", Focusable = false, IsVisible = false };
+
+    /// <summary>The name of the step, and the look. It comes many times in a drag, and then <see cref="Done"/>.</summary>
+    public event Action<string, PaintSource>? LookChanged;
+    public event Action? Done;
+    /// <summary>Across and down. A moment after the last number.</summary>
+    public event Action<int, int>? DriftChanged;
+    /// <summary>A number is done: the keys are for the map again.</summary>
+    public event Action? Entered;
+
+    public void Show(WaterView now, Thumbnails? pictures)
+    {
+        shown = now;
+        filling = true;
+        clear.Usual = PercentOf(now.Usual);
+        clear.Value = PercentOf(now.Colour);
+        filling = false;
+        chip.Background = new SolidColorBrush(0xFF000000 | now.Colour);
+        BackgroundNumbers.ShowDrift(pairs, across, down, now.Layer, now.Behind, now.Still);
+        ToolTip.SetTip(Picture, now.Name);
+        var wanted = (Path: now.Look.Paths.FirstOrDefault(), pictures);
+        if (wanted == pictured)
+            return;
+        pictured = wanted;
+        picture.Show(wanted is ({ } path, { } from) ? stop => from.GetPicture(path, stop) : null);
+    }
+
+    /// <summary>Makes a waiting change at once, such as before the map is saved.</summary>
+    public void Finish()
+    {
+        pause.Stop();
+        pairs.Finish();
+        Done?.Invoke();
+    }
+
+    /// <summary>The map is gone.</summary>
+    public void Forget()
+    {
+        pause.Stop();
+        pairs.Forget();
+        Colour.Flyout!.Hide();
+    }
+
+    private void Join()
+    {
+        picker.Changed += colour => Change("Water colour", shown!.Colour & 0xFF000000 | colour);
+        clear.Box.ValueChanged += (_, _) =>
+        {
+            if (filling || clear.Value is not { } percent)
+                return;
+            uint alpha = percent == PercentOf(shown!.Usual) ? shown.Usual >> 24 : (uint)Math.Round(255 * (100 - percent) / 100.0);
+            Change("Water clear", alpha << 24 | shown.Colour & 0xFFFFFF);
+            pause.Stop();
+            pause.Start();
+        };
+        pause.Tick += (_, _) =>
+        {
+            if (!clear.IsHeld)
+                Finish();
+        };
+        clear.Box.LostFocus += (_, _) => ComeBack();
+        pairs.Left += ComeBack;
+        foreach (var done in (Action<Action>[])[a => clear.Entered += a, a => pairs.Entered += a])
+            done(() =>
+            {
+                Finish();
+                Entered?.Invoke();
+            });
+
+        void ComeBack()
+        {
+            Finish();
+            if (shown is not null)
+                Show(shown, pictured.From);
+        }
+    }
+
+    private void Change(string step, uint colour)
+    {
+        var look = shown!.Look with { Tint = colour == shown.Usual && !shown.Look.Paths.IsEmpty ? 0 : colour };
+        Show(shown with { Look = look }, pictured.From);
+        LookChanged?.Invoke(step, look);
+    }
+
+    /// <summary>Water that stands still isn't seen to be water, so one of the two is at least 1.</summary>
+    private void ChangeDrift(int x, int y)
+    {
+        if (shown?.Behind is not { } now || (now.RollX, now.RollY) == (x, y))
+            return;
+        if ((x, y) == (0, 0))
+            (x, y) = now.RollX != 0 ? (1, 0) : (0, 1);
+        DriftChanged?.Invoke(x, y);
+    }
+
+    private static int PercentOf(uint colour) => 100 - (int)Math.Round((colour >> 24) / 2.55);
+
+    private static Button Button(string name, string says, Control content)
+    {
+        var button = new Button { Name = name, Content = content, Classes = { "tool", "icon" }, Focusable = false };
+        AutomationProperties.SetName(button, says);
+        ToolTip.SetTip(button, says);
+        return button;
+    }
+
+    private static StackPanel Named(string text, Button button) => new()
+    {
+        Orientation = Orientation.Horizontal, Spacing = 3,
+        Children =
+        {
+            new TextBlock { Classes = { "dim" }, Text = text, MinWidth = 40, VerticalAlignment = VerticalAlignment.Center }, button,
+        },
+    };
+}

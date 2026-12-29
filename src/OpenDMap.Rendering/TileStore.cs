@@ -14,14 +14,17 @@ public sealed partial class TileStore : IDisposable
     /// <summary>From this level on pictures are never dropped: when the view jumps they are shown until the fine ones come.</summary>
     private const int Coarse = 4;
 
+    /// <param name="pixels">Of the whole ground, or of the part that is shown.</param>
     /// <param name="corners">Those of a block and around it, or none if no corner of its own is painted.</param>
     /// <param name="numbering">Which sources the numbers in the corners mean.</param>
     /// <param name="water">Both null where there is none.</param>
-    private sealed class Look(PaintTile? tile, ushort[] corners, int numbering, (PaintTile? Tile, PaintSource? Look) water)
+    private sealed class Look(GroundPixels pixels, PaintTile? tile, ushort[] corners, int numbering,
+        (PaintTile? Tile, PaintSource? Look) water)
     {
-        public bool Is(PaintTile? otherTile, ReadOnlySpan<ushort> otherCorners, int otherNumbering,
+        public bool Is(GroundPixels otherPixels, PaintTile? otherTile, ReadOnlySpan<ushort> otherCorners, int otherNumbering,
             (PaintTile? Tile, PaintSource? Look) otherWater) =>
-            ReferenceEquals(tile, otherTile) && ReferenceEquals(water.Tile, otherWater.Tile) && water.Look == otherWater.Look
+            ReferenceEquals(pixels, otherPixels) && ReferenceEquals(tile, otherTile)
+            && ReferenceEquals(water.Tile, otherWater.Tile) && water.Look == otherWater.Look
             && otherCorners.SequenceEqual(corners) && (numbering == otherNumbering || tile is null && corners.Length == 0);
     }
 
@@ -86,9 +89,9 @@ public sealed partial class TileStore : IDisposable
     {
         lock (gate)
         {
-            if (!ReferenceEquals(pixels, this.pixels))
+            if (!ReferenceEquals(pixels.Whole, this.pixels?.Whole))
                 Forget();
-            if (!ReferenceEquals(paint, this.paint))
+            if (!ReferenceEquals(paint, this.paint) || !ReferenceEquals(pixels, this.pixels))
             {
                 change++;
                 Number(paint?.Sources ?? []);
@@ -174,9 +177,9 @@ public sealed partial class TileStore : IDisposable
             var tile = paint?.Tile(at.Column, at.Row);
             var wet = paint?.Water?.Tile(at.Column, at.Row);
             var water = (wet, wet is null ? null : paint!.Water!.Sources[0]);
-            if (entry.Wanted?.Is(tile, corners, numbering, water) != true)
-                entry.Wanted = entry.Shown?.Is(tile, corners, numbering, water) == true ? entry.Shown
-                    : new(tile, corners.ToArray(), numbering, water);
+            if (entry.Wanted?.Is(pixels!, tile, corners, numbering, water) != true)
+                entry.Wanted = entry.Shown?.Is(pixels!, tile, corners, numbering, water) == true ? entry.Shown
+                    : new(pixels!, tile, corners.ToArray(), numbering, water);
         }
         return entry;
     }

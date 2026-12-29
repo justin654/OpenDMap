@@ -82,6 +82,7 @@
           <ToggleButton Name="PlaceButton" Classes="tool rail" />
           <Border Classes="divider" />
           <ToggleButton Name="PaintButton" Classes="tool rail" />
+          <ToggleButton Name="WaterButton" Classes="tool rail" />
           <ToggleButton Name="BlockedButton" Classes="tool rail" />
           <ToggleButton Name="HeightsButton" Classes="tool rail" />
           <ToggleButton Name="GroundTypesButton" Classes="tool rail" />
@@ -130,7 +131,7 @@
           <app:DockedPanel Kind="Properties" Title="Properties" Fits="True" Least="166">
             <app:PropertyPanel x:Name="Properties" />
           </app:DockedPanel>
-          <app:DockedPanel Kind="Layers" Title="Layers" Fits="True" Least="120">
+          <app:DockedPanel Kind="Layers" Title="Layers" Fits="True" Least="172">
             <app:LayerPanel x:Name="LayerPanel" />
           </app:DockedPanel>
           <app:DockedPanel Kind="History" Title="History" Least="48">

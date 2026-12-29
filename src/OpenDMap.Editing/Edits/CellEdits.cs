@@ -60,7 +60,9 @@ public static class CellEdits
         Parallel.ForEach(free, new() { CancellationToken = stop }, () => new byte[PaintPlane.Count * 4], (tile, _, colours) =>
         {
             pixels.Tile(s.Paint, tile.Key.Column, tile.Key.Row, colours);
-            var clear = tile.Value.Where(c => colours[c.AlphaAt] < half).Select(c => (c.X, c.Y)).ToList();
+            byte[]? water = WaterEdits.WeightsOn(s.Paint, tile.Key.Column, tile.Key.Row); // however clear, it is no hole
+            var clear = tile.Value.Where(c => colours[c.AlphaAt] < half && !(water?[c.AlphaAt / 4] >= half))
+                .Select(c => (c.X, c.Y)).ToList();
             lock (holes)
                 holes.AddRange(clear);
             progress?.Report((double)Interlocked.Increment(ref done) / free.Count);

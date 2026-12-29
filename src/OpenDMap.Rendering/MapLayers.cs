@@ -9,5 +9,7 @@ public enum MapLayers
     Effects = 512, Sounds = 1024,
     /// <summary>The outline of all cells, and a sign where a picture is missing: what only someone editing the map needs to see.</summary>
     Edge = 2048,
-    Pictures = Backgrounds | Ground | Lying | Standing,
+    /// <summary>What is painted as water, and the pieces of the ground that hold nothing else.</summary>
+    Water = 4096,
+    Pictures = Backgrounds | Ground | Water | Lying | Standing,
 }

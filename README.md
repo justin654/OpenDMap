@@ -3,6 +3,7 @@
 A free, open source map editor for Conquer Online clients. It works on your own PC: no account, no internet.
 
 - **Paint the ground** with the client's textures or your own pictures, copy pieces of ground from one map to another, make holes.
+- **Paint water** with soft shores, make water of what is painted into a map, and change its colour.
 - **Place, move and delete** pictures, scenes, effects, sounds and exits. Bring in your own pictures as objects.
 - **Backgrounds** behind the ground or over it, which can move by themselves.
 - **Cells:** blocked, height and ground type.

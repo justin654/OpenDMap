@@ -25,6 +25,7 @@ internal sealed class ToolChoice
             (window.SelectButton, Icons.Select, "Select", ToolKind.Select, "V"),
             (window.PlaceButton, Icons.Place, "Place", ToolKind.Place, "P"),
             (window.PaintButton, Icons.Paint, "Paint", ToolKind.Paint, "T"),
+            (window.WaterButton, Icons.Water, "Water", ToolKind.Paint, "W"),
             (window.BlockedButton, Icons.Blocked, "Blocked cells", ToolKind.Blocked, "B"),
             (window.HeightsButton, Icons.Heights, "Heights", ToolKind.Heights, "E"),
             (window.GroundTypesButton, Icons.GroundTypes, "Ground types", ToolKind.GroundTypes, "G"),
@@ -47,14 +48,18 @@ internal sealed class ToolChoice
     public (ToggleButton Button, Geometry Icon, string Name, ToolKind Kind, string Key)[] All { get; }
 
     /// <summary>By its button or key: the keys are for the map from now on, not for a search box.</summary>
-    public void TakeByHand(ToolKind kind)
+    /// <param name="water">For Paint, which else has the land.</param>
+    public void TakeByHand(ToolKind kind, bool water = false)
     {
         window.View.Focus(); // first, for a panel that has the keys isn't covered by another one
+        window.Finish(); // what is going on is still for what was in the hand
+        if (kind == ToolKind.Paint)
+            window.Painting.Hold(water);
         Choose(kind);
     }
 
     /// <summary>The tool of this workspace that was in the hand last.</summary>
-    public void TakeFor(Workspace workspace) => TakeByHand(last[workspace]);
+    public void TakeFor(Workspace workspace) => TakeByHand(last[workspace], window.Painting.IsWater);
 
     public void Choose(ToolKind kind)
     {
@@ -69,7 +74,8 @@ internal sealed class ToolChoice
         if (kind != ToolKind.Paint)
             window.Textures.PutAway();
         if (kind is ToolKind.Place or ToolKind.Paint)
-            window.Workspaces.Reveal(kind == ToolKind.Place ? PanelKind.Library : PanelKind.Textures, open: false);
+            window.Workspaces.Reveal(kind == ToolKind.Place ? PanelKind.Library
+                : window.Painting.PaintsWater ? PanelKind.Layers : PanelKind.Textures, open: false);
         Taken();
     }
 
@@ -115,7 +121,7 @@ internal sealed class ToolChoice
     private void Taken()
     {
         window.LayerPanel.LetGo();
-        window.Layers.ShowFor(window.Open?.Tools.Kind ?? ToolKind.View);
+        ShowWhatChanges();
         window.Painting.Taken();
         Show();
         window.LayerPanel.ShowInHand();
@@ -123,6 +129,8 @@ internal sealed class ToolChoice
         window.View.MoveTool(KeyModifiers.None);
         window.Hint(null); // the last message is out of date
     }
+
+    public void ShowWhatChanges() => window.Layers.ShowFor(window.Open?.Tools.Kind ?? ToolKind.View, window.Painting.PaintsWater);
 
     /// <summary>The layer of the tool, or of what is in the hand or selected. None for several.</summary>
     private MapLayers LayerInHand()
@@ -132,12 +140,16 @@ internal sealed class ToolChoice
         if (tools.Place.Thing is { } thing)
             return ShownLayers.LayerOf(thing);
         if (tools.Kind is not (ToolKind.Select or ToolKind.Place))
-            return ShownLayers.LayerOf(tools.Kind);
+            return ShownLayers.LayerOf(tools.Kind, window.Painting.PaintsWater);
         var layers = tools.Selected().Select(p => ShownLayers.LayerOf(p.Thing)).Distinct().Take(2).ToArray();
         return layers is [var one] ? one : MapLayers.None;
     }
 
-    public void ShowLayer() => window.LayerPanel.InHand = LayerInHand();
+    public void ShowLayer()
+    {
+        window.LayerPanel.InHand = LayerInHand();
+        window.Waters.Show();
+    }
 
     public void Show()
     {
@@ -148,7 +160,8 @@ internal sealed class ToolChoice
         window.ToolIcon.Data = thing is Exit ? Icons.Exit : null;
         foreach (var (button, icon, _, tool, _) in All)
         {
-            button.IsChecked = tools is not null && tool == kind && thing is not Exit;
+            button.IsChecked = tools is not null && tool == kind && thing is not Exit
+                && (kind != ToolKind.Paint || button == window.WaterButton == window.Painting.PaintsWater);
             if (button.IsChecked == true)
                 window.ToolIcon.Data = icon;
         }

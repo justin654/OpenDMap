@@ -50,7 +50,21 @@ its slider, or drag its name to the left or right, with Shift in steps of ten. A
 - Some maps have blended ground. There a texture goes to corners 64 pixels apart and fades by itself. **Fine** paints pixels
   there too.
 
-Paint changes only what is seen. Cells stay blocked or free as they are.
+Paint changes only what is seen. Cells stay blocked or free as they are, except under water.
+
+## Paint water
+
+1. Take **Water** (W) and drag with **Brush**. The shore is as soft as **Soft edge** says.
+2. The water moves, and nobody can walk on it. Untick **Block** above the map to leave the cells as they are. A map without a
+   background gets a sky, which moves behind the water.
+
+The land below stays: the right button brings it back.
+
+- Water that is part of the picture: click it with **Fill**, then go along its bank with a small **Brush**.
+- Water that the map has already: press **Take map's water** in **Layers**, and it is like water you have painted.
+
+A click on **Water** in the panel **Layers** shows its **Colour**, its **Picture**, how **Clear** it is and its **Drift**. All water of
+a map looks the same. The eye hides it.
 
 ## Copy a piece of ground
 
@@ -108,7 +122,7 @@ Press Ctrl+P and choose:
 Click a background in **Layers** for its numbers, across and down. **Speed** says how fast it goes along when the view moves: 100 is
 as fast as the ground, less looks further away. **Drift** lets it move by itself.
 
-In the list the front one is on top. Drag a background above **Ground** to lay it over the ground.
+In the list the front one is on top. Drag a background above **Water** to lay it over the ground.
 
 ## Blocked cells, heights and ground types
 
@@ -173,11 +187,12 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 
 | | |
 |---|---|
-| Move view, Select, Place, Paint | H, V, P, T |
+| Move view, Select, Place, Paint, Water | H, V, P, T, W |
 | Blocked cells, Heights, Ground types | B, E, G |
 | Place an exit | X |
 | **Paint and cells:** Brush, Area, Fill | 1, 2, 3 |
 | **Paint:** Stamp, Fine | 4, 5 |
+| **Water:** Block | 5 |
 | **Heights:** Set, Raise, Lower | 4, 5, 6 |
 | **Stamp from a map:** Ground, Cells, Things | 5, 6, 7 |
 | Size | `[` and `]` |
@@ -204,7 +219,7 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Move the view | Arrow keys, or Space and drag |
 | **View:** Grid, Blocked | Shift+R, Shift+B |
 | **View:** Heights, Ground types | Shift+E, Shift+G |
-| **View:** Backgrounds, Ground | Shift+1, Shift+2 |
+| **View:** Backgrounds, Ground, Water | Shift+1, Shift+2, Shift+W |
 | **View:** Lying objects, Standing objects and scenes | Shift+3, Shift+4 |
 | **View:** Animate, Exits, Effects, Sounds | Shift+5, Shift+6, Shift+7, Shift+8 |
 | Guide, About | F1, Shift+F1 |

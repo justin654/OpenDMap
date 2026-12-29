@@ -156,7 +156,7 @@ public sealed class ClickTests
         mouse.Took(1, "only the textures of this map");
         mouse.Group("Textures", "road");
         mouse.Took(1, "the textures of one folder");
-        Assert.Equal(["Empty", "Original", "road000"], Browser.Names(b.Get<TexturePanel>("Textures")));
+        Assert.Equal(["Empty", "Original", "Water", "road000"], Browser.Names(b.Get<TexturePanel>("Textures")));
         mouse.Group("Textures", "All");
         mouse.Took(1, "all textures");
         var slider = b.Get<PaintStrip>("PaintOptions").GetVisualDescendants().OfType<Slider>().First(s => s.IsEffectivelyVisible);
@@ -288,7 +288,7 @@ public sealed class ClickTests
         mouse.Row(sky);
         mouse.On(Speed(b));
         mouse.Took(2, "its speed, later");
-        var (from, to) = (Place(b, b.Background()), Place(b, mouse.LayerOf("Ground")));
+        var (from, to) = (Place(b, b.Background()), Place(b, mouse.LayerOf("Water")));
         mouse.Drag(from.Center, new(to.Center.X, to.Top + 3));
         mouse.Took(1, "move it over the ground");
         Assert.True(mouse.LayerOf(sky).Bounds.Y < mouse.LayerOf("Ground").Bounds.Y);

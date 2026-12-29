@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using OpenDMap.Client;
 using OpenDMap.Editing;
+using OpenDMap.Formats;
 using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
@@ -34,7 +35,7 @@ internal sealed class LayerPanel : DockPanel
         list = new() { Content = new Panel { Children = { rows, line } } };
         drag = new(list, rows, line);
         drag.Dropped += (layer, by) => MoveWanted?.Invoke(layer, by);
-        foreach (var row in rows.Always.Where(r => ToolOf(r) is not null))
+        foreach (var row in rows.Always.Where(r => ToolOf(r.Kind) is not null))
         {
             row.Classes.Add("takes");
             row.PointerPressed += OnToolPressed;
@@ -48,12 +49,16 @@ internal sealed class LayerPanel : DockPanel
         foot.SpeedChanged += (across, down) => SpeedChanged?.Invoke(LayerOfChosen, across, down);
         foot.DriftChanged += (across, down) => RollChanged?.Invoke(chosen, across, down);
         foot.Entered += () => Entered?.Invoke();
+        Water.Entered += () => Entered?.Invoke();
         HeadTools = new() { Orientation = Orientation.Horizontal, Margin = new(0, 0, 6, 0), Children = { add, delete } };
         SetDock(foot, Dock.Bottom);
-        Children.AddRange([foot, list]);
+        SetDock(Water, Dock.Bottom);
+        Children.AddRange([foot, Water, list]);
         Choose(0);
     }
 
+    /// <summary>Its foot while the water is in the hand and no background is chosen.</summary>
+    public WaterNumbers Water { get; } = new() { Name = "WaterFoot", IsVisible = false };
     /// <summary>For the header of the panel.</summary>
     public StackPanel HeadTools { get; }
     public IEnumerable<(CheckBox Eye, MapLayers Layer)> Eyes => rows.Always.Select(r => (r.Eye, r.Kind));
@@ -76,6 +81,7 @@ internal sealed class LayerPanel : DockPanel
     /// <summary>Brings the layer of the tool into view.</summary>
     public void ShowInHand()
     {
+        UpdateLayout(); // a foot takes some of the room
         if (chosen == 0 && rows.All.FirstOrDefault(r => r.IsLit) is { } row)
             ScrollTo(row);
     }
@@ -90,8 +96,11 @@ internal sealed class LayerPanel : DockPanel
             if (before is null && value is null || before is not null && value is not null && LooksLike(before, value))
                 return;
             foot.Forget(); // the background it was for is gone, by Undo or with the map
+            if (value is null)
+                Water.Forget();
             menu?.Hide();
-            Fill(other: before is null || value is null || !ReferenceEquals(before.Head, value.Head));
+            Fill(other: before is null || value is null || !ReferenceEquals(before.Head, value.Head),
+                painted: !ReferenceEquals(before?.Paint, value?.Paint));
         }
     }
 
@@ -119,7 +128,8 @@ internal sealed class LayerPanel : DockPanel
     /// <summary>Of the open map, for the small pictures.</summary>
     public int PieceSize { set => rows.PieceSize = value; }
 
-    public event Action<ToolKind>? ToolWanted;
+    /// <summary>With true for the water, which has no tool of its own.</summary>
+    public event Action<ToolKind, bool>? ToolWanted;
     public event Action? AddWanted;
     /// <summary>Another picture for this item.</summary>
     public event Action<int>? ChangeWanted;
@@ -134,6 +144,9 @@ internal sealed class LayerPanel : DockPanel
     public event Action? Entered;
 
     private int LayerOfChosen => rows.RowOf(chosen)!.Layer!.Value;
+
+    /// <summary>Null for one that can't be read.</summary>
+    public PieceGround? GroundOf(string file) => rows.GroundOf(file);
 
     public static Button IconButton(string name, string says, Geometry icon)
     {
@@ -165,7 +178,11 @@ internal sealed class LayerPanel : DockPanel
     }
 
     /// <summary>Makes a waiting change of the numbers at once, such as before the map is saved.</summary>
-    public void Finish() => foot.Finish();
+    public void Finish()
+    {
+        foot.Finish();
+        Water.Finish();
+    }
 
     /// <summary>The panel was closed or another one is in front of it: a waiting change must not get lost.</summary>
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -179,7 +196,8 @@ internal sealed class LayerPanel : DockPanel
         && a.Layers == b.Layers && a.Own == b.Own && a.Version == b.Version;
 
     /// <param name="other">Another map than before.</param>
-    private void Fill(bool other = false)
+    /// <param name="painted">A new background came with the first water, which stays in the hand.</param>
+    private void Fill(bool other = false, bool painted = false)
     {
         int[] before = Items();
         bool focused = rows.IsKeyboardFocusWithin;
@@ -188,7 +206,7 @@ internal sealed class LayerPanel : DockPanel
             drag.End();
         int[] now = Items();
         int next = other || now.Length == 0 ? 0
-            : now.Except(before).ToArray() is [var added] ? added
+            : !painted && now.Except(before).ToArray() is [var added] ? added
             : chosen == 0 || now.Contains(chosen) ? chosen
             : now[Math.Clamp(Array.IndexOf(before, chosen), 0, now.Length - 1)]; // the one that came to its place
         Choose(next, moved);
@@ -202,6 +220,7 @@ internal sealed class LayerPanel : DockPanel
     {
         foreach (var row in rows.All)
             row.IsLit = chosen == 0 ? row.Item == 0 && row.Kind == InHand : row.Item == chosen;
+        Water.IsVisible = chosen == 0 && InHand == MapLayers.Water;
     }
 
     private void Choose(int item, bool moved = false)
@@ -249,13 +268,14 @@ internal sealed class LayerPanel : DockPanel
     private static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     /// <summary>Only a row that a click would light takes one.</summary>
-    private static ToolKind? ToolOf(LayerRow row) =>
-        Enum.GetValues<ToolKind>().Cast<ToolKind?>().FirstOrDefault(tool => ShownLayers.LayerOf(tool!.Value) == row.Kind);
+    private static ToolKind? ToolOf(MapLayers layer) => layer == MapLayers.Water ? ToolKind.Paint
+        : Enum.GetValues<ToolKind>().Cast<ToolKind?>().FirstOrDefault(tool => ShownLayers.LayerOf(tool!.Value) == layer);
 
     private void OnToolPressed(object? sender, PointerPressedEventArgs e)
     {
+        var layer = ((LayerRow)sender!).Kind;
         if (e.Properties.IsLeftButtonPressed)
-            ToolWanted?.Invoke(ToolOf((LayerRow)sender!)!.Value);
+            ToolWanted?.Invoke(ToolOf(layer)!.Value, layer == MapLayers.Water);
     }
 
     private void Join(LayerRow row)

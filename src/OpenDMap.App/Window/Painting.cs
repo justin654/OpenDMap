@@ -21,6 +21,8 @@ internal sealed class Painting
     private ImmutableDictionary<string, byte[]> files = ImmutableDictionary<string, byte[]>.Empty;
     /// <summary>The source was chosen before the client's textures were known, and may be only one picture of a family.</summary>
     private bool alone;
+    /// <summary>What the first water of this map will look like, if that was chosen.</summary>
+    private (PaintSource Look, OwnThing? Own)? wet;
     private GroundPick? pick;
     private GroundPaint? painted;
 
@@ -41,6 +43,14 @@ internal sealed class Painting
     /// <summary>In words for the user.</summary>
     public event Action<string>? Refused;
 
+    /// <summary>The water is in the hand and not a texture, which waits until <see cref="Hold"/>.</summary>
+    public bool IsWater { get; private set; }
+    /// <summary>The tool paints water: a stamp has its own.</summary>
+    public bool PaintsWater => IsWater && strip.Settings.PaintShape != PaintShape.Stamp;
+    /// <summary>What the water of the map looks like, or will when there is some.</summary>
+    public PaintSource Water => map?.State.Paint?.Water?.Sources[0] ?? wet?.Look ?? map?.Pixels?.Water?.Look
+        ?? (panel.Textures?.Waters is [var first, ..] ? new(PaintKind.Water, [first]) : WaterEdits.Flat);
+
     /// <summary>Paint was the tool when the last map was closed.</summary>
     public bool InHand { get; private set; }
 
@@ -55,6 +65,7 @@ internal sealed class Painting
                 old.Edited -= AfterEdit;
             }
             map = value;
+            wet = null;
             panel.Map = value?.State;
             if (value is not null)
                 Connect(value);
@@ -101,10 +112,9 @@ internal sealed class Painting
     private void GiveSource(MapTools tools)
     {
         var tool = tools.Paint;
-        tool.Source = source;
-        tool.SourceName = name;
-        tool.Own = own;
-        if (source is { Kind: PaintKind.Water } && map!.Ground is not null && !WaterSky.HasBackground(map.State))
+        (tool.Source, tool.SourceName, tool.Own) = IsWater ? (Water, TextureEntry.Water.Name, wet?.Own) : (source, name, own);
+        panel.Water = Water;
+        if (IsWater && map!.Ground is not null && !WaterSky.HasBackground(map.State))
             _ = map.Colours(); // the first water asks for them, and then nobody should have to wait
         tools.NoTexture = panel.Textures is null && panel.Problem is null ? "Still reading the textures" : "Choose a texture";
     }
@@ -118,6 +128,7 @@ internal sealed class Painting
         tool.Pixels = opened.Pixels;
         panel.Ground = opened.Ground;
         tool.Colours = opened.Ground is null ? null : stop => opened.Colours().WaitAsync(stop).GetAwaiter().GetResult();
+        GiveSource(opened.Tools);
         strip.Refresh();
         Changed?.Invoke();
     }
@@ -131,7 +142,12 @@ internal sealed class Painting
         if (ReferenceEquals(painted, map.State.Paint))
             return;
         painted = map.State.Paint;
-        if (name.Length > 0 && editor.RedoName is null && editor.UndoName?.EndsWith(" " + name, StringComparison.Ordinal) == true)
+        if (IsWater)
+        {
+            GiveSource(map.Tools); // Undo may have brought another look back
+            strip.Refresh();
+        }
+        else if (name.Length > 0 && editor.RedoName is null && editor.UndoName?.EndsWith(" " + name, StringComparison.Ordinal) == true)
             panel.Used(source);
     }
 
@@ -141,8 +157,12 @@ internal sealed class Painting
         set
         {
             panel.Textures = value;
+            bool water = IsWater;
             if (alone && value?.Of(source!.Paths[0]) is { } family)
+            {
                 UseSource(new(PaintKind.Texture, family.Paths));
+                Hold(water);
+            }
             else if (map is not null)
                 GiveSource(map.Tools);
             Taken();
@@ -159,12 +179,13 @@ internal sealed class Painting
         files = files.Clear();
         alone = false;
         InHand = false;
+        IsWater = false;
     }
 
     /// <summary>Paint is the tool now. If nothing was chosen yet, it takes the texture this map uses most.</summary>
     public void Taken()
     {
-        if (map is not { Tools.Kind: ToolKind.Paint } || name.Length > 0)
+        if (map is not { Tools.Kind: ToolKind.Paint } || IsWater || name.Length > 0)
             return;
         if (panel.Textures is not { } textures)
         {
@@ -184,6 +205,24 @@ internal sealed class Painting
         TakeBrush();
     }
 
+    /// <summary>Takes the water into the hand, or the texture that was there before it.</summary>
+    public void Hold(bool water)
+    {
+        if (water && strip.Settings.PaintShape == PaintShape.Stamp)
+            strip.Choose(PaintShape.Brush);
+        if (IsWater == water)
+            return;
+        IsWater = water;
+        Refresh();
+    }
+
+    /// <summary>For a map without painted water.</summary>
+    public void LikeWater(PaintSource look)
+    {
+        wet = (look, map?.State.Own.FirstOrDefault(t => t.Kind == OwnKind.Texture && t.Files.SequenceEqual(look.Paths)));
+        Refresh();
+    }
+
     private void TakeBrush()
     {
         if (strip.Settings.PaintShape == PaintShape.Stamp)
@@ -193,6 +232,14 @@ internal sealed class Painting
 
     private void UseSource(PaintSource? wanted)
     {
+        IsWater = wanted is { Kind: PaintKind.Water };
+        if (IsWater)
+        {
+            if (!wanted!.Equals(TextureEntry.Water.Source))
+                wet = (wanted, null); // if some is painted already, that keeps its look
+            Refresh();
+            return;
+        }
         source = wanted;
         name = panel.NameOf(wanted);
         alone = false;
@@ -200,6 +247,11 @@ internal sealed class Painting
             ? map?.State.Own.FirstOrDefault(t => t.Kind == OwnKind.Texture && t.Files.SequenceEqual(wanted.Paths)) : null;
         files = (wanted?.Paths ?? []).Where(OwnFiles.IsOurs).Select(p => (Path: p, Data: map?.Files.Read(p))).Where(f => f.Data is not null)
             .ToImmutableDictionary(f => f.Path, f => f.Data!);
+        Refresh();
+    }
+
+    private void Refresh()
+    {
         if (map is not null)
             GiveSource(map.Tools);
         Mark();
@@ -211,7 +263,7 @@ internal sealed class Painting
     private void Mark()
     {
         if (strip.Settings.PaintShape != PaintShape.Stamp)
-            panel.Show(source);
+            panel.Show(IsWater ? TextureEntry.Water.Source : source);
         else if (pick is { FromMap: false, Own: [var picture, ..] })
             panel.Show(new(PaintKind.Picture, picture.Files));
         else

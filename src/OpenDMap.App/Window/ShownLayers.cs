@@ -7,7 +7,7 @@ namespace OpenDMap.App;
 /// <summary>What the map shows. What the program turned on by itself it turns off again afterwards.</summary>
 internal sealed class ShownLayers
 {
-    private const MapLayers ForTools = MapLayers.Ground | MapLayers.Blocked | MapLayers.Heights | MapLayers.GroundTypes;
+    private const MapLayers ForTools = MapLayers.Ground | MapLayers.Water | MapLayers.Blocked | MapLayers.Heights | MapLayers.GroundTypes;
     private MapLayers turnedOn;
 
     public event Action? Changed;
@@ -73,9 +73,9 @@ internal sealed class ShownLayers
     }
 
     /// <summary>Shows what this tool changes, and hides again what was only shown for the last one.</summary>
-    public void ShowFor(ToolKind tool)
+    public void ShowFor(ToolKind tool, bool water = false)
     {
-        var layer = LayerOf(tool);
+        var layer = LayerOf(tool, water);
         TurnOff(ForTools & ~layer);
         TurnOn(layer);
     }
@@ -95,8 +95,10 @@ internal sealed class ShownLayers
     }
 
     /// <summary>What a tool changes. None for the tools that can change more than one.</summary>
-    public static MapLayers LayerOf(ToolKind tool) => tool switch
+    /// <param name="water">Paint has the water in the hand.</param>
+    public static MapLayers LayerOf(ToolKind tool, bool water = false) => tool switch
     {
+        ToolKind.Paint when water => MapLayers.Water,
         ToolKind.Paint => MapLayers.Ground,
         ToolKind.Blocked => MapLayers.Blocked,
         ToolKind.Heights => MapLayers.Heights,

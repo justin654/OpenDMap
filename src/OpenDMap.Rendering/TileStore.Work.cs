@@ -45,7 +45,7 @@ public sealed partial class TileStore
             lock (gate)
             {
                 entry.Working = false;
-                if (!ReferenceEquals(from, pixels))
+                if (!ReferenceEquals(from.Whole, pixels?.Whole))
                     image?.Dispose(); // another ground is shown by now
                 else if (read)
                 {

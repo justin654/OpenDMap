@@ -15,22 +15,42 @@ internal sealed class GroundPainter(PictureStore pictures) : IDisposable
 
     private readonly Mosaic mosaic = new();
     private readonly List<Mosaic> behind = [];
+    /// <summary>One layer of a paint. It is kept because tiles are compared only when there is another one.</summary>
+    private (GroundPaint? Of, bool Wet, GroundPaint? Part) last;
 
+    /// <param name="layers">With only one of ground and water, only that part.</param>
     /// <param name="hand">The ground pixel under the mouse, if something is painted there.</param>
-    public void Draw(SKCanvas canvas, MapWindow window, MapScene scene, GroundPaint? paint, (double X, double Y)? hand = null)
+    public void Draw(SKCanvas canvas, MapWindow window, MapScene scene, GroundPaint? paint, MapLayers layers,
+        (double X, double Y)? hand = null)
     {
         var place = scene.GroundPlace;
-        if (scene.Pixels is null || paint?.Under.Fits(scene.Pixels.Base.Stamp) != true)
+        var (pixels, ground) = (scene.Pixels, scene.Ground);
+        if (pixels is null || paint?.Under.Fits(pixels.Base.Stamp) != true)
             paint = null;
-        if (scene.Pixels is { } pixels)
-            Tiles.Ask(pixels, paint, window, pixels.Base.Place, scene.Ground is PieceGround, hand);
-        if (scene.Ground is PieceGround pieces)
+        if (pixels is not null && !layers.HasFlag(MapLayers.Ground | MapLayers.Water))
+        {
+            bool wet = layers.HasFlag(MapLayers.Water);
+            pixels = pixels.Part(wet);
+            ground = pixels.Base.File;
+            paint = PartOf(paint, wet);
+        }
+        if (pixels is not null)
+            Tiles.Ask(pixels, paint, window, pixels.Base.Place, ground is PieceGround, hand);
+        if (ground is PieceGround pieces)
             DrawPieces(canvas, window, pieces, scene.GroundPictures, scene.PieceSize, place.Left, place.Top, mosaic, paint is null ? null
                 : (x, y) => IsShown(x * scene.PieceSize / PaintPlane.Size, y * scene.PieceSize / PaintPlane.Size));
-        if (scene.Pixels is not null)
+        if (pixels is not null)
             Tiles.Draw(canvas);
 
         bool IsShown(int column, int row) => !paint.HasTile(column, row) || !Tiles.Covers(column, row);
+    }
+
+    private GroundPaint? PartOf(GroundPaint? paint, bool wet)
+    {
+        if (!ReferenceEquals(last.Of, paint) || last.Wet != wet)
+            last = (paint, wet, !wet ? paint?.Water is null ? paint : paint with { Water = null }
+                : paint?.Water is { } water ? GroundPaint.None(paint.Under) with { Water = water } : null);
+        return last.Part;
     }
 
     public void DrawBackgrounds(SKCanvas canvas, MapWindow window, MapScene scene, BackgroundPlace place, long time,

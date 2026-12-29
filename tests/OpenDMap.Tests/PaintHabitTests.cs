@@ -206,7 +206,7 @@ public sealed class PaintHabitTests
             b.Window.KeyTextInput(text);
         }
         b.Window.UpdateLayout();
-        Assert.Equal(["Empty", "Original", "grass000"], Browser.Names(panel));
+        Assert.Equal(["Empty", "Original", "Water", "grass000"], Browser.Names(panel));
         b.Window.Workspaces.Reveal(PanelKind.Library, open: false); // the program doesn't take it away
         Assert.True(b.InFront(PanelKind.Textures));
         Hand.Click(b.Window, panel.Tools.Search);
@@ -245,7 +245,7 @@ public sealed class PaintHabitTests
         Browser.Grid(panel).Offset = default;
         Dispatcher.UIThread.RunJobs();
         b.Window.UpdateLayout();
-        return Browser.Names(panel)[2];
+        return Browser.Names(panel)[3]; // behind Empty, Original and Water
     }
 
     [Fact]

@@ -174,6 +174,20 @@ public class UndoTests
     }
 
     [Fact]
+    public void A_group_that_yields_ends_with_the_next_edit()
+    {
+        var editor = Editor();
+        var group = editor.Begin("Slider", yields: true);
+        group.Apply(s => Block(s, 1, 1));
+        Assert.True(group.IsOpen);
+        editor.Apply("Other", s => Block(s, 2, 1));
+        Assert.False(group.IsOpen);
+        Assert.Equal((2, "Other"), (editor.Done, editor.UndoName));
+        editor.Undo();
+        Assert.Equal("Slider", editor.UndoName);
+    }
+
+    [Fact]
     public void An_edit_that_fails_changes_nothing()
     {
         var editor = Editor();

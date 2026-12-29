@@ -21,7 +21,7 @@ public sealed class PaintStrip : ToolStrip
     private readonly StackPanel tickPart;
     private PaintTool? tool;
     /// <summary>What the swatch shows.</summary>
-    private (string? Path, Thumbnails? From) shown;
+    private (string? Path, Thumbnails? From, uint Tint) shown;
 
     public PaintStrip()
     {
@@ -33,6 +33,7 @@ public sealed class PaintStrip : ToolStrip
         Ground = Tick("StampGround", "Ground");
         Cells = Tick("StampCells", "Cells");
         Things = Tick("StampThings", "Things");
+        Blocks = Tick("WaterBlocks", "Block");
         finePart = Segments(Fine);
         tickPart = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { Ground, Cells, Things } };
         var box = new Panel { Children = { picture, sign } };
@@ -40,7 +41,7 @@ public sealed class PaintStrip : ToolStrip
         Swatch.Content = new DockPanel { HorizontalSpacing = 8, Children = { box, word } };
         Swatch.Click += (_, _) => TexturesWanted?.Invoke();
         // the first number stands at the same place with every shape
-        Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, alike, soft, strength, tickPart]);
+        Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, alike, soft, strength, tickPart, Blocks]);
     }
 
     public (ToggleButton Button, PaintShape Shape)[] Shapes { get; } =
@@ -52,6 +53,8 @@ public sealed class PaintStrip : ToolStrip
     public CheckBox Ground { get; }
     public CheckBox Cells { get; }
     public CheckBox Things { get; }
+    /// <summary>Cells below new water are blocked.</summary>
+    public CheckBox Blocks { get; }
     /// <summary>What is painted with.</summary>
     public Button Swatch { get; } = new() { Name = "Swatch", Classes = { "tool", "swatch" } };
 
@@ -81,7 +84,9 @@ public sealed class PaintStrip : ToolStrip
     public void Refresh() => Fill();
 
     private bool Stamps => Settings.PaintShape == PaintShape.Stamp;
-    public bool HasFine => tool?.Blended == true && !Stamps;
+    private bool IsWater => tool?.Source is { Kind: PaintKind.Water };
+    public bool HasBlocks => IsWater && !Stamps;
+    public bool HasFine => tool?.Blended == true && !Stamps && !IsWater;
     /// <summary>Only a stamp from a map has more than a picture.</summary>
     public bool HasTicks => Stamps && tool?.Pick?.FromMap == true;
     /// <summary>On a blended ground a texture goes to the corners of its cells, whole or not at all.</summary>
@@ -121,7 +126,7 @@ public sealed class PaintStrip : ToolStrip
         _ => "Click: stamp   Right: put away   Alt+drag: pick up",
     };
 
-    private string OnRight => tool?.Source is { Kind: PaintKind.Water } ? "erase" : "original";
+    private string OnRight => IsWater ? "erase" : "original";
 
     protected override void ShowValues()
     {
@@ -133,6 +138,7 @@ public sealed class PaintStrip : ToolStrip
         soft.IsVisible = shape != PaintShape.Fill;
         strength.IsVisible = !Stamps;
         tickPart.IsVisible = HasTicks;
+        Blocks.IsVisible = HasBlocks;
         finePart.IsVisible = HasFine;
         Fine.IsChecked = Settings.PaintFine;
         size.Value = Settings.PaintSize = Math.Clamp(Settings.PaintSize, 1, PaintTool.MaxSize);
@@ -143,6 +149,7 @@ public sealed class PaintStrip : ToolStrip
         Ground.IsChecked = Settings.StampGround;
         Cells.IsChecked = Settings.StampCells;
         Things.IsChecked = Settings.StampThings;
+        Blocks.IsChecked = Settings.WaterBlocks;
         ToolTip.SetTip(size, "Size  [ ]");
         Allow(soft, "Soft edge  Shift+[ ]");
         Allow(strength, null);
@@ -175,11 +182,14 @@ public sealed class PaintStrip : ToolStrip
         string tip = name.Length > 0 ? name : "Choose a texture";
         ToolTip.SetTip(Swatch, tip);
         AutomationProperties.SetName(Swatch, tip);
-        var now = (Path: path, From: Pictures);
+        // water of another colour is shown without its picture
+        uint tint = !Stamps && IsWater ? tool!.Source!.Tint : 0;
+        var now = (Path: tint == 0 ? path : null, From: Pictures, Tint: tint);
         if (now == shown)
             return;
         shown = now;
-        picture.Show(now is ({ } file, { } from) ? stop => from.GetPicture(file, stop) : null);
+        picture.Behind = tint == 0 ? null : 0xFF000000 | tint;
+        picture.Show(now is ({ } file, { } from, _) ? stop => from.GetPicture(file, stop) : null);
     }
 
     protected override void ReadValues()
@@ -193,6 +203,7 @@ public sealed class PaintStrip : ToolStrip
         Settings.PaintAlike = alike.Value ?? Settings.PaintAlike;
         (Settings.StampGround, Settings.StampCells, Settings.StampThings) =
             (Ground.IsChecked == true, Cells.IsChecked == true, Things.IsChecked == true);
+        Settings.WaterBlocks = Blocks.IsChecked == true;
         ApplySettings();
     }
 
@@ -208,5 +219,6 @@ public sealed class PaintStrip : ToolStrip
         tool.WithGround = Settings.StampGround;
         tool.WithCells = Settings.StampCells;
         tool.WithThings = Settings.StampThings;
+        tool.Blocks = Settings.WaterBlocks;
     }
 }
