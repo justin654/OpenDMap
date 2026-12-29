@@ -1,6 +1,9 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace OpenDMap.App;
@@ -8,41 +11,32 @@ namespace OpenDMap.App;
 /// <summary>The client's maps, to search in and to open.</summary>
 public sealed class MapPicker : UserControl
 {
-    private readonly ListBox list = new() { Name = "MapList", Background = Brushes.Transparent, Margin = new(0, 8, 0, 0) };
+    private static readonly FuncTemplate<Panel?> OneColumn = new(() => new VirtualizingStackPanel()), Columns = new(() => new MapColumns());
+
+    private readonly ListBox list = new() { Name = "MapList", Classes = { "maps" }, ItemsPanel = OneColumn };
     /// <summary>The list is being set to the map that is open; nobody picked anything.</summary>
     private bool listing;
 
     public MapPicker()
     {
-        list.ItemTemplate = new FuncDataTemplate<MapItem>((item, _) => new StackPanel
-        {
-            Margin = new(0, 2),
-            Children = { new TextBlock { Text = item?.Name }, new TextBlock { Classes = { "dim" }, Text = item?.NumberText } },
-        });
+        list.ItemTemplate = new FuncDataTemplate<MapItem>((item, _) => item is null ? null : RowFor(item));
         list.SelectionChanged += (_, _) =>
         {
             if (!listing && list.SelectedItem is MapItem item)
                 Picked?.Invoke(item);
         };
+        list.AddHandler(PointerWheelChangedEvent, OnWheel, RoutingStrategies.Tunnel);
+        SizeChanged += (_, e) => LayOut(e.NewSize.Width >= 2 * MapColumns.Wide);
         Search.TextChanged += (_, _) => Fill();
-        Search.KeyDown += (_, e) =>
-        {
-            if (e.Key is not (Key.Enter or Key.Down) || list.ItemCount == 0)
-                return;
-            if (e.Key == Key.Enter || list.SelectedIndex < 0)
-                list.SelectedIndex = 0;
-            // only a row can take the keys, not the list itself
-            int row = list.SelectedIndex;
-            list.ScrollIntoView(row);
-            list.UpdateLayout();
-            list.ContainerFromIndex(row)?.Focus();
-            e.Handled = true;
-        };
-        DockPanel.SetDock(Search, Dock.Top);
-        Content = new DockPanel { Children = { Search, list } };
+        Search.KeyDown += OnSearchKey;
+        Content = list;
     }
 
-    public TextBox Search { get; } = new() { Name = "SearchBox", PlaceholderText = "Find by name or number" };
+    /// <summary>For the header of the panel.</summary>
+    public TextBox Search { get; } = new()
+    {
+        Name = "SearchBox", PlaceholderText = "Find", Classes = { "low" }, Width = 190, Margin = new(12, 0, 6, 0),
+    };
     public event Action<MapItem>? Picked;
 
     public List<MapItem> Maps
@@ -65,6 +59,8 @@ public sealed class MapPicker : UserControl
             Mark();
         }
     }
+
+    private bool HasColumns => list.ItemsPanel == Columns;
 
     /// <summary>The number typed into the search box if the map has it, else its first.</summary>
     public uint? NumberOf(MapItem item) =>
@@ -104,5 +100,52 @@ public sealed class MapPicker : UserControl
         list.ItemsSource = Maps.Where(m => m.Matches(text)).ToList();
         listing = false;
         Mark();
+        if (list is { SelectedItem: null, Scroll: { } scroll })
+            scroll.Offset = default;
+    }
+
+    private static DockPanel RowFor(MapItem item)
+    {
+        var name = new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+        var number = new TextBlock
+        {
+            Text = item.NumberText, Classes = { "dim", "figures" }, FontSize = 11, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        DockPanel.SetDock(name, Dock.Left);
+        return new() { HorizontalSpacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { name, number } };
+    }
+
+    /// <summary>With room beside each other the maps stand in columns, and the list scrolls to the side.</summary>
+    private void LayOut(bool columns)
+    {
+        if (columns == HasColumns)
+            return;
+        list.ItemsPanel = columns ? Columns : OneColumn;
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, columns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(list, columns ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+    }
+
+    private void OnSearchKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Down) || list.ItemCount == 0)
+            return;
+        if (e.Key == Key.Enter || list.SelectedIndex < 0)
+            list.SelectedIndex = 0;
+        // only a row can take the keys, not the list itself
+        int row = list.SelectedIndex;
+        list.ScrollIntoView(row);
+        list.UpdateLayout();
+        list.ContainerFromIndex(row)?.Focus();
+        e.Handled = true;
+    }
+
+    /// <summary>A turn of the wheel is one column.</summary>
+    private void OnWheel(object? sender, PointerWheelEventArgs e)
+    {
+        if (!HasColumns || list.Scroll is not { } scroll)
+            return;
+        scroll.Offset = scroll.Offset.WithX(scroll.Offset.X - e.Delta.Y * MapColumns.Wide);
+        e.Handled = true;
     }
 }

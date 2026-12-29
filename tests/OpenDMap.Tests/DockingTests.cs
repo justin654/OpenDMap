@@ -59,12 +59,12 @@ public sealed class DockingTests
     {
         await b.OpenMenu("Window");
         string[] Ticked() => [.. b.Entries.Where(e => e.IsChecked).Select(e => (string)e.Header!)];
-        Assert.Equal(["Small map", "Properties", "Layers", "History", "Maps"], Ticked());
+        Assert.Equal(["Objects", "Small map", "Properties", "Layers", "History", "Maps", "Browser"], Ticked());
         Hand.Click(b.Window, b.Entry("Layers"));
         Assert.Equal([PanelKind.Layers], Area(b).Layout.Closed);
         await b.Menu("Library");
         await b.OpenMenu("Window");
-        Assert.Equal(["Small map", "Properties", "History", "Library"], Ticked());
+        Assert.Equal(["Objects", "Small map", "Properties", "History", "Library", "Browser"], Ticked());
     });
 
     [Fact]
@@ -164,9 +164,9 @@ public sealed class DockingTests
             b.Key(Key.V);
             Assert.Equal(ToolKind.Select, b.Map.Tools.Kind);
         }
-        Hand.Type(b.Window, b.Get<MapPicker>("Maps").GetVisualDescendants().OfType<TextBox>().FirstOrDefault()
-            ?? b.Get<LibraryPanel>("Things").Tools.Search, "b");
-        Fold(b, PanelKind.Library);
+        b.Reveal(PanelKind.Maps);
+        Hand.Type(b.Window, b.Get<TextBox>("SearchBox"), "b");
+        Fold(b, PanelKind.Maps);
         b.Key(Key.B);
         Assert.Equal(ToolKind.Blocked, b.Map.Tools.Kind); // the field with the keys is gone
         await Task.CompletedTask;

@@ -182,6 +182,8 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Export, Export for a server | Ctrl+E, Ctrl+Shift+E |
 | Open a client folder | Ctrl+Shift+O |
 | Bring back unsaved work | Ctrl+Shift+B |
+| Workspaces: Paint, Objects, Cells | Ctrl+1, Ctrl+2, Ctrl+3 |
+| Browser, Only the map | F9, F11 |
 | Find, Go to a cell, Missing | Ctrl+F, Ctrl+G, Ctrl+M |
 | Whole map, True size | Home, Ctrl+0 |
 | Zoom in, Zoom out | +, - |

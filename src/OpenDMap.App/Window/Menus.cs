@@ -44,7 +44,12 @@ internal static class Menus
             "Lying objects", "Ground", "Backgrounds",
             "-", "Animate",
         ]),
-        ("Window", ["Small map", "Properties", "Layers", "History", "Textures", "Library", "Maps"]),
+        ("Window",
+        [
+            "Paint", "Objects", "Cells", "Reset workspace",
+            "-", "Small map", "Properties", "Layers", "History", "Textures", "Library", "Maps",
+            "-", "Browser", "Only the map",
+        ]),
         ("Help", ["Guide", "About"]),
     ];
 

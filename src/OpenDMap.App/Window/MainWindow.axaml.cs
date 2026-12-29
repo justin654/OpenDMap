@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
         Dialogs = dialogs;
         InitializeComponent();
         foreach (var (kind, tools) in ((PanelKind, Control)[])[(PanelKind.Layers, LayerPanel.HeadTools),
-            (PanelKind.Textures, Textures.Tools), (PanelKind.Library, Things.Tools)])
+            (PanelKind.Textures, Textures.Tools), (PanelKind.Library, Things.Tools), (PanelKind.Maps, Maps.Search)])
             Area.Panels.Single(p => p.Kind == kind).Tools = tools;
         WindowPlace.Take(this, settings);
         Workspaces = new(Area, Path.Combine(Path.GetDirectoryName(settings.File)!, "panels.json"), Height);

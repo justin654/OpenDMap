@@ -28,6 +28,7 @@ internal sealed class WindowActs
         AddFiles();
         AddView();
         history = AddHistory();
+        AddWorkspaces();
         window.MenuBar.Home = window.View;
         window.MenuBar.Used += acts.Use;
         window.MenuBar.Fill([.. acts.All.Where(a => a != history), .. OnlyInMenus()]);
@@ -143,6 +144,38 @@ internal sealed class WindowActs
         }
     }
 
+    private void AddWorkspaces()
+    {
+        var panels = window.Workspaces;
+        (ToggleButton Button, Workspace Workspace)[] all =
+            [(window.PaintSpace, Workspace.Paint), (window.ObjectsSpace, Workspace.Objects), (window.CellsSpace, Workspace.Cells)];
+        foreach (var (number, (button, workspace)) in all.Index())
+            acts.Add(button, "Window", (string)button.Content!, () => null, () => Choose(workspace),
+                $"Ctrl+D{number + 1} Ctrl+NumPad{number + 1}", inText: true, isOn: () => panels.Now == workspace);
+        acts.Add(null, "Window", "Browser", () => panels.HasBottom ? null : "Nothing below", panels.SwitchBottom, "F9", inText: true,
+            isOn: () => panels.BottomIsOpen);
+        acts.Add(null, "Window", "Only the map", () => null, () =>
+        {
+            window.Finish();
+            panels.OnlyMap = !panels.OnlyMap;
+        }, "F11", inText: true, isOn: () => panels.OnlyMap);
+        panels.Changed += Light;
+        Light();
+
+        void Light()
+        {
+            foreach (var (button, workspace) in all)
+                button.IsChecked = workspace == panels.Now;
+        }
+        void Choose(Workspace workspace)
+        {
+            window.Finish();
+            panels.Choose(workspace, window.ClientSize.Height);
+            if (NoEdit() is null)
+                window.ToolChoice.TakeFor(workspace);
+        }
+    }
+
     private void Command(Control? control, string menu, string name, Func<string?> whyNot, Func<Task> command, string keys,
         bool evenLoading = false) =>
         acts.Add(control, menu, name, whyNot, () => window.Commands.Run(command, evenLoading), keys, inText: true);
@@ -152,6 +185,11 @@ internal sealed class WindowActs
     [
         new("File", "Recent clients", () => Recent().Any() ? null : "", () => { }, []) { Inside = Recent },
         new("File", "Exit", () => null, window.Close, []),
+        new("Window", "Reset workspace", () => null, () =>
+        {
+            window.Finish();
+            window.Workspaces.Reset(window.ClientSize.Height);
+        }, []),
         .. window.Area.Panels.Select(p => new Act("Window", p.Title, () => null, () => window.Workspaces.Switch(p.Kind),
             p.Kind == PanelKind.History ? history.Keys : [])
         {

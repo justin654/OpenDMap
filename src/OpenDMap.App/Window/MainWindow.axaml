@@ -7,6 +7,13 @@
         <app:Icon Data="{x:Static app:Icons.Program}" Side="18" />
         <app:MenuBar x:Name="MenuBar" Margin="4,0,0,0" />
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="5">
+          <Border Classes="segments" Margin="0,0,8,0">
+            <StackPanel Orientation="Horizontal">
+              <ToggleButton Name="PaintSpace" Classes="tool" Content="Paint" />
+              <ToggleButton Name="ObjectsSpace" Classes="tool" Content="Objects" />
+              <ToggleButton Name="CellsSpace" Classes="tool" Content="Cells" />
+            </StackPanel>
+          </Border>
           <Button Name="SaveButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Save}" /></Button>
           <Button Name="CheckButton" Classes="tool" Content="Check" />
           <Button Name="ExportButton" Classes="tool" Content="Export…" />
@@ -136,7 +143,7 @@
             <app:LibraryPanel x:Name="Things" />
           </app:DockedPanel>
           <app:DockedPanel Kind="Maps" Title="Maps" Least="110">
-            <app:MapPicker x:Name="Maps" Margin="12,8" />
+            <app:MapPicker x:Name="Maps" />
           </app:DockedPanel>
         </app:PanelArea.Panels>
       </app:PanelArea>

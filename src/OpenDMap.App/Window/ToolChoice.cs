@@ -11,6 +11,10 @@ namespace OpenDMap.App;
 internal sealed class ToolChoice
 {
     private readonly MainWindow window;
+    private readonly Dictionary<Workspace, ToolKind> last = new()
+    {
+        [Workspace.Paint] = ToolKind.Paint, [Workspace.Objects] = ToolKind.Select, [Workspace.Cells] = ToolKind.Blocked,
+    };
 
     public ToolChoice(MainWindow window)
     {
@@ -47,8 +51,12 @@ internal sealed class ToolChoice
         Choose(kind);
     }
 
+    /// <summary>The tool of this workspace that was in the hand last.</summary>
+    public void TakeFor(Workspace workspace) => TakeByHand(last[workspace]);
+
     public void Choose(ToolKind kind)
     {
+        Remember(kind);
         if (window.Open is { } map)
         {
             window.Finish();
@@ -68,11 +76,21 @@ internal sealed class ToolChoice
             window.Hint(ActList.NoMap);
             return;
         }
+        Remember(ToolKind.Place);
         window.Finish();
         map.Tools.Hold(thing);
         window.Things.Used(thing);
         window.Layers.Show(thing);
         Taken();
+    }
+
+    private void Remember(ToolKind kind)
+    {
+        var workspace = kind switch
+        {
+            ToolKind.Paint => Workspace.Paint, >= ToolKind.Blocked => Workspace.Cells, _ => Workspace.Objects,
+        };
+        last[workspace] = kind == ToolKind.Place ? ToolKind.Select : kind; // later there is nothing in the hand to place
     }
 
     /// <summary>For a map that was just opened. The list of maps stays in front.</summary>

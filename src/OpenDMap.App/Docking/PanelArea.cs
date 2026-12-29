@@ -62,13 +62,24 @@ public sealed class PanelArea : Panel
         {
             Drag.Cancel();
             field = value;
-            var focus = TopLevel.GetTopLevel(this)?.FocusManager;
-            bool within = focus?.GetFocusedElement() is Visual at && this.IsVisualAncestorOf(at);
-            ShowRows();
-            if (within && focus!.GetFocusedElement() is not Visual { IsEffectivelyVisible: true })
-                Home?.Focus();
+            Renew();
         }
     } = UsualPanels.For(Workspace.Objects, 0);
+
+    /// <summary>The panels are hidden, all with their headers. They keep their places.</summary>
+    internal bool OnlyMiddle
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            Renew();
+        }
+    }
+
+    private PanelLayout Seen => OnlyMiddle ? Layout with { Closed = [.. Panels.Select(p => p.Kind)] } : Layout;
 
     /// <summary>Something in a header was pressed and is being moved.</summary>
     internal void BeginDrag(ImmutableArray<PanelKind> panels, Control header, PointerEventArgs e)
@@ -97,12 +108,21 @@ public sealed class PanelArea : Panel
         Changed?.Invoke(by);
     }
 
+    private void Renew()
+    {
+        var focus = TopLevel.GetTopLevel(this)?.FocusManager;
+        bool within = focus?.GetFocusedElement() is Visual at && this.IsVisualAncestorOf(at);
+        ShowRows();
+        if (within && focus!.GetFocusedElement() is not Visual { IsEffectivelyVisible: true })
+            Home?.Focus();
+    }
+
     /// <summary>A row that shows the same panels stays, so that nothing in it is made anew.</summary>
     private void ShowRows()
     {
-        var before = rows;
-        rows = [.. PanelLayout.Sides.SelectMany(side => Layout[side].Where(Layout.Shows).Select(row =>
-            before.Find(r => r.Side == side && r.Text == Layout.TextOf(row)) ?? new PanelRowView(this, side, Layout, row)))];
+        var (before, seen) = (rows, Seen);
+        rows = [.. PanelLayout.Sides.SelectMany(side => seen[side].Where(seen.Shows).Select(row =>
+            before.Find(r => r.Side == side && r.Text == seen.TextOf(row)) ?? new PanelRowView(this, side, seen, row)))];
         foreach (var old in before.Except(rows))
         {
             old.Empty();
@@ -150,7 +170,7 @@ public sealed class PanelArea : Panel
     private List<(Control Control, Rect Place)> Places(Size all)
     {
         const double edge = PanelEdge.Wide, inner = 3; // of the edge lie over the row, the rest over the map
-        var (sides, middle) = Layout.Sides(all);
+        var (sides, middle) = Seen.Sides(all);
         var places = new List<(Control, Rect)> { (Drag, new(all)) };
         foreach (var row in rows.Where(r => r.Side != PanelSide.Bottom))
         {
