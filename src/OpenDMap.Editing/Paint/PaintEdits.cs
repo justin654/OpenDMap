@@ -56,7 +56,7 @@ public static class PaintEdits
     /// large; for a background thread.
     /// </summary>
     public static GroundPaint Area(GroundPaint paint, GroundPixels pixels, MapGeometry places, CellRect area, int source, int soft,
-        int strength, bool corners, CancellationToken stop)
+        int strength, bool corners, CancellationToken stop, bool squares = false)
     {
         int wide = area.Right - area.Left + 1, high = area.Bottom - area.Top + 1;
         if (wide < 1 || high < 1)
@@ -66,7 +66,10 @@ public static class PaintEdits
         if (corners && CornerPaint.Takes(paint, source))
             return CornerPaint.Paint(paint, paint, CornerPaint.Inside(paint, box, SoftShape.Cells(box, wide, high, 0, 100)), [], source);
 
-        var shape = SoftShape.Cells(box, wide, high, soft, strength);
+        var shape = SoftShape.Cells(box, wide, high, soft, strength, squares);
+        if (squares)
+            box = new(box.Left - GroundColours.Square, box.Top - GroundColours.Square, box.Right + GroundColours.Square,
+                box.Bottom + GroundColours.Square);
         var (with, own) = source < 0 ? WithOriginal(paint) : (paint, -1);
         var next = PaintTiles.Change(with, box, (column, row, tile) =>
         {

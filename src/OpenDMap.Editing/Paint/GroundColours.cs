@@ -5,6 +5,9 @@ public sealed class GroundColours
 {
     internal const int Square = 16, InTile = PaintPlane.Size / Square;
 
+    /// <summary>The middle of the square that a ground pixel is in.</summary>
+    internal static double MiddleOf(double at) => (Math.Floor(at / Square) + 0.5) * Square;
+
     /// <summary>By tiles, since a large new map has millions of squares without any ground. Null where all is clear.</summary>
     private readonly uint[]?[] tiles;
     private readonly int columns;

@@ -75,6 +75,8 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     public bool SeesWater { get; set; } = true;
     /// <summary>Pixels instead of corners on a blended ground.</summary>
     public bool Fine { get; set; }
+    /// <summary>Whole squares of the ground instead of a soft edge. Corners and stamps don't have them.</summary>
+    public bool Squares { get; set; }
     // what a stamp from a map puts down
     public bool WithGround { get; set; } = true;
     public bool WithCells { get; set; } = true;
@@ -271,7 +273,8 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         var (x, y) = OnGround(at);
         double width = Size * MapGeometry.CellWidth;
         var from = at.Shift && !Active ? LastEnd<(double X, double Y)>() : null;
-        bool corners = (stroke?.On ?? CanvasFor(Source)).OnCorners;
-        return new(x, y, width, Soft / 100.0, corners ? CornerPaint.Under(Ground!, from, x, y, width) : [], from);
+        var on = stroke?.On ?? CanvasFor(Source);
+        return new(x, y, width, Soft / 100.0, on.OnCorners ? CornerPaint.Under(Ground!, from, x, y, width) : [], from,
+            SquaresOn(on) ? [.. PaintStroke.SquaresUnder(x, y, width)] : []);
     }
 }

@@ -99,7 +99,8 @@ public static partial class WaterEdits
                 return tile;
             using var cover = new RentedBytes(Count);
             weight.Read(cover.Span);
-            return TileEdits.Replace(tile, -1, own, cover.Span); // a pond that the fill goes around stays as it is
+            // a pond that the fill goes around stays as it is
+            return options.Squares ? TileEdits.Put(tile, own, cover.Span) : TileEdits.Replace(tile, -1, own, cover.Span);
         }, stop));
     }
 
@@ -121,7 +122,7 @@ public static partial class WaterEdits
             if (ReferenceEquals(was, now))
                 return tile;
             using var cover = new RentedBytes(Count);
-            Gone(was, now, cover.Span);
+            Gone(was, now, options, cover.Span);
             if (land >= 0)
                 colours.Pixels.Limit(with.Sources[land], column, row, cover.Span);
             return TileEdits.Put(tile, own >= 0 && CornerPaint.Any(with, column, row) ? own : land, cover.Span);
@@ -129,14 +130,19 @@ public static partial class WaterEdits
     }
 
     /// <summary>How strongly the ground must be covered so that it takes just the share that the water lost.</summary>
-    private static void Gone(PaintTile? was, PaintTile? now, Span<byte> cover)
+    private static void Gone(PaintTile? was, PaintTile? now, FillOptions options, Span<byte> cover)
     {
         Total(was, cover);
-        if (now is null)
+        if (now is null && !options.Squares)
             return;
         using var rented = new RentedBytes(Count);
         var left = rented.Span;
         Total(now, left);
+        if (options.Squares)
+        {
+            PaintFill.CoverSquares(cover, left, options.Strength, cover);
+            return;
+        }
         for (int i = 0; i < Count; i++)
             cover[i] = left[i] == 255 ? (byte)0 : (byte)((cover[i] - left[i]) * 255 / (255 - left[i]));
     }

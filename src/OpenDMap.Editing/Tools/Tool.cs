@@ -15,10 +15,17 @@ public interface IHitTest
 
 /// <summary>
 /// An ellipse half as high as <paramref name="Width"/>. <paramref name="Soft"/> is the part, 0 to 1, that gets weaker towards the rim.
-/// <paramref name="Corners"/> are shown instead of the ellipse. A straight line begins at <paramref name="From"/>.
+/// <paramref name="Corners"/> or the <paramref name="Rows"/> of squares are shown instead of the ellipse. A straight line begins at
+/// <paramref name="From"/>.
 /// </summary>
 public readonly record struct BrushShape(double X, double Y, double Width, double Soft, ImmutableArray<(int X, int Y)> Corners,
-    (double X, double Y)? From = null);
+    (double X, double Y)? From = null, ImmutableArray<SquareRow> Rows = default);
+
+/// <summary>Squares beside each other, without the one at <paramref name="Right"/>. In ground pixels.</summary>
+public readonly record struct SquareRow(int Left, int Top, int Right)
+{
+    public const int Height = GroundColours.Square;
+}
 
 public readonly record struct StampShape(GroundPick Pick, int CellX, int CellY);
 

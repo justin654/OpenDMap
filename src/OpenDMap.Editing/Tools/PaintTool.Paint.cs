@@ -21,6 +21,8 @@ public sealed partial class PaintTool
 
     private sealed record Stroke(Canvas On, PaintStroke? Land, PaintStroke? Water, EditGroup Edits, OwnThing? Own);
 
+    /// <summary>Land on corners has no squares, and then what it does to the water has none either.</summary>
+    private bool SquaresOn(Canvas on) => Squares && !on.OnCorners;
     private bool HasWater => Source is { Kind: PaintKind.Water };
 
     private Canvas CanvasFor(PaintSource? source)
@@ -47,7 +49,7 @@ public sealed partial class PaintTool
         Draw(OnGround(at));
 
         PaintStroke BrushOn(GroundPaint paint, int number, bool corners) =>
-            new(paint, Pixels!, number, Size * MapGeometry.CellWidth, Soft, Strength, corners);
+            new(paint, Pixels!, number, Size * MapGeometry.CellWidth, Soft, Strength, corners, SquaresOn(on));
     }
 
     private void Draw((double X, double Y) to)
@@ -118,10 +120,10 @@ public sealed partial class PaintTool
         var source = SourceAt(start);
         var on = CanvasFor(source);
         // the work may run while the tool gets other values
-        var (pixels, places, soft, strength) = (Pixels!, Editor.State.Places, Soft, Strength);
+        var (pixels, places, soft, strength, squares) = (Pixels!, Editor.State.Places, Soft, Strength, SquaresOn(on));
         KeepMoved(start);
         Run(NameOf("Area", source), source, on.Paint, stop => on.Change((paint, number, corners) =>
-            PaintEdits.Area(paint, pixels, places, area, number, soft, strength, corners, stop)));
+            PaintEdits.Area(paint, pixels, places, area, number, soft, strength, corners, stop, squares)));
     }
 
     private void Fill()
@@ -133,7 +135,7 @@ public sealed partial class PaintTool
         }
         var (source, hand) = (SourceAt(start), Source);
         var on = CanvasFor(source);
-        var options = new FillOptions(Tolerance, Strength, Everywhere: start.Shift);
+        var options = new FillOptions(Tolerance, Strength, Everywhere: start.Shift, SquaresOn(on));
         var (x, y) = OnGround(start);
         var (pixels, colours, water) = (Pixels!, ColoursOf(Pixels!), HasWater);
         KeepMoved(start);
@@ -152,7 +154,7 @@ public sealed partial class PaintTool
         var bare = on.Water is null ? paint with { Water = null } : paint; // water that isn't shown is no edge
         var filled = on.OnCorners ? PaintFill.Corners(bare, pixels, x, y, number, options.Everywhere, stop)
             : PaintFill.Pixels(bare, colours(stop), x, y, number, options, stop);
-        return filled is null ? null : filled with { Water = paint.Water };
+        return filled is null || on.Water is not null ? filled : filled with { Water = paint.Water };
     }
 
     private void Run(string name, PaintSource? source, GroundPaint before, Func<CancellationToken, GroundPaint?> work)

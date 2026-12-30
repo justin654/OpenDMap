@@ -19,7 +19,7 @@ public static partial class PaintFill
                 bool below = false;
                 for (int i = 0; i < Square * Square; i++)
                 {
-                    int at = (v * Square + i / Square) * Size + u * Square + i % Square;
+                    int at = PixelOf(u, v, i);
                     amount += wet[at];
                     if (wet[at] < 128)
                         continue;
@@ -40,13 +40,26 @@ public static partial class PaintFill
         if (!Contains(water.Under, x, y) || StrongestPart(water, (int)x, (int)y) is not (>= 0 and var pond, _, <= 255 - Seen) || pond == source)
             return null;
         var old = new TopPaint(pond, GroundPaint.NotPainted);
-        var reach = Reach(water, old, x, y, everywhere: false, byWater: true, stop, (_, _) => true);
+        var reach = Reach(water, old, x, y, new(), byWater: true, stop, (_, _) => true);
         for (int row = 0; row < water.Rows; row++)
             for (int column = 0; column < water.Columns; column++)
                 if (IsWetIn(reach, water, column, row))
                     return null;
         return OnPaint(water, old, pixels, x, y, source, options, stop);
     }
+
+    /// <summary>Land that fills whole squares takes the water away there.</summary>
+    private static GroundPaint WithoutWater(GroundPaint paint, FillSquares filled, int source, FillOptions options,
+        CancellationToken stop) =>
+        !options.Squares || paint.Water is not { } water || IsWater(paint, source) ? paint
+            : WaterEdits.With(paint, PaintTiles.Change(water, PaintTiles.Everywhere, (column, row, tile) =>
+            {
+                if (tile is null)
+                    return null;
+                using var cover = new RentedBytes(Count);
+                return Cover(filled, paint.Under, column, row, soft: false, options.Strength, cover.Span)
+                    ? TileEdits.Put(tile, -1, cover.Span) : tile;
+            }, stop));
 
     private static bool IsWetIn(FillSquares reach, GroundPaint water, int column, int row)
     {

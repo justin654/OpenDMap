@@ -12,6 +12,7 @@ namespace OpenDMap.App;
 public sealed class PaintStrip : ToolStrip
 {
     private const int SoftStep = 10;
+    private const string OnlyFine = "Only with Fine";
 
     private readonly ThumbnailBox picture = new(28, true) { BorderBrush = Colours.Track, BorderThickness = new(1) };
     private readonly Icon sign = new() { Side = 16 };
@@ -34,6 +35,7 @@ public sealed class PaintStrip : ToolStrip
         Cells = Tick("StampCells", "Cells");
         Things = Tick("StampThings", "Things");
         Blocks = Tick("WaterBlocks", "Block");
+        Squares = Tick("PaintSquares", "Squares");
         finePart = Segments(Fine);
         tickPart = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { Ground, Cells, Things } };
         var box = new Panel { Children = { picture, sign } };
@@ -41,7 +43,8 @@ public sealed class PaintStrip : ToolStrip
         Swatch.Content = new DockPanel { HorizontalSpacing = 8, Children = { box, word } };
         Swatch.Click += (_, _) => TexturesWanted?.Invoke();
         // the first number stands at the same place with every shape
-        Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks]);
+        Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks,
+            Squares]);
     }
 
     public (ToggleButton Button, PaintShape Shape)[] Shapes { get; } =
@@ -55,6 +58,8 @@ public sealed class PaintStrip : ToolStrip
     public CheckBox Things { get; }
     /// <summary>Cells below new water are blocked.</summary>
     public CheckBox Blocks { get; }
+    /// <summary>Steps in place of a soft edge.</summary>
+    public CheckBox Squares { get; }
     /// <summary>What is painted with.</summary>
     public Button Swatch { get; } = new() { Name = "Swatch", Classes = { "tool", "swatch" } };
 
@@ -87,6 +92,8 @@ public sealed class PaintStrip : ToolStrip
     private bool IsWater => tool?.Source is { Kind: PaintKind.Water };
     public bool HasBlocks => IsWater && !Stamps;
     public string? WhyNotBlock => Settings.PaintStrength < PaintTool.LeastBlocking ? $"Strength is below {PaintTool.LeastBlocking}" : null;
+    public bool HasSquares => !Stamps;
+    public string? WhyNotSquares => OnCorners ? OnlyFine : null;
     public bool HasFine => tool?.Blended == true && !Stamps && !IsWater;
     /// <summary>Only a stamp from a map has more than a picture.</summary>
     public bool HasTicks => Stamps && tool?.Pick?.FromMap == true;
@@ -136,10 +143,11 @@ public sealed class PaintStrip : ToolStrip
             button.IsChecked = drawn == shape;
         size.IsVisible = shape == PaintShape.Brush;
         tolerance.IsVisible = shape == PaintShape.Fill;
-        soft.IsVisible = shape != PaintShape.Fill;
+        ShowSoft();
         strength.IsVisible = !Stamps;
         tickPart.IsVisible = HasTicks;
         Blocks.IsVisible = HasBlocks;
+        Squares.IsVisible = HasSquares;
         finePart.IsVisible = HasFine;
         Fine.IsChecked = Settings.PaintFine;
         size.Value = Settings.PaintSize = Math.Clamp(Settings.PaintSize, 1, PaintTool.MaxSize);
@@ -151,6 +159,7 @@ public sealed class PaintStrip : ToolStrip
         Cells.IsChecked = Settings.StampCells;
         Things.IsChecked = Settings.StampThings;
         Blocks.IsChecked = Settings.WaterBlocks;
+        Squares.IsChecked = Settings.PaintSquares;
         ToolTip.SetTip(size, "Size  [ ]");
         Allow(soft, "Soft edge  Shift+[ ]");
         Allow(strength, null);
@@ -159,10 +168,13 @@ public sealed class PaintStrip : ToolStrip
         ApplySettings();
     }
 
+    private void ShowSoft() =>
+        soft.IsVisible = Stamps || Settings.PaintShape != PaintShape.Fill && (OnCorners || !Settings.PaintSquares);
+
     private void Allow(NumberRow row, string? tip)
     {
         row.IsEnabled = !OnCorners;
-        ToolTip.SetTip(row, OnCorners ? "Only with Fine" : tip);
+        ToolTip.SetTip(row, OnCorners ? OnlyFine : tip);
     }
 
     /// <summary>What is painted or stamped with: its name, and the file of its picture or a sign in place of it.</summary>
@@ -205,6 +217,8 @@ public sealed class PaintStrip : ToolStrip
         (Settings.StampGround, Settings.StampCells, Settings.StampThings) =
             (Ground.IsChecked == true, Cells.IsChecked == true, Things.IsChecked == true);
         Settings.WaterBlocks = Blocks.IsChecked == true;
+        Settings.PaintSquares = Squares.IsChecked == true;
+        ShowSoft();
         ApplySettings();
     }
 
@@ -221,5 +235,6 @@ public sealed class PaintStrip : ToolStrip
         tool.WithCells = Settings.StampCells;
         tool.WithThings = Settings.StampThings;
         tool.Blocks = Settings.WaterBlocks;
+        tool.Squares = Settings.PaintSquares;
     }
 }

@@ -103,18 +103,28 @@ public sealed class PaintStripTests
         foreach (string box in (string[])["PaintSoft", "PaintStrength", "PaintTolerance"])
             b.Get<NumericUpDown>(box).Value = 100;
         b.Get<NumericUpDown>("PaintSize").Value = 50;
-        Look("brush-corners", "PaintBrush Swatch PaintSize PaintSoft PaintStrength PaintFine");
+        Look("brush-corners", "PaintBrush Swatch PaintSize PaintSoft PaintStrength PaintSquares PaintFine");
         Assert.False(b.Get<NumericUpDown>("PaintSoft").IsEffectivelyEnabled);
         Assert.Equal("Only with Fine", ToolTip.GetTip((Control)b.Get<NumericUpDown>("PaintStrength").Parent!));
         b.Key(Key.D5);
         Assert.True(b.Get<NumericUpDown>("PaintSoft").IsEffectivelyEnabled);
-        Look("brush-fine", "Swatch PaintSize PaintSoft PaintStrength PaintFine");
+        Look("brush-fine", "Swatch PaintSize PaintSoft PaintStrength PaintSquares PaintFine");
         b.Click(Near(b, -4, -4), keys: Alt);
-        Look("brush-taken", "Swatch PaintSize PaintSoft PaintStrength PaintFine");
+        Look("brush-taken", "Swatch PaintSize PaintSoft PaintStrength PaintSquares PaintFine");
         b.Key(Key.D2);
-        Look("area", "Swatch PaintSoft PaintStrength PaintFine");
+        Look("area", "Swatch PaintSoft PaintStrength PaintSquares PaintFine");
         b.Key(Key.D3);
-        Look("fill", "Swatch PaintTolerance PaintStrength PaintFine");
+        Look("fill", "Swatch PaintTolerance PaintStrength PaintSquares PaintFine");
+        b.Key(Key.D1);
+        b.Key(Key.D6);
+        Look("brush-squares", "Swatch PaintSize PaintStrength PaintSquares PaintFine");
+        b.Key(Key.D6);
+        Look("brush-soft-again", "Swatch PaintSize PaintSoft PaintStrength PaintSquares PaintFine");
+        b.Key(Key.D6);
+        b.Key(Key.D5);
+        Assert.False(b.Get<CheckBox>("PaintSquares").IsEffectivelyEnabled);
+        Look("corners-squares", "Swatch PaintSize PaintSoft PaintStrength PaintSquares PaintFine");
+        b.Key(Key.D5);
         b.Key(Key.D4);
         Look("stamp-empty", "Swatch PaintSoft");
         b.Drag(Near(b, -4, -4), Near(b, -2, -2));
@@ -128,9 +138,10 @@ public sealed class PaintStripTests
         {
             b.Picture($"strip-{width}-{name}");
             AssertFits(b, "PaintOptions");
-            if (width > 920)
-                Assert.Equal(seen.Split(' ').Count(n => b.Get<Control>(n) is NumberBox), Sliders("PaintOptions").Count());
-            string[] all = ["Swatch", "PaintSize", "PaintSoft", "PaintStrength", "PaintTolerance", "PaintFine",
+            int numbers = seen.Split(' ').Count(n => b.Get<Control>(n) is NumberBox);
+            if (width > 920) // where it is narrow, the last one may be a number only
+                Assert.InRange(Sliders("PaintOptions").Count(), width > 1093 ? numbers : numbers - 1, numbers);
+            string[] all = ["Swatch", "PaintSize", "PaintSoft", "PaintStrength", "PaintTolerance", "PaintSquares", "PaintFine",
                 "StampGround", "StampCells", "StampThings"];
             Assert.Equal(all.Where(seen.Split(' ').Contains), all.Where(n => b.Get<Control>(n).IsEffectivelyVisible));
         }

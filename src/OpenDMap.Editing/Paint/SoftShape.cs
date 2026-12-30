@@ -5,24 +5,26 @@ namespace OpenDMap.Editing;
 /// </summary>
 internal readonly struct SoftShape
 {
-    private readonly bool cells;
+    private readonly bool cells, squares;
     private readonly double left, top, wide, high, fade;
     private readonly int full;
 
-    private SoftShape(bool cells, double left, double top, double wide, double high, int soft, int strength)
+    private SoftShape(bool cells, double left, double top, double wide, double high, int soft, int strength, bool squares = false)
     {
         this.cells = cells;
+        this.squares = squares;
         this.left = left;
         this.top = top;
         this.wide = wide;
         this.high = high;
         fade = Math.Min(wide, high) / 2 * Math.Clamp(soft, 0, 100) / 100;
-        full = (Math.Clamp(strength, 0, 100) * 255 + 50) / 100;
+        full = TileEdits.MostOf(strength);
     }
 
     /// <param name="box">The rectangle around the diamond.</param>
-    public static SoftShape Cells(PixelRect box, int wide, int high, int soft, int strength) =>
-        new(true, box.Left + high * MapGeometry.CellWidth / 2, box.Top, wide, high, soft, strength);
+    /// <param name="squares">Whole ones, those that have their middle in the diamond.</param>
+    public static SoftShape Cells(PixelRect box, int wide, int high, int soft, int strength, bool squares = false) =>
+        new(true, box.Left + high * MapGeometry.CellWidth / 2, box.Top, wide, high, squares ? 0 : soft, strength, squares);
     public static SoftShape Whole(PixelRect box, int soft, int strength) =>
         new(false, box.Left, box.Top, (double)box.Width / MapGeometry.CellWidth, (double)box.Height / MapGeometry.CellHeight, soft,
             strength);
@@ -38,7 +40,7 @@ internal readonly struct SoftShape
 
     private byte At(double x, double y)
     {
-        var at = Place(x, y);
+        var at = squares ? Place(GroundColours.MiddleOf(x), GroundColours.MiddleOf(y)) : Place(x, y);
         if (!Has(at))
             return 0;
         if (fade == 0)

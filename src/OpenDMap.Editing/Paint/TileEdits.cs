@@ -8,6 +8,9 @@ public static class TileEdits
 {
     private const int Count = PaintPlane.Count;
 
+    /// <param name="strength">In percent.</param>
+    internal static int MostOf(int strength) => (Math.Clamp(strength, 0, 100) * 255 + 50) / 100;
+
     /// <summary>Lays a source over a tile. A source of -1 brings the original back.</summary>
     public static PaintTile? Put(PaintTile? tile, int source, ReadOnlySpan<byte> cover)
     {

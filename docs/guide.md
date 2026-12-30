@@ -45,6 +45,7 @@ its slider, or drag its name to the left or right, with Shift in steps of ten. A
 
 - **Area** paints a rectangle, **Fill** all ground of the same colour that touches. **Tolerance** says how much the colour may differ,
   and with Shift it fills everywhere on the map.
+- **Squares** paints in steps of 16 pixels, without a soft edge. **Fill** then takes whole squares, and ends in steps beside water too.
 - Alt+click takes the texture from the map.
 - **Empty**, beside the textures, makes a hole. The backgrounds show through it.
 - Some maps have blended ground. There a texture goes to corners 64 pixels apart and fades by itself. **Fine** paints pixels
@@ -199,8 +200,8 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Blocked cells, Heights, Ground types | B, E, G |
 | Place an exit | X |
 | **Paint and cells:** Brush, Area, Fill | 1, 2, 3 |
-| **Paint:** Stamp, Fine | 4, 5 |
-| **Water:** Block | 5 |
+| **Paint:** Stamp, Fine, Squares | 4, 5, 6 |
+| **Water:** Block, Squares | 5, 6 |
 | **Heights:** Set, Raise, Lower | 4, 5, 6 |
 | **Stamp from a map:** Ground, Cells, Things | 5, 6, 7 |
 | Size | `[` and `]` |

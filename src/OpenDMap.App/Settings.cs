@@ -42,6 +42,7 @@ public sealed class Settings
     public int PaintStrength { get; set; } = 100;
     public int PaintTolerance { get; set; } = 20;
     public bool PaintFine { get; set; }
+    public bool PaintSquares { get; set; }
     public bool WaterBlocks { get; set; } = true;
     public bool StampGround { get; set; } = true;
     public bool StampCells { get; set; } = true;

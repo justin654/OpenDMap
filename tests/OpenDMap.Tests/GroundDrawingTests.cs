@@ -336,6 +336,10 @@ public sealed class GroundDrawingTests : IDisposable
         var corners = Changed(new(500, 400, 200, 0, [(3, 4), (4, 4)]));
         Assert.True(corners.IsSupersetOf([(192, 256), (256, 256)]));
         Assert.DoesNotContain((400, 400), corners); // no rim beside them
+        var steps = Changed(new(500, 400, 200, 0, [], Rows: [new(480, 384, 512), new(464, 400, 528)]));
+        Assert.True(steps.IsSupersetOf([(480, 390), (511, 390), (470, 400), (464, 408), (527, 408), (500, 415)]));
+        Assert.DoesNotContain((500, 400), steps); // no line between them
+        Assert.DoesNotContain((400, 400), steps);
     }
 
     /// <summary>Dark, light and dark again across each side.</summary>

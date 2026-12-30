@@ -68,7 +68,8 @@ internal sealed class FillSquares(int columns, int rows, bool withWater = false)
 
     /// <summary>Small places that the fill goes all around are filled too.</summary>
     /// <param name="ponds">Also where water is.</param>
-    public void CloseHoles(bool ponds, CancellationToken stop)
+    /// <param name="onlyThere">Not where nothing of what is filled is.</param>
+    public void CloseHoles(bool ponds, bool onlyThere, CancellationToken stop)
     {
         var hole = new List<int>();
         for (int i = 0; i < squares.Length; i++)
@@ -86,7 +87,7 @@ internal sealed class FillSquares(int columns, int rows, bool withWater = false)
             });
             if (!open && hole.Count <= LargestHole)
                 foreach (int at in hole)
-                    if (ponds || !withWater || water[at] == 0)
+                    if ((ponds || !withWater || water[at] == 0) && (!onlyThere || squares[at].HasFlag(Is.There)))
                         squares[at] |= Is.Inside;
         }
     }

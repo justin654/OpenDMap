@@ -14,7 +14,8 @@ internal readonly record struct TopPaint(int Source, ushort Corner)
 /// <param name="Tolerance">0 to 100: how much the colours of the original may differ.</param>
 /// <param name="Strength">In percent.</param>
 /// <param name="Everywhere">Also what doesn't hang together with the start.</param>
-public sealed record FillOptions(int Tolerance = 0, int Strength = 100, bool Everywhere = false);
+/// <param name="Squares">Whole squares without a soft edge, and nothing but the fill in them.</param>
+public sealed record FillOptions(int Tolerance = 0, int Strength = 100, bool Everywhere = false, bool Squares = false);
 
 /// <summary>
 /// Fills what hangs together. Returns null if there is nothing to fill at that ground pixel. Slow; for a background thread.
@@ -83,7 +84,7 @@ public static partial class PaintFill
         if (old.IsOriginal ? source < 0 : takes && CornerPaint.ValueOf(paint, source) == old.Corner)
             return null;
         // what is painted on corners is best filled there: over its soft edge pixels would leave a trace of it
-        if (!old.IsOriginal && options.Strength >= 100 && takes)
+        if (!old.IsOriginal && options.Strength >= 100 && takes && !options.Squares)
         {
             int[] fits = [.. paint.Corners.SelectMany(row => row).Select(value => value == old.Corner ? 1 : 0)];
             return OnCorners(paint, fits, 1, x, y, source, options.Everywhere, stop);
@@ -97,7 +98,7 @@ public static partial class PaintFill
     {
         if (old.Source == source)
             return null;
-        var filled = Reach(paint, old, x, y, options.Everywhere, IsWater(paint, source), stop, (_, _) => true);
+        var filled = Reach(paint, old, x, y, options, IsWater(paint, source), stop, (_, _) => true);
         var (with, original) = PaintEdits.WithOriginal(paint);
         var next = PaintTiles.Change(with, PaintTiles.Everywhere, (column, row, tile) =>
         {
@@ -107,9 +108,9 @@ public static partial class PaintFill
             if (source >= 0)
                 pixels.Limit(with.Sources[source], column, row, cover.Span);
             int to = source < 0 && CornerPaint.Any(with, column, row) ? original : source;
-            return TileEdits.Replace(tile, old.Source, to, cover.Span);
+            return options.Squares ? TileEdits.Put(tile, to, cover.Span) : TileEdits.Replace(tile, old.Source, to, cover.Span);
         }, stop);
-        return ReferenceEquals(next, with) ? null : next;
+        return ReferenceEquals(next, with) ? null : WithoutWater(next, filled, source, options, stop);
     }
 
     /// <summary>Fills the original by its colours, or a texture that was painted on corners.</summary>
@@ -117,18 +118,21 @@ public static partial class PaintFill
         FillOptions options, CancellationToken stop)
     {
         uint colour = colours[(int)x / Square, (int)y / Square];
-        var filled = Reach(paint, old, x, y, options.Everywhere, IsWater(paint, source), stop,
+        var filled = Reach(paint, old, x, y, options, IsWater(paint, source), stop,
             (u, v) => !old.IsOriginal || GroundColours.Alike(colours[u, v], colour, 3 * options.Tolerance));
         var pixels = colours.Pixels;
         var (with, original, hole) = WithBelow(paint, pixels);
         var next = PaintTiles.Change(with, PaintTiles.Everywhere, (column, row, tile) =>
         {
             using var cover = new RentedBytes(Count);
-            if (!Cover(filled, paint.Under, column, row, soft: old.IsOriginal, options.Strength, cover.Span))
+            if (!Cover(filled, paint.Under, column, row, soft: old.IsOriginal && !options.Squares, options.Strength, cover.Span))
                 return tile;
             if (source >= 0)
                 pixels.Limit(with.Sources[source], column, row, cover.Span);
-            if (!CornerPaint.Any(with, column, row))
+            bool corners = CornerPaint.Any(with, column, row);
+            if (options.Squares)
+                return TileEdits.Put(tile, source < 0 && corners ? original : source, cover.Span);
+            if (!corners)
                 return TileEdits.Replace(tile, -1, source, cover.Span);
             // the corners' soft edges mix with what is filled: all becomes pixel paint, so that just this one can go
             var flat = new PaintTile([.. CornerPaint.Flat(with, (PaintedGround)pixels.Base.File, pixels.Files, column, row)
@@ -142,7 +146,7 @@ public static partial class PaintFill
             var replaced = TileEdits.Replace(flat, now, source < 0 ? original : source, cover.Span);
             return ReferenceEquals(replaced, flat) ? tile : replaced;
         }, stop);
-        return ReferenceEquals(next, with) ? null : next;
+        return ReferenceEquals(next, with) ? null : WithoutWater(next, filled, source, options, stop);
     }
 
     internal static bool Contains(GroundStamp under, double x, double y) =>
@@ -154,10 +158,11 @@ public static partial class PaintFill
     /// <summary>The squares that are filled.</summary>
     /// <param name="byWater">New water, which doesn't mix with a pond that it goes around.</param>
     /// <param name="fits">The fill can spread over such a square.</param>
-    private static FillSquares Reach(GroundPaint paint, TopPaint old, double x, double y, bool everywhere, bool byWater,
+    private static FillSquares Reach(GroundPaint paint, TopPaint old, double x, double y, FillOptions options, bool byWater,
         CancellationToken stop, Func<int, int, bool> fits)
     {
         var (columns, rows) = SquaresOf(paint.Under);
+        var start = (X: (int)x / Square, Y: (int)y / Square);
         var squares = new FillSquares(columns, rows, withWater: paint.Water is not null);
         PaintTiles.Change(paint, PaintTiles.Everywhere, (column, row, tile) =>
         {
@@ -165,6 +170,8 @@ public static partial class PaintFill
             Share(paint, tile, column, row, old, share.Span);
             if (paint.Water?.Tile(column, row) is { } water)
                 HideUnder(squares, water, column, row, share.Span, fits);
+            if (options.Squares)
+                HideUnderOthers(paint, column, row, old, start, share.Span);
             for (int v = row * InTile; v < Math.Min(rows, (row + 1) * InTile); v++)
                 for (int u = column * InTile; u < Math.Min(columns, (column + 1) * InTile); u++)
                     if (AnyIn(share.Span, u % InTile, v % InTile))
@@ -172,9 +179,10 @@ public static partial class PaintFill
             return tile;
         }, stop);
         // it may start on a square that is mostly another paint, but never on one without any of what is filled
-        squares.Spread((int)x / Square, (int)y / Square, everywhere, stop);
-        squares.CloseHoles(ponds: !byWater, stop);
-        squares.SpreadBelow(stop);
+        squares.Spread(start.X, start.Y, options.Everywhere, stop);
+        squares.CloseHoles(ponds: !byWater && !options.Squares, onlyThere: options.Squares, stop);
+        if (!options.Squares)
+            squares.SpreadBelow(stop);
         return squares;
     }
 
@@ -242,7 +250,7 @@ public static partial class PaintFill
     private static bool Cover(FillSquares filled, GroundStamp under, int column, int row, bool soft, int strength, Span<byte> to)
     {
         var (columns, rows) = SquaresOf(under);
-        int most = (Math.Clamp(strength, 0, 100) * 255 + 50) / 100;
+        int most = TileEdits.MostOf(strength);
         // the squares of the tile and one around them
         const int wide = InTile + 2;
         Span<float> strengths = stackalloc float[wide * wide];

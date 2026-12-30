@@ -81,6 +81,9 @@ internal sealed class WindowActs
         Tick(paint.Things, 7);
         Number(paint.Blocks, "Block", () => Paints() && paint.HasBlocks, () => paint.Blocks.IsChecked = paint.Blocks.IsChecked != true, 5,
             () => paint.Blocks.IsChecked == true, () => paint.WhyNotBlock);
+        Number(paint.Squares, "Squares", () => Paints() && paint.HasSquares,
+            () => paint.Squares.IsChecked = paint.Squares.IsChecked != true, 6,
+            () => paint.Squares.IsChecked == true, () => paint.WhyNotSquares);
 
         bool Paints() => window.Open?.Tools.Kind == ToolKind.Paint;
         void Tick(CheckBox box, int key) =>

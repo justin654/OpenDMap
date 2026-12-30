@@ -4,12 +4,13 @@ namespace OpenDMap.Editing;
 
 /// <summary>
 /// One stroke of the brush. A <paramref name="source"/> of -1 is the original. <paramref name="soft"/> and <paramref name="strength"/> in
-/// percent. With <paramref name="corners"/> it sets corners of a blended ground.
+/// percent. With <paramref name="corners"/> it sets corners of a blended ground, with <paramref name="squares"/> it paints whole squares
+/// without a soft edge.
 /// </summary>
 /// <remarks>Going over a place twice doesn't add up: a mask for each tile keeps the strongest cover so far, and every answer is made from
 /// the paint before the stroke.</remarks>
 public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int source, double widthPixels, int soft, int strength,
-    bool corners)
+    bool corners, bool squares = false)
 {
     private const int Size = PaintPlane.Size;
 
@@ -24,7 +25,7 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
     }
 
     private readonly double radius = widthPixels / 2, core = widthPixels / 2 * (1 - Math.Clamp(soft, 0, 100) / 100.0);
-    private readonly int most = (Math.Clamp(strength, 0, 100) * 255 + 50) / 100;
+    private readonly int most = TileEdits.MostOf(strength);
     private readonly bool onCorners = corners && CornerPaint.Takes(before, source);
     private readonly ConcurrentDictionary<(int, int), Mask> masks = new();
     private readonly HashSet<int> set = [];
@@ -52,7 +53,7 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
         }
         var box = BoxOf(from, (x, y));
         // a long line leaves most tiles of its box alone
-        double reach = Math.Sqrt(Size * Size / 4.0 * (1 + Flat * Flat)) + radius;
+        double reach = Math.Sqrt(Size * Size / 4.0 * (1 + Flat * Flat)) + radius; // the middles of its squares are in the tile too
         var next = PaintTiles.Change(now ?? original.Paint, box, (column, row, tile) =>
         {
             if (Away((column + 0.5) * Size, (row + 0.5) * Size, from, (x, y)) > reach)
@@ -68,8 +69,9 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
 
     private PixelRect BoxOf((double X, double Y) from, (double X, double Y) to)
     {
-        double left = Math.Min(from.X, to.X) - radius, right = Math.Max(from.X, to.X) + radius;
-        double top = Math.Min(from.Y, to.Y) - radius / Flat, bottom = Math.Max(from.Y, to.Y) + radius / Flat;
+        double over = squares ? GroundColours.Square : 0;
+        double left = Math.Min(from.X, to.X) - radius - over, right = Math.Max(from.X, to.X) + radius + over;
+        double top = Math.Min(from.Y, to.Y) - radius / Flat - over, bottom = Math.Max(from.Y, to.Y) + radius / Flat + over;
         return new((int)Math.Floor(Math.Max(-1, left)), (int)Math.Floor(Math.Max(-1, top)),
             (int)Math.Ceiling(Math.Clamp(right, 0, before.Columns * Size)), (int)Math.Ceiling(Math.Clamp(bottom, 0, before.Rows * Size)));
     }
@@ -83,6 +85,28 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
         mask.Cover.CopyTo(cover.Span);
         pixels.Limit(before.Sources[source], column, row, cover.Span);
         return TileEdits.Put(tile, source, cover.Span);
+    }
+
+    /// <summary>The square of this pixel has its middle under the brush.</summary>
+    private static bool Takes(double x, double y, (double X, double Y) from, (double X, double Y) to, double radius) =>
+        Away(GroundColours.MiddleOf(x), GroundColours.MiddleOf(y), from, to) <= radius;
+
+    /// <summary>What a click there paints, from top to bottom.</summary>
+    internal static IEnumerable<SquareRow> SquaresUnder(double x, double y, double widthPixels)
+    {
+        const int side = GroundColours.Square;
+        double radius = widthPixels / 2;
+        int first = (int)Math.Floor((x - radius) / side) * side, last = (int)Math.Ceiling((x + radius) / side) * side;
+        for (int top = (int)Math.Floor((y - radius / Flat) / side) * side; top < y + radius / Flat; top += side)
+        {
+            int left = first, right = last;
+            while (left < right && !Takes(left, top, (x, y), (x, y), radius))
+                left += side;
+            while (right > left && !Takes(right - side, top, (x, y), (x, y), radius))
+                right -= side;
+            if (left < right)
+                yield return new(left, top, right);
+        }
     }
 
     /// <summary>How far a pixel is from the line, up and down counted double.</summary>
@@ -125,7 +149,8 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
         return grown;
 
         // at least a pixel is soft, or the rim would be jagged
-        int Cover(int x, int y) =>
-            (int)(Smooth((radius - Away(left + x + 0.5, top + y + 0.5, from, to)) / Math.Max(1, radius - core)) * most + 0.5);
+        int Cover(int x, int y) => squares
+            ? Takes(left + x, top + y, from, to, radius) ? most : 0
+            : (int)(Smooth((radius - Away(left + x + 0.5, top + y + 0.5, from, to)) / Math.Max(1, radius - core)) * most + 0.5);
     }
 }

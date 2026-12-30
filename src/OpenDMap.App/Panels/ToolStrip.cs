@@ -115,7 +115,13 @@ public abstract class ToolStrip : StackPanel
     protected CheckBox Tick(string name, string text)
     {
         var box = new CheckBox { Name = name, Content = text, VerticalAlignment = VerticalAlignment.Center };
-        box.IsCheckedChanged += (_, _) => ReadSettings();
+        box.IsCheckedChanged += (_, _) =>
+        {
+            if (filling)
+                return;
+            ReadSettings();
+            Fit(); // it may show or hide a number
+        };
         return box;
     }
 }

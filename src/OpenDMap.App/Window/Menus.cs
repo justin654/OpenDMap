@@ -35,7 +35,7 @@ internal static class Menus
             "Move view", "Select", "Place",
             "-", "Paint", "Water", "Blocked cells", "Heights", "Ground types",
             "-", "Place an exit",
-            "-", "Brush", "Area", "Fill", "Stamp", "Fine", "Block", "Ground", "Cells", "Things", "Set", "Raise", "Lower",
+            "-", "Brush", "Area", "Fill", "Stamp", "Fine", "Block", "Squares", "Ground", "Cells", "Things", "Set", "Raise", "Lower",
         ]),
         ("View",
         [

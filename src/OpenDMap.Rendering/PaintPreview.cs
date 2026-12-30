@@ -69,7 +69,9 @@ internal sealed class PaintPreview : IDisposable
         }
     }
 
-    /// <summary>The rim of the brush, and thinner where its soft part begins; or the corners it takes, and the line to it.</summary>
+    /// <summary>
+    /// The rim of the brush, and thinner where its soft part begins; or the squares or corners it takes. And the line to it.
+    /// </summary>
     public static void DrawBrush(SKCanvas canvas, MapWindow window, PixelRect ground, BrushShape brush)
     {
         SKPoint On(double x, double y) =>
@@ -81,7 +83,23 @@ internal sealed class PaintPreview : IDisposable
             line.MoveTo(On(fromX, fromY));
             line.LineTo(middle);
         }
-        if (brush.Corners.IsDefaultOrEmpty)
+        if (!brush.Rows.IsDefaultOrEmpty)
+        {
+            var rows = brush.Rows;
+            line.MoveTo(On(rows[0].Left, rows[0].Top));
+            foreach (var row in rows)
+            {
+                line.LineTo(On(row.Right, row.Top));
+                line.LineTo(On(row.Right, row.Top + SquareRow.Height));
+            }
+            foreach (var row in rows.Reverse())
+            {
+                line.LineTo(On(row.Left, row.Top + SquareRow.Height));
+                line.LineTo(On(row.Left, row.Top));
+            }
+            line.Close();
+        }
+        else if (brush.Corners.IsDefaultOrEmpty)
         {
             Ellipse(line, brush.Width);
             if (brush.Soft is > 0 and < 1)
