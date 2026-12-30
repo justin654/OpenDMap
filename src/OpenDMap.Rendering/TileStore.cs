@@ -83,6 +83,7 @@ public sealed partial class TileStore : IDisposable
     }
 
     /// <summary>What isn't in view any more isn't made.</summary>
+    /// <param name="onlyPainted">And the shores of a part of the ground. The rest is drawn piece by piece.</param>
     /// <param name="hand">The ground pixel that the user looks at; tiles near it are made first. Null takes the middle of the view.</param>
     public void Ask(GroundPixels pixels, GroundPaint? paint, MapWindow window, PixelRect ground, bool onlyPainted = false,
         (double X, double Y)? hand = null)
@@ -104,7 +105,7 @@ public sealed partial class TileStore : IDisposable
             frame++;
             seen = [];
             foreach (var at in InView())
-                if (!onlyPainted || paint?.HasTile(at.Column, at.Row) == true)
+                if (!onlyPainted || paint?.HasTile(at.Column, at.Row) == true || pixels.HasShore(at.Column, at.Row))
                     seen.Add(See(at));
                 else if (entries.GetValueOrDefault(at) is { } bare)
                     Empty(bare); // or the next paint would first show the last one again

@@ -31,6 +31,7 @@ internal sealed class WaterNumbers : Border
     private readonly NumberRow clear;
     private readonly NumberPairs pairs = new();
     private readonly NumberRow across, down;
+    private readonly TextBlock still = new() { Name = "WaterStill", VerticalAlignment = VerticalAlignment.Center };
     /// <summary>Ends the change of <see cref="clear"/>.</summary>
     private readonly DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private WaterView? shown;
@@ -42,6 +43,9 @@ internal sealed class WaterNumbers : Border
         clear = new("Clear", new("WaterClear", 50) { Minimum = 0, Maximum = MostClear }, withSlider: true) { NameWidth = 40 };
         clear.Box.Unit = "%";
         (across, down, var drift) = pairs.Add("WaterDrift", "Drift", ChangeDrift);
+        Grid.SetColumn(still, 1);
+        Grid.SetColumnSpan(still, 2);
+        drift.Children.Add(still);
         Colour = Button("WaterColour", "Colour", chip);
         Picture = Button("WaterPicture", "Picture", picture);
         Colour.Flyout = new Flyout { Content = picker, Placement = PlacementMode.LeftEdgeAlignedTop };
@@ -84,6 +88,8 @@ internal sealed class WaterNumbers : Border
         filling = false;
         chip.Background = new SolidColorBrush(0xFF000000 | now.Colour);
         BackgroundNumbers.ShowDrift(pairs, across, down, now.Layer, now.Behind, now.Still);
+        still.Text = now.Still;
+        across.IsVisible = down.IsVisible = now.Still is null;
         ToolTip.SetTip(Picture, now.Name);
         var wanted = (Path: now.Look.Paths.FirstOrDefault(), pictures);
         if (wanted == pictured)

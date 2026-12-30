@@ -40,8 +40,8 @@ internal sealed class Waters
 
     private static uint UsualOf(OpenMap map, PaintSource look) => map.Pixels?.ColourOf(look with { Tint = 0 }) ?? WaterEdits.Flat.Tint;
 
-    private string NameOf(PaintSource look) => look.Paths is [var path, ..]
-        ? window.Textures.NameOf(new(PaintKind.Texture, look.Paths)) : "No picture";
+    private string NameOf(PaintSource look) => look.Paths is not [var path, ..] ? "No picture"
+        : OwnFiles.IsOurs(path) ? window.Textures.NameOf(new(PaintKind.Texture, look.Paths)) : TextureLibrary.FamilyName(path);
 
     private void Try(string step, PaintSource look)
     {
@@ -75,14 +75,19 @@ internal sealed class Waters
     {
         if (window.Open is not { } map)
             return;
+        var now = window.Painting.Water with { Tint = 0 };
         var waters = window.Textures.Textures?.Waters.Select(path => new PaintSource(PaintKind.Water, [path])) ?? [];
         var own = map.State.Own.Where(t => t.Kind == OwnKind.Texture).Select(t => new PaintSource(PaintKind.Water, t.Files));
+        PaintSource[] all = [.. waters, .. own];
+        if (!now.Paths.IsEmpty && !all.Contains(now))
+            all = [now, .. all];
         var menu = new MenuFlyout();
-        foreach (var source in waters.Concat(own))
+        foreach (var source in all)
         {
             var picture = new ThumbnailBox(28, full: true) { Height = 18 };
             picture.Show(stop => map.Thumbnails.GetPicture(source.Paths[0], stop));
-            var entry = new MenuItem { Header = new TextBlock { Text = NameOf(source) }, Icon = picture };
+            var entry = new MenuItem { Header = new TextBlock { Text = NameOf(source) }, Icon = picture,
+                ToggleType = MenuItemToggleType.Radio, IsChecked = source.Equals(now) };
             entry.Click += (_, _) => Choose(source);
             menu.Items.Add(entry);
         }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OpenDMap.Client;
 using OpenDMap.Formats;
 
@@ -17,6 +18,7 @@ public sealed class PixelCache(GameFiles files, long budget = 256L << 20)
 
     private readonly LinkedList<Entry> used = new();
     private readonly Dictionary<(string Path, int Halves), LinkedListNode<Entry>> entries = [];
+    private readonly ConcurrentDictionary<string, uint> means = new();
     private long bytes;
     private int held;
 
@@ -25,6 +27,15 @@ public sealed class PixelCache(GameFiles files, long budget = 256L << 20)
 
     /// <summary>Null if it isn't there or can't be read.</summary>
     public Picture? Get(string path) => Find(path).Picture;
+
+    /// <summary>Its mean colour and alpha, as 0xAARRGGBB. Null if it can't be read.</summary>
+    internal uint? MeanOf(string path)
+    {
+        string key = GameText.PathKey(path);
+        if (means.TryGetValue(key, out uint known))
+            return known;
+        return Get(key) is { } picture ? means[key] = PictureMix.MeanOf(picture) : null;
+    }
 
     /// <param name="halves">How often its sides are halved.</param>
     internal Decoded Find(string path, int halves = 0)

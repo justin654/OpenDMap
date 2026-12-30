@@ -65,19 +65,26 @@ public sealed partial class PaintTool
             return;
         stroke = null;
         bool tooMany = keep && Editor.State.Paint is { } paint && TooMany(Ground!, ended.On.Paint, paint);
+        bool nothing = keep && ended.On is { Land: null, WaterSource: < 0 } && ReferenceEquals(Editor.State, ended.Edits.Before);
         if (!keep || tooMany)
             ended.Edits.Dispose();
         else
         {
             var (pixels, colours) = (Pixels!, ColoursOf(Pixels!));
             ended.Edits.Apply(s => WithSky(ended.Edits.Before,
-                WaterCells.Follow(ended.Edits.Before, s, pixels.Base.Place, Blocks), pixels, colours, default));
+                WaterCells.Follow(ended.Edits.Before, s, pixels.Base.Place, BlocksNow), pixels, colours, default));
             ended.Edits.Commit();
             KeepEnd(last);
             KeepMoved(start);
         }
-        if (tooMany)
-            Refuse(TooManyText);
+        if (tooMany || nothing)
+            Refuse(tooMany ? TooManyText : NothingToErase());
+    }
+
+    private string NothingToErase()
+    {
+        var (x, y) = OnGround(start);
+        return Pixels!.Water is { } own && own.Look.Equals(Pixels.At(null, x, y)) ? "Take map's water first" : "No painted water here";
     }
 
     private static MapState SetPaint(MapState s, GroundPaint paint, OwnThing? own) =>
@@ -85,11 +92,13 @@ public sealed partial class PaintTool
 
     private Func<CancellationToken, GroundColours> ColoursOf(GroundPixels pixels) => Colours ?? (stop => GroundColours.Of(pixels, stop));
 
-    /// <summary>The first water of a map also gets a background to show through it.</summary>
+    /// <summary>The first water of a map also gets a background to show through it, which goes with the last.</summary>
     private static MapState WithSky(MapState before, MapState after, GroundPixels pixels, Func<CancellationToken, GroundColours> colours,
         CancellationToken stop)
     {
-        if (before.Paint?.Water is not null || after.Paint?.Water is null)
+        if (after.Paint?.Water is null)
+            return WaterSky.Remove(after);
+        if (before.Paint?.Water is not null)
             return after;
         try
         {
@@ -145,7 +154,8 @@ public sealed partial class PaintTool
 
     private void Run(string name, PaintSource? source, GroundPaint before, Func<CancellationToken, GroundPaint?> work)
     {
-        var (own, pixels, colours, blocks) = (source is null ? null : Own, Pixels!, ColoursOf(Pixels!), Blocks);
+        var (own, pixels, colours, blocks) = (source is null ? null : Own, Pixels!, ColoursOf(Pixels!), BlocksNow);
+        string? nothing = source is null && HasWater ? NothingToErase() : null;
         if (Work is not null)
             Work(name, Painted);
         else
@@ -158,7 +168,7 @@ public sealed partial class PaintTool
         {
             var next = work(stop);
             if (next is null || ReferenceEquals(next, before))
-                return s;
+                return nothing is null ? s : throw new InvalidOperationException(nothing);
             if (TooMany(pixels.Base, before, next))
                 throw new InvalidOperationException(TooManyText);
             return WithSky(s, WaterCells.Follow(s, SetPaint(s, next, own), pixels.Base.Place, blocks), pixels, colours, stop);

@@ -77,6 +77,16 @@ public sealed class WaterBakeTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Land_painted_over_half_of_a_clear_piece_is_not_counted_too_small()
+    {
+        fixture = new("mud", WaterFiles.Lake, water: true);
+        var land = new PaintStroke(fixture.With(PaintFixture.Road), fixture.Pixels, 0, 300, 50, 100, false).To(800, 384);
+        var (_, _, _, baked) = Bake(land);
+        var (_, bytes) = GroundBaker.Estimate(fixture.Ground, land, fixture.Files);
+        Assert.InRange(baked.Files.Where(f => f.Key.EndsWith(".dds")).Sum(f => (long)f.Value.Length), 1, bytes);
+    }
+
     [Theory, InlineData("mud"), InlineData("large"), InlineData("blend")]
     public void Beside_the_rows_of_water_a_picture_says_where_it_is(string kind)
     {

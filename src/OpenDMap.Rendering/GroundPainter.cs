@@ -37,12 +37,13 @@ internal sealed class GroundPainter(PictureStore pictures) : IDisposable
         if (pixels is not null)
             Tiles.Ask(pixels, paint, window, pixels.Base.Place, ground is PieceGround, hand);
         if (ground is PieceGround pieces)
-            DrawPieces(canvas, window, pieces, scene.GroundPictures, scene.PieceSize, place.Left, place.Top, mosaic, paint is null ? null
+            DrawPieces(canvas, window, pieces, scene.GroundPictures, scene.PieceSize, place.Left, place.Top, mosaic, pixels is null ? null
                 : (x, y) => IsShown(x * scene.PieceSize / PaintPlane.Size, y * scene.PieceSize / PaintPlane.Size));
         if (pixels is not null)
             Tiles.Draw(canvas);
 
-        bool IsShown(int column, int row) => !paint.HasTile(column, row) || !Tiles.Covers(column, row);
+        bool IsShown(int column, int row) =>
+            paint?.HasTile(column, row) != true && !pixels.HasShore(column, row) || !Tiles.Covers(column, row);
     }
 
     private GroundPaint? PartOf(GroundPaint? paint, bool wet)

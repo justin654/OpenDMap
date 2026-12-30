@@ -12,10 +12,9 @@ internal static class WaterPixels
             return;
         }
         RepeatedTextures.Draw(pictures, water.Paths, to);
-        if (water.Tint == 0 || pictures.Get(water.Paths[0]) is not { } picture)
+        if (water.Tint == 0 || pictures.MeanOf(water.Paths[0]) is not { } mean)
             return;
         // the picture's light and dark places stay as far from the mean as they were
-        uint mean = PictureMix.MeanOf(picture);
         int blue = At(water.Tint, 0) - At(mean, 0), green = At(water.Tint, 8) - At(mean, 8), red = At(water.Tint, 16) - At(mean, 16);
         byte alpha = (byte)At(water.Tint, 24);
         for (int i = 0; i < to.Pixels.Length; i += 4)

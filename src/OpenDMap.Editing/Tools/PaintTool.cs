@@ -23,6 +23,8 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     /// <summary>Null if the map has no ground to paint on.</summary>
     public GroundPixels? Pixels { get; set; }
     private PaintBase? Ground => Pixels?.Base;
+    /// <summary>Alt takes its look where it shows through a hole.</summary>
+    public WaterBehind? Behind { get; set; }
     /// <summary>Waits for the colours that Fill goes by; for a background thread. Without it each fill works them out anew.</summary>
     public Func<CancellationToken, GroundColours>? Colours { get; set; }
 
@@ -64,8 +66,11 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     public int StampSoft { get; set; }
     public int Strength { get; set; } = 100;
     public int Alike { get; set; } = 20;
-    /// <summary>New water blocks the cells below it.</summary>
+    /// <summary>New water blocks the cells below it, if it is strong enough.</summary>
     public bool Blocks { get; set; } = true;
+    /// <summary>Weaker water is less than half of what shows, and such a cell isn't wet.</summary>
+    public const int LeastBlocking = 50;
+    private bool BlocksNow => Blocks && Strength >= LeastBlocking;
     /// <summary>The water is shown, so land that is painted there takes it away. Else it goes below.</summary>
     public bool SeesWater { get; set; } = true;
     /// <summary>Pixels instead of corners on a blended ground.</summary>
@@ -169,7 +174,12 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
             return false;
         }
         var (x, y) = OnGround(at);
-        var there = Pixels!.At(Editor.State.Paint, x, y);
+        var paint = Editor.State.Paint;
+        if (!SeesWater && paint is not null)
+            paint = paint with { Water = null };
+        var there = Behind?.IsAt(at.X, at.Y) == true && Pixels!.IsHole(paint, x, y) ? Behind.Look : Pixels!.At(paint, x, y);
+        if (!SeesWater && there == Pixels.Water?.Look)
+            there = null;
         Source = there ?? PaintEdits.OwnGround(Ground!.Stamp) with { X = (int)x, Y = (int)y };
         fromHere = there is null;
         moved = null;

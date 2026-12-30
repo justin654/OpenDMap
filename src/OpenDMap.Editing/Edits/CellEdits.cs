@@ -16,21 +16,21 @@ public static class CellEdits
     /// <summary>A cell that comes twice is still changed once.</summary>
     public static MapState Set(MapState s, IEnumerable<(int X, int Y)> cells, CellChange change)
     {
-        var writer = s.Cells.Edit();
+        var writer = new Writer(s, change);
         foreach (var (x, y) in cells)
             if (s.Places.Contains(x, y))
-                writer[x, y] = Changed(s.Cells[x, y], change);
-        return With(s, writer);
+                writer.Change(x, y);
+        return writer.Done();
     }
 
     public static MapState Area(MapState s, CellRect area, CellChange change)
     {
         area = OnMap(s, area);
-        var writer = s.Cells.Edit();
+        var writer = new Writer(s, change);
         for (int y = area.Top; y <= area.Bottom; y++)
             for (int x = area.Left; x <= area.Right; x++)
-                writer[x, y] = Changed(s.Cells[x, y], change);
-        return With(s, writer);
+                writer.Change(x, y);
+        return writer.Done();
     }
 
     /// <summary>Blocks all cells whose middle has less than half ground; it frees none. Slow; for a background thread.</summary>
@@ -82,7 +82,7 @@ public static class CellEdits
         var cells = s.Cells;
         int width = cells.Width, height = cells.Height, value = Value(cells[x, y]);
         bool[] done = new bool[width * height];
-        var writer = cells.Edit();
+        var writer = new Writer(s, change);
         // where a stretch of a line may start; each stretch is changed in one go and names those above and below it
         var starts = new Stack<(int X, int Y)>([(x, y)]);
         while (starts.TryPop(out var start))
@@ -95,12 +95,12 @@ public static class CellEdits
             for (bool above = false, below = false; Belongs(x, y); x++)
             {
                 done[y * width + x] = true;
-                writer[x, y] = Changed(cells[x, y], change);
+                writer.Change(x, y);
                 Look(y - 1, ref above);
                 Look(y + 1, ref below);
             }
         }
-        return With(s, writer);
+        return writer.Done();
 
         int Value(MapCell cell) => change.Field switch
         {
@@ -130,7 +130,8 @@ public static class CellEdits
         for (int y = area.Top; y <= area.Bottom; y++)
             for (int x = area.Left; x <= area.Right; x++)
                 writer[x, y] = cells[(y - top) * width + x - left];
-        return With(s, writer);
+        var put = writer.Done();
+        return ReferenceEquals(put, s.Cells) ? s : s with { Cells = put };
     }
 
     /// <summary>The part of an area that is on the map; if there is none, its right or bottom is before its left or top.</summary>
@@ -155,9 +156,22 @@ public static class CellEdits
         }
     }
 
-    private static MapState With(MapState s, CellWriter writer)
+    /// <summary>Makes one change to many cells. What is blocked or freed by hand no longer belongs to the water.</summary>
+    private sealed class Writer(MapState s, CellChange change)
     {
-        var cells = writer.Done();
-        return ReferenceEquals(cells, s.Cells) ? s : s with { Cells = cells };
+        private readonly CellWriter cells = s.Cells.Edit();
+        private readonly CellWriter? flooded = change.Field == CellField.Blocked ? s.Flooded?.Edit() : null;
+
+        public void Change(int x, int y)
+        {
+            cells[x, y] = Changed(s.Cells[x, y], change);
+            flooded?[x, y] = default;
+        }
+
+        public MapState Done()
+        {
+            var (now, left) = (cells.Done(), flooded?.Done() ?? s.Flooded);
+            return ReferenceEquals(now, s.Cells) && ReferenceEquals(left, s.Flooded) ? s : s with { Cells = now, Flooded = left };
+        }
     }
 }

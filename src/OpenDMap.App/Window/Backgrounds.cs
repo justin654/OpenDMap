@@ -49,7 +49,7 @@ internal sealed class Backgrounds
         if (await Pick("Change background") is not { } file)
             return;
         window.Layers.Show(MapLayers.Backgrounds);
-        Edit("Change background", s => LayerEdits.Change(s, item, file));
+        Edit("Change background", s => LayerEdits.Change(s.Sky == item ? s with { Sky = null } : s, item, file));
     }
 
     /// <summary>The file chosen. Null if there is none, or if a picture is imported instead.</summary>

@@ -59,7 +59,7 @@ public sealed class WaterWindowTests
         Assert.Empty(b.State.Layers);
         var before = b.State;
         await Pond(b);
-        Assert.Equal("Paint Water", b.Editor.UndoName);
+        Assert.Equal(("Paint Water", "Background added"), (b.Editor.UndoName, b.Hint));
         Assert.Equal(WaterEdits.Flat, Shows(b, 7, 12)); // no map of this client has a picture for it
         Assert.True(b.State.Cells[7, 12].IsBlocked);
         Assert.Single(b.State.Layers);
@@ -67,8 +67,15 @@ public sealed class WaterWindowTests
         Assert.Equal((20m, -10m), (b.Get<NumberBox>("WaterDriftAcross").Value, b.Get<NumberBox>("WaterDriftDown").Value));
         b.Key(Key.Z, Ctrl);
         Assert.Same(before, b.State);
-        Assert.Equal("No background", Tip(b, "WaterDriftAcross"));
+        Assert.Equal("No background", b.Get<TextBlock>("WaterStill").Text);
+        Assert.False(b.Get<Control>("WaterDriftAcross").IsEffectivelyVisible);
 
+        Assert.True(b.Get<CheckBox>("WaterBlocks").IsEffectivelyEnabled);
+        b.Type("PaintStrength", "40");
+        b.Key(Key.Enter);
+        Assert.False(b.Get<CheckBox>("WaterBlocks").IsEffectivelyEnabled);
+        b.Type("PaintStrength", "100");
+        b.Key(Key.Enter);
         b.Key(Key.D5);
         Assert.False(b.Get<CheckBox>("WaterBlocks").IsChecked);
         await Pond(b);
@@ -218,6 +225,30 @@ public sealed class WaterWindowTests
         Assert.NotNull(OwnPictures.WhyNotDelete(b.State, b.State.Own.Single()));
         await Sees(b, 7, 12, Blue);
     });
+
+    [Fact]
+    public Task Before_a_still_background_water_is_solid() => With("mud", async (b, _) =>
+    {
+        b.Key(Key.W);
+        Assert.Equal((255u, 0m, "Stands still"),
+            (Tool(b).Source!.Tint >> 24, b.Get<NumberBox>("WaterClear").Value, b.Get<TextBlock>("WaterStill").Text));
+        await Pond(b);
+        Assert.Equal((255u, 1), (Tint(b) >> 24, b.State.Layers.Length));
+    }, tiny =>
+    {
+        tiny.WithWater();
+        tiny.Write("map/puzzle/mud.pul", WaterFiles.Whole);
+        tiny.Write("map/puzzle/sky.pul", TinyClient.Ground("ani/sky.ani", 20, 14, _ => 0));
+    });
+
+    [Fact]
+    public Task The_list_of_pictures_marks_the_one_in_use() => WithWater(async (b, _) =>
+    {
+        b.Key(Key.W);
+        b.Press("WaterPicture");
+        await Until(() => b.Entries.Length > 0, "the pictures");
+        Assert.Equal("lake 01", ((TextBlock)Assert.Single(b.Entries, e => e.IsChecked).Header!).Text);
+    }, WaterFiles.Lake);
 
     [Fact]
     public Task The_maps_own_water_is_taken() => WithWater(async (b, _) =>

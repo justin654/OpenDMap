@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace OpenDMap.Editing;
 
 public static partial class WaterEdits
@@ -7,41 +9,62 @@ public static partial class WaterEdits
     private const int Size = PaintPlane.Size, Wide = Size + 2 * Blur;
 
     /// <summary>
-    /// The water that the original has already becomes a part of the layer, shores by how clear they are. What is painted there stays.
+    /// The water that the original has already becomes a part of the layer, shores by how clear they are. Below it a hole is left, so that
+    /// it isn't there twice. What is painted there stays.
     /// </summary>
     /// <param name="look">For a map without painted water.</param>
     /// <returns>The same paint if there is nothing more to take.</returns>
     public static GroundPaint Take(GroundPaint paint, GroundPixels pixels, PaintSource look, CancellationToken stop,
         IProgress<double>? progress = null)
     {
-        if (pixels.Water is not { } own)
+        if (pixels.Water is null)
             return paint;
-        int clearest = 255 - (int)(pixels.ColourOf(own.Look) >> 24);
-        return With(paint, PaintTiles.Change(Of(paint, look), PaintTiles.Everywhere, (column, row, tile) =>
+        var holes = new ConcurrentDictionary<(int Column, int Row), PaintPlane>();
+        var water = PaintTiles.Change(Of(paint, look), PaintTiles.Everywhere, (column, row, tile) =>
         {
             using var rented = new RentedBytes(Count);
             var cover = rented.Span;
-            if (!ReadOwn(pixels, column, row, clearest, cover))
+            if (!ReadOwn(pixels, column, row, cover))
                 return tile;
             LeaveLand(paint, column, row, cover);
+            var hole = HoleBelow(cover);
             byte[]? before = WeightsOn(paint, column, row);
             for (int i = 0; i < before?.Length; i++)
                 cover[i] = Math.Max(cover[i], before[i]);
-            return cover.SequenceEqual(before) ? tile : PaintPlane.Of(cover) is { } weight ? new([new(0, weight)]) : null;
-        }, stop, progress));
+            if (cover.SequenceEqual(before))
+                return tile;
+            if (hole is not null)
+                holes[(column, row)] = hole;
+            return PaintPlane.Of(cover) is { } weight ? new([new(0, weight)]) : null;
+        }, stop, progress);
+        var (land, number) = PaintEdits.With(paint, PaintSource.Hole);
+        return With(holes.IsEmpty ? paint : PaintTiles.Change(land, PaintTiles.Everywhere, (column, row, tile) =>
+        {
+            if (!holes.TryGetValue((column, row), out var hole))
+                return tile;
+            using var cover = new RentedBytes(Count);
+            hole.Read(cover.Span);
+            return TileEdits.Put(tile, number, cover.Span);
+        }, stop), water);
+    }
+
+    /// <summary>Only where the water is nearly full: along a soft shore the ground would shine through less than before.</summary>
+    private static PaintPlane? HoleBelow(ReadOnlySpan<byte> cover)
+    {
+        const int from = 192;
+        using var hole = new RentedBytes(Count);
+        for (int i = 0; i < Count; i++)
+            hole.Span[i] = (byte)Math.Clamp((cover[i] - from) * 255 / (255 - from), 0, 255);
+        return PaintPlane.Of(hole.Span);
     }
 
     /// <summary>False if there is none on this tile.</summary>
-    private static bool ReadOwn(GroundPixels pixels, int column, int row, int clearest, Span<byte> cover)
+    private static bool ReadOwn(GroundPixels pixels, int column, int row, Span<byte> cover)
     {
-        using var rented = new RentedBytes(Wide * Wide);
-        var around = rented.Span;
-        pixels.OriginalAlpha(column * Size - Blur, row * Size - Blur, Wide, Wide, around);
-        foreach (ref byte one in around)
-            one = MapWater.IsClear(one) ? (byte)Math.Min(255, 2 * 255 * (255 - one) / clearest) : (byte)0;
-        if (!around.ContainsAnyExcept((byte)0))
+        using var around = new RentedBytes(Wide * Wide);
+        if (!pixels.OwnWater(column * Size - Blur, row * Size - Blur, Wide, Wide, around.Span))
             return false;
-        Soften(around, cover);
+        Soften(around.Span, cover);
         return true;
     }
 

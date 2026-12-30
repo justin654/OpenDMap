@@ -125,7 +125,7 @@ public sealed partial class TextureLibrary
     }
 
     /// <summary>"mud 08" for .../mud/pic008.dds, so that searching for the name finds it.</summary>
-    private static string FamilyName(string path)
+    public static string FamilyName(string path)
     {
         string[] parts = path.Split('/');
         string file = Path.GetFileNameWithoutExtension(path), folder = parts.Length > 1 ? parts[^2] : "";

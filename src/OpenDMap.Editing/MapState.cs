@@ -38,6 +38,10 @@ public sealed record MapState
     public GroundPaint? Paint { get; init; }
     /// <summary>The cells that only the painted water blocks. They are free again when it goes.</summary>
     public CellGrid? Flooded { get; init; }
+    /// <summary>
+    /// The background that came with the first water. A project doesn't keep it, so after opening it is one like the others.
+    /// </summary>
+    public int? Sky { get; init; }
     /// <summary>What was imported, the oldest first. The files are in <see cref="MapProject.Files"/>.</summary>
     public ImmutableArray<OwnThing> Own { get; init; } = [];
     /// <summary>The open client sorts lying pictures instead of drawing them in the file's order. Never written to a file.</summary>

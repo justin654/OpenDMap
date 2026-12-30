@@ -1,3 +1,4 @@
+using OpenDMap.Client;
 using OpenDMap.Formats;
 
 namespace OpenDMap.Editing;
@@ -22,18 +23,38 @@ public static class WaterSky
         if (HasBackground(s) || Files.FirstOrDefault(pixels.Files.Has) is not { } sky)
             return s;
         var land = s.Paint is { } paint ? paint with { Water = null } : null;
-        return !pixels.Base.HasPieces || colours().AreWhole(land) ? LayerEdits.Add(s, sky) : s;
+        if (pixels.Base.HasPieces && !colours().AreWhole(land))
+            return s;
+        s = LayerEdits.Add(s, sky);
+        return s with { Sky = Behind(s).First().Item };
     }
+
+    /// <summary>When the last water goes, what came with the first goes too.</summary>
+    internal static MapState Remove(MapState s) =>
+        s.Sky is { } sky && s.Paint?.Water is null ? LayerEdits.Delete(s, sky) with { Sky = null } : s;
 
     /// <summary>The one that gives the water its movement: the nearest behind it that drifts or is made for it.</summary>
     /// <param name="read">Null for what can't be read.</param>
-    public static (int Item, PieceGround Ground)? Of(MapState s, Func<string, PieceGround?> read) =>
-        LayerEdits.Rows(s).TakeWhile(row => row != LayerOrder.Ground).Where(row => row >= 0).Reverse()
-            .SelectMany(row => s.Layers[row].Items.Reverse())
-            .Select(p => p.Thing is BackgroundObject { File.Value: var file } && read(file) is { } ground
-                && (ground.RollX != 0 || ground.RollY != 0 || Is(file)) ? (p.Id, ground) : ((int, PieceGround)?)null)
-            .FirstOrDefault(found => found is not null);
+    public static (int Item, PieceGround Ground)? Of(MapState s, Func<string, PieceGround?> read) => Behind(s)
+        .Select(b => read(b.File) is { } ground && Moves(b.File, ground) ? (b.Item, ground) : ((int, PieceGround)?)null)
+        .FirstOrDefault(found => found is not null);
 
-    public static bool HasBackground(MapState s) => LayerEdits.Rows(s).TakeWhile(row => row != LayerOrder.Ground)
-        .Any(row => row >= 0 && s.Layers[row].Items.Any(p => p.Thing is BackgroundObject));
+    public static bool HasBackground(MapState s) => Behind(s).Any();
+
+    /// <summary>
+    /// What is seen through water would be a part of the picture, such as rocks or stars, and not a sky. The clients' water isn't
+    /// see-through on such maps.
+    /// </summary>
+    public static bool IsScenery(MapState s, GameFiles files) =>
+        Behind(s).FirstOrDefault().File is { } file && Read(files, file) is { } ground && !Moves(file, ground);
+
+    internal static PieceGround? Read(GameFiles files, string path) => Library.Try(() => files.ReadGround(path) as PieceGround);
+
+    private static bool Moves(string file, PieceGround ground) => ground.RollX != 0 || ground.RollY != 0 || Is(file);
+
+    /// <summary>The backgrounds behind the ground, the nearest first.</summary>
+    internal static IEnumerable<(int Item, MapLayer Layer, string File)> Behind(MapState s) =>
+        LayerEdits.Rows(s).TakeWhile(row => row != LayerOrder.Ground).Where(row => row >= 0).Reverse()
+            .SelectMany(row => s.Layers[row].Items.Reverse().Where(p => p.Thing is BackgroundObject)
+                .Select(p => (p.Id, s.Layers[row].Info, ((BackgroundObject)p.Thing).File.Value)));
 }

@@ -9,7 +9,7 @@ namespace OpenDMap.Editing;
 /// The one place that says how paint looks, for drawing and for writing. Blue, green, red, alpha; the colours are not multiplied by the
 /// alpha. Any thread may use it.
 /// </summary>
-public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase ground)
+public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, PaintBase ground)
 {
     private const int Size = PaintPlane.Size, Count = PaintPlane.Count;
     /// <summary>
@@ -35,37 +35,10 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
     private readonly Ground own = new(ground.File, ground.Stamp.PieceSize, files);
     private readonly ConcurrentDictionary<string, Ground?> others = new();
     private readonly StretchedPictures stretched = new(files, pictures);
-    private readonly Lazy<MapWater?> water = new(() => Library.Try(() => MapWater.Of(ground, files, pictures)));
-    private GroundPixels? whole, onlyLand, onlyWater;
 
     public GameFiles Files => files;
     public PaintBase Base => ground;
-    /// <summary>What a <see cref="Part"/> was made from, or this itself.</summary>
-    public GroundPixels Whole => whole ?? this;
-    /// <summary>The water that is in the original ground, or null if it has none. Slow the first time.</summary>
-    public MapWater? Water => water.Value;
-
-    /// <summary>
-    /// The ground without its own water, or only that. Shores count as land, since they are pieces that hold both.
-    /// </summary>
-    public GroundPixels Part(bool wet) => wet ? onlyWater ??= Only(true) : Water is null ? this : onlyLand ??= Only(false);
-
-    private GroundPixels Only(bool wet) =>
-        new(files, pictures, ground.Only(piece => Water?.Pieces.Contains(piece) == true == wet)) { whole = this };
-
-    /// <summary>The mean colour of a water and its alpha, as 0xAARRGGBB.</summary>
-    public uint ColourOf(PaintSource water) => water.Tint != 0 ? water.Tint
-        : water.Paths is [var first, ..] && pictures.Get(first) is { } picture ? PictureMix.MeanOf(picture) : WaterEdits.Flat.Tint;
-
-    /// <summary>The alpha of the original in an area, which may reach beyond it.</summary>
-    internal void OriginalAlpha(int left, int top, int width, int height, Span<byte> to)
-    {
-        using var colours = new RentedBytes(width * height * 4);
-        Original(own, new(left, top, width, height, 0, colours.Span));
-        for (int i = 0; i < width * height; i++)
-            to[i] = colours.Span[i * 4 + 3];
-    }
-
+    internal PixelCache Pictures => pictures;
     /// <summary>Goes up when a picture is left out only because another program has it open.</summary>
     public int Held => pictures.Held;
 
@@ -103,31 +76,6 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
             Show(paint.Sources[only.Source], target);
         else
             Mix(paint, tile, column, row, target);
-    }
-
-    /// <param name="target">Has the ground already.</param>
-    private void LayWater(PaintSource water, PaintPlane plane, Target target)
-    {
-        if (ReferenceEquals(plane, PaintPlane.Full))
-        {
-            WaterPixels.Draw(pictures, water, target);
-            return;
-        }
-        int count = target.Width * target.Height;
-        using var colours = new RentedBytes(count * 4);
-        using var weight = new RentedBytes(Count);
-        plane.Read(weight.Span);
-        Means(weight.Span, target.Halves);
-        WaterPixels.Draw(pictures, water, new(target.Left, target.Top, target.Width, target.Height, target.Halves, colours.Span));
-        int[] sums = ArrayPool<int>.Shared.Rent(count * 4);
-        sums.AsSpan(0, count * 4).Clear();
-        var share = weight.Span[..count];
-        Add(colours.Span, share, sums);
-        foreach (ref byte one in share)
-            one = (byte)(255 - one);
-        Add(target.Pixels, share, sums);
-        Divide(sums.AsSpan(0, count * 4), target.Pixels);
-        ArrayPool<int>.Shared.Return(sums);
     }
 
     private void Mix(GroundPaint paint, PaintTile tile, int column, int row, Target target)
@@ -307,6 +255,8 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
                 else if (PieceAt(of, x, y, to.Halves) is { } picture)
                     PictureMix.Scale(picture, new(0, 0, picture.Width, picture.Height),
                         new(x * size, y * size, (x + 1) * size, (y + 1) * size), (picture.Width, picture.Height), to);
+        if (shoreTiles.Count > 0 && ReferenceEquals(of, own))
+            Separate(whole!.Water!, to);
     }
 
     private void DrawBlock(PaintedPart[] parts, Ground of, int column, int row, Target to)
@@ -391,14 +341,6 @@ public sealed class GroundPixels(GameFiles files, PixelCache pictures, PaintBase
         if (top < 0)
             return PaintSource.Hole;
         return own.PathOf(top) is { } path ? new(PaintKind.Texture, [path]) : null;
-    }
-
-    /// <summary>Shores are pieces of their own, which hold land and water.</summary>
-    private bool IsClearHere(int x, int y)
-    {
-        byte[] tile = new byte[Count * 4];
-        Tile(null, x / Size, y / Size, tile);
-        return MapWater.IsClear(tile[AlphaAt(x, y)]);
     }
 
     /// <summary>A picture of it isn't there or is damaged; it is drawn magenta.</summary>

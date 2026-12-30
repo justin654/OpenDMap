@@ -12,6 +12,7 @@ public static partial class GroundBaker
         int size = ground.Stamp.PieceSize, inTile = PaintPlane.Size / size, solid = 0, soft = 0, marks = 0;
         bool[] painted = new bool[ground.File.Columns * ground.File.Rows];
         var repeats = new ConcurrentDictionary<(int Cover, string, int, int), byte>();
+        var pictures = files is null ? null : new PixelCache(files);
         ParallelWork.Run(TilesOf(paint), Environment.ProcessorCount, () => new byte[PaintPlane.Count], (at, weights) =>
         {
             Span<int> covers = stackalloc int[inTile * inTile], wet = stackalloc int[inTile * inTile];
@@ -50,7 +51,8 @@ public static partial class GroundBaker
         return (kept + repeats.Count + solid + soft, (repeats.Count - water + solid) * (128L + size * size / 2)
             + (water + soft) * (128L + size * size) + marks * (long)WaterMarks.BytesFor(size));
 
-        bool IsThere(int x, int y) => ground.File is PieceGround of ? of.Pieces[y * of.Columns + x] != PieceGround.Empty
+        bool IsThere(int x, int y) => ground.File is PieceGround of ? of.Pieces[y * of.Columns + x] is not PieceGround.Empty and var piece
+                && (pictures is null || files!.Frames(of.Ani.Value, $"Puzzle{piece}") is [var first, ..] && pictures.Find(first).Opaque)
             : CornerPaint.FirstBits(CornerPaint.Block(((PaintedGround)ground.File).Blocks[y * ground.File.Columns + x], paint, x, y,
                 _ => 0)) == AllCorners;
     }

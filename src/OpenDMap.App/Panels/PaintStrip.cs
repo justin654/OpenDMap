@@ -86,6 +86,7 @@ public sealed class PaintStrip : ToolStrip
     private bool Stamps => Settings.PaintShape == PaintShape.Stamp;
     private bool IsWater => tool?.Source is { Kind: PaintKind.Water };
     public bool HasBlocks => IsWater && !Stamps;
+    public string? WhyNotBlock => Settings.PaintStrength < PaintTool.LeastBlocking ? $"Strength is below {PaintTool.LeastBlocking}" : null;
     public bool HasFine => tool?.Blended == true && !Stamps && !IsWater;
     /// <summary>Only a stamp from a map has more than a picture.</summary>
     public bool HasTicks => Stamps && tool?.Pick?.FromMap == true;

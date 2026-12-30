@@ -80,14 +80,15 @@ internal sealed class WindowActs
         Tick(paint.Cells, 6);
         Tick(paint.Things, 7);
         Number(paint.Blocks, "Block", () => Paints() && paint.HasBlocks, () => paint.Blocks.IsChecked = paint.Blocks.IsChecked != true, 5,
-            () => paint.Blocks.IsChecked == true);
+            () => paint.Blocks.IsChecked == true, () => paint.WhyNotBlock);
 
         bool Paints() => window.Open?.Tools.Kind == ToolKind.Paint;
         void Tick(CheckBox box, int key) =>
             Number(box, (string)box.Content!, () => Paints() && paint.HasTicks, () => box.IsChecked = box.IsChecked != true, key,
                 () => box.IsChecked == true);
-        void Number(Control control, string name, Func<bool> fits, Action action, int key, Func<bool>? isOn = null) =>
-            acts.Add(control, "Tools", name, () => fits() ? window.Slow.Runs ? ActList.StillBusy : null : "", action,
+        void Number(Control control, string name, Func<bool> fits, Action action, int key, Func<bool>? isOn = null,
+            Func<string?>? whyNot = null) =>
+            acts.Add(control, "Tools", name, () => !fits() ? "" : window.Slow.Runs ? ActList.StillBusy : whyNot?.Invoke(), action,
                 $"D{key} NumPad{key}", isOn: isOn);
     }
 

@@ -29,6 +29,7 @@ public sealed class OpenMap : IDisposable
     private bool lookingAgain;
     private readonly CancellationTokenSource closing = new();
     private Task<GroundColours>? colours;
+    private (ImmutableArray<PlacedLayer> Layers, WaterBehind? Water, bool Scenery) behind;
 
     /// <summary>The row of the client's list it belongs to. Null for a map the client doesn't have.</summary>
     public MapItem? Item { get; set; }
@@ -41,6 +42,10 @@ public sealed class OpenMap : IDisposable
     /// </summary>
     public GroundPixels? Pixels => Scene.Pixels;
     public PaintBase? Ground => Pixels?.Base;
+    /// <summary>The client's water that shows through the holes of the ground, or null.</summary>
+    public WaterBehind? WaterBehind => Behind().Water;
+    /// <summary>A still picture lies behind the ground.</summary>
+    public bool HasScenery => Behind().Scenery;
     /// <summary>For the lists of the window, with the pictures of the project.</summary>
     public Thumbnails Thumbnails { get; }
     public HitTester Hits { get; }
@@ -83,7 +88,7 @@ public sealed class OpenMap : IDisposable
         Tools = new(Editor, Hits);
         Moves = AnyMoves(Scene);
         MakeFrame();
-        _ = Pixels?.Water; // slow the first time, and the window asks for it
+        _ = (Pixels?.Water, WaterBehind); // slow the first time, and the window asks for them
         pictures.Loaded += () => PictureLoaded?.Invoke();
         painter.Loaded += () => PictureLoaded?.Invoke();
         Editor.Changed += OnEdited;
@@ -92,6 +97,13 @@ public sealed class OpenMap : IDisposable
         updater.Ready += scene => Dispatcher.UIThread.Post(() => Arrived(scene));
         updater.Failed += e => Dispatcher.UIThread.Post(() => GiveUp(e));
         LookAgain();
+    }
+
+    private (ImmutableArray<PlacedLayer> Layers, WaterBehind? Water, bool Scenery) Behind()
+    {
+        if (Pixels is { } pixels && behind.Layers != State.Layers)
+            behind = (State.Layers, WaterBehind.Of(State, pixels, Scene.PieceSize), WaterSky.IsScenery(State, Files));
+        return behind;
     }
 
     /// <summary>Tries again a moment later if another program had a file open.</summary>

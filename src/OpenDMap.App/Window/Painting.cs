@@ -25,6 +25,7 @@ internal sealed class Painting
     private (PaintSource Look, OwnThing? Own)? wet;
     private GroundPick? pick;
     private GroundPaint? painted;
+    private int? sky;
 
     public Painting(PaintStrip strip, TexturePanel panel, SlowWork slow)
     {
@@ -48,8 +49,8 @@ internal sealed class Painting
     /// <summary>The tool paints water: a stamp has its own.</summary>
     public bool PaintsWater => IsWater && strip.Settings.PaintShape != PaintShape.Stamp;
     /// <summary>What the water of the map looks like, or will when there is some.</summary>
-    public PaintSource Water => map?.State.Paint?.Water?.Sources[0] ?? wet?.Look ?? map?.Pixels?.Water?.Look
-        ?? (panel.Textures?.Waters is [var first, ..] ? new(PaintKind.Water, [first]) : WaterEdits.Flat);
+    public PaintSource Water => map?.State.Paint?.Water?.Sources[0] ?? wet?.Look ?? map?.Pixels?.Water?.Look ?? map?.WaterBehind?.Look
+        ?? NewWater();
 
     /// <summary>Paint was the tool when the last map was closed.</summary>
     public bool InHand { get; private set; }
@@ -77,6 +78,12 @@ internal sealed class Painting
         }
     }
 
+    private PaintSource NewWater()
+    {
+        var look = panel.Textures?.Waters is [var first, ..] ? new(PaintKind.Water, [first]) : WaterEdits.Flat;
+        return map is { HasScenery: true, Pixels: { } pixels } ? look with { Tint = 0xFF000000 | pixels.ColourOf(look) } : look;
+    }
+
     private void Connect(OpenMap to)
     {
         var tool = to.Tools.Paint;
@@ -87,7 +94,7 @@ internal sealed class Painting
             name = "";
             own = null;
         }
-        painted = to.State.Paint;
+        (painted, sky) = (to.State.Paint, to.State.Sky);
         GiveSource(to.Tools);
         if (pick is not null)
         {
@@ -125,7 +132,7 @@ internal sealed class Painting
         var (opened, tool) = (map!, map!.Tools.Paint);
         if (ReferenceEquals(tool.Pixels, opened.Pixels) && panel.Ground == opened.Ground)
             return;
-        tool.Pixels = opened.Pixels;
+        (tool.Pixels, tool.Behind) = (opened.Pixels, opened.WaterBehind);
         panel.Ground = opened.Ground;
         tool.Colours = opened.Ground is null ? null : stop => opened.Colours().WaitAsync(stop).GetAwaiter().GetResult();
         GiveSource(opened.Tools);
@@ -139,6 +146,10 @@ internal sealed class Painting
         if (editor.Busy)
             return; // a stroke is still going on
         panel.Map = map.State;
+        map.Tools.Paint.Behind = map.WaterBehind;
+        if (map.State.Sky is { } added && added != sky)
+            Refused?.Invoke("Background added");
+        sky = map.State.Sky;
         if (ReferenceEquals(painted, map.State.Paint))
             return;
         painted = map.State.Paint;

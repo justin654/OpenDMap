@@ -66,6 +66,25 @@ public class WaterCellTests : PaintToolTestBase
     }
 
     [Fact]
+    public void Cells_blocked_by_hand_under_water_stay_blocked_without_it()
+    {
+        OpenWater();
+        tool.Size = 6;
+        Drag(At(400, 400));
+        var (x, y) = CellAt(At(400, 400));
+        var flooded = editor.State.Flooded;
+        editor.Apply("Height", s => CellEdits.Set(s, [(x, y)], new(CellField.Height, 5)));
+        Assert.Same(flooded, editor.State.Flooded);
+        editor.Apply("Block", s => CellEdits.Area(s, new(x, y, x, y), new(CellField.Blocked, 1)));
+        foreach (int blocked in (int[])[0, 1])
+            editor.Apply("Cell", s => CellEdits.Set(s, [(x - 1, y)], new(CellField.Blocked, blocked)));
+        tool.Size = 10;
+        Drag(At(400, 400, right: true));
+        Assert.Null(Paint?.Water);
+        Assert.Equal((true, true, false), (IsBlocked(x, y), IsBlocked(x - 1, y), IsBlocked(x + 1, y)));
+    }
+
+    [Fact]
     public void Without_the_tick_nothing_is_blocked()
     {
         OpenWater();
@@ -106,6 +125,37 @@ public class WaterCellTests : PaintToolTestBase
         editor.Apply("Delete background", Bare);
         Drag(At(700, 300));
         Assert.Empty(Backgrounds());
+    }
+
+    [Fact]
+    public void It_goes_with_the_last_water()
+    {
+        OpenWater(WaterFiles.Whole, Bare);
+        tool.Size = 3;
+        Drag(At(400, 400));
+        Drag(At(700, 400));
+        tool.Size = 5;
+        Drag(At(400, 400, right: true));
+        Assert.Equal([WaterFiles.Sky], Backgrounds());
+        Drag(At(700, 400, right: true));
+        Assert.Empty(Backgrounds());
+
+        OpenWater();
+        Drag(At(400, 400));
+        tool.Size = 9;
+        Drag(At(400, 400, right: true));
+        Assert.Equal(["map/puzzle/sky.pul"], Backgrounds());
+    }
+
+    [Theory, InlineData(PaintTool.LeastBlocking, true), InlineData(PaintTool.LeastBlocking - 1, false)]
+    public void Weak_water_blocks_nothing(int strength, bool blocks)
+    {
+        OpenWater();
+        tool.Strength = strength;
+        Drag(At(400, 400));
+        Drag(At(400, 400));
+        var (x, y) = CellAt(At(400, 400));
+        Assert.Equal(blocks, IsBlocked(x, y));
     }
 
     [Fact]

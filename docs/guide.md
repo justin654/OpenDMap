@@ -56,12 +56,17 @@ Paint changes only what is seen. Cells stay blocked or free as they are, except 
 
 1. Take **Water** (W) and drag with **Brush**. The shore is as soft as **Soft edge** says.
 2. The water moves, and nobody can walk on it. Untick **Block** above the map to leave the cells as they are. A map without a
-   background gets a sky, which moves behind the water.
+   background gets a sky, which moves behind the water and goes with the last of it.
 
 The land below stays: the right button brings it back.
 
-- Water that is part of the picture: click it with **Fill**, then go along its bank with a small **Brush**.
-- Water that the map has already: press **Take map's water** in **Layers**, and it is like water you have painted.
+- Water that is part of the picture: click its bright part with **Fill**, then go along its bank with a small **Brush**. Water in the
+  shade needs a click of its own, with **Alike** at about 10. If the water runs over the bank, undo it and lower **Alike**.
+- Water that the map has already: press **Take map's water** in **Layers**, and it is like water you have painted. Then the right
+  button makes a hole in it.
+- In maps of the newest clients the water is a background below holes in the ground. New water gets its colour. To make it smaller,
+  paint land over it. In **Layers** it has an eye of its own.
+- In front of a background that stands still the water is solid and stands still too. **Clear** lets the background through.
 
 A click on **Water** in the panel **Layers** shows its **Colour**, its **Picture**, how **Clear** it is and its **Drift**. All water of
 a map looks the same. The eye hides it.
