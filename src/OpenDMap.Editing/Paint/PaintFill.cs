@@ -24,7 +24,10 @@ public static partial class PaintFill
     private const int Size = PaintPlane.Size, Count = PaintPlane.Count, Square = GroundColours.Square, InTile = GroundColours.InTile;
     private const int Apart = Size / (PaintedGround.Corners - 1);
 
-    /// <summary>Where the original was brought back over painted corners it is a source of its own, see <see cref="IsOwn"/>.</summary>
+    /// <summary>
+    /// Where the original was brought back over painted corners it is a source of its own, see <see cref="IsOwn"/>. Several waters are
+    /// together against the land.
+    /// </summary>
     internal static TopPaint Strongest(GroundPaint paint, int x, int y)
     {
         int most = 0, rest = 255, source = -1;
@@ -40,7 +43,8 @@ public static partial class PaintFill
                 source = part.Source;
             }
         }
-        if (most > rest)
+        bool water = source >= 0 && paint.Sources[source].Kind == PaintKind.Water;
+        if (water ? rest < 128 : most > rest)
             return new(source, GroundPaint.NotPainted);
         return new(-1, paint.Under.Blended ? StrongestCorner(paint, x, y) : GroundPaint.NotPainted);
     }

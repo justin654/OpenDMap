@@ -23,6 +23,8 @@ internal sealed class Painting
     private bool alone;
     /// <summary>The water that was chosen on this map. There may be none like it yet.</summary>
     private (PaintSource Look, OwnThing? Own)? wet;
+    /// <summary>The water that was given another look on this map. Undo can't tell it from others where two became alike.</summary>
+    private readonly List<(GroundPaint? Before, PaintSource From, GroundPaint? After, PaintSource To)> looks = [];
     private GroundPick? pick;
     private GroundPaint? painted;
     private int? sky;
@@ -67,6 +69,7 @@ internal sealed class Painting
             }
             map = value;
             wet = null;
+            looks.Clear();
             panel.Map = value?.State;
             if (value is not null)
                 Connect(value);
@@ -152,7 +155,9 @@ internal sealed class Painting
         sky = map.State.Sky;
         if (ReferenceEquals(painted, map.State.Paint))
             return;
-        FollowWater(painted?.Water, map.State.Paint?.Water);
+        if (IsWater && wet is null && WaterEdits.LooksOn(painted) is [var first, ..])
+            wet = Chosen(first); // it may have been erased just now
+        FollowWater(painted, map.State.Paint);
         painted = map.State.Paint;
         if (IsWater)
         {
@@ -166,10 +171,23 @@ internal sealed class Painting
     /// <summary>The water in the hand looks different now, perhaps by Undo, and stays in the hand.</summary>
     private void FollowWater(GroundPaint? before, GroundPaint? now)
     {
-        if (wet is { } hand && before?.Sources.IndexOf(hand.Look) is >= 0 and var number && number < now?.Sources.Length
-            && !now.Sources.Contains(hand.Look))
-            wet = Chosen(now.Sources[number]);
+        if (wet is not { } hand)
+            return;
+        foreach (var (old, from, changed, to) in looks)
+        {
+            if (hand.Look == to && ReferenceEquals(before, changed) && ReferenceEquals(now, old))
+                wet = Chosen(from);
+            else if (hand.Look == from && ReferenceEquals(before, old) && ReferenceEquals(now, changed))
+                wet = Chosen(to);
+        }
+        if (wet?.Look == hand.Look && (before?.Water, now?.Water) is ({ } last, { } water) && IsSame(last, water)
+            && last.Sources.IndexOf(hand.Look) is >= 0 and var number && number < water.Sources.Length
+            && !water.Sources.Contains(hand.Look))
+            wet = Chosen(water.Sources[number]);
     }
+
+    /// <summary>One came from the other. When all is erased the numbers of the looks start again.</summary>
+    private static bool IsSame(GroundPaint water, GroundPaint later) => water.Tiles.Any(row => later.Tiles.Contains(row));
 
     private (PaintSource, OwnThing?) Chosen(PaintSource look) =>
         (look, map?.State.Own.FirstOrDefault(t => t.Kind == OwnKind.Texture && t.Files.SequenceEqual(look.Paths)));
@@ -244,6 +262,13 @@ internal sealed class Painting
     {
         wet = Chosen(look);
         Refresh();
+    }
+
+    /// <summary>All the water with one look got another one.</summary>
+    public void LookChanged(GroundPaint? before, PaintSource from, PaintSource to)
+    {
+        looks.Add((before, from, map!.State.Paint, to));
+        LikeWater(to);
     }
 
     private void TakeBrush()

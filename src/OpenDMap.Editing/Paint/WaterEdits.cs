@@ -78,7 +78,8 @@ public static partial class WaterEdits
         paint.Water is { } water && PaintFill.Strongest(water, (int)x, (int)y).Source is >= 0 and var source ? water.Sources[source] : null;
 
     /// <summary>
-    /// Water over what <see cref="PaintFill.Pixels"/> finds; other water that is there gets this look. Null if there is nothing to fill.
+    /// Water over the land that <see cref="PaintFill.Pixels"/> finds, or this look for the water that is at this ground pixel. Null if
+    /// there is nothing to fill.
     /// </summary>
     public static GroundPaint? Fill(GroundPaint paint, PaintSource look, GroundColours colours, double x, double y, FillOptions options,
         CancellationToken stop)
@@ -96,7 +97,7 @@ public static partial class WaterEdits
                 return tile;
             using var cover = new RentedBytes(Count);
             weight.Read(cover.Span);
-            return TileEdits.Put(tile, own, cover.Span);
+            return TileEdits.Replace(tile, -1, own, cover.Span); // a pond that the fill goes around stays as it is
         }, stop));
     }
 

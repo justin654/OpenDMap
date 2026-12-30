@@ -47,7 +47,9 @@ internal sealed class Waters
         var layer = map.State.Layers.FirstOrDefault(l => l.Items.Any(i => i.Id == behind?.Item))?.Info;
         string? still = behind is not null ? null : WaterSky.HasBackground(map.State) ? "Stands still" : "No background";
         panel.Water.Take.IsVisible = WhyNotTake() is null;
-        panel.Water.Show(new(look, UsualOf(map, look), NameOf(look), layer, behind?.Ground, still, LooksIn(map, look)), map.Thumbnails);
+        var all = LooksIn(map, look);
+        panel.Water.Show(new(look, UsualOf(map, look), NameOf(look), layer, behind?.Ground, still, all,
+            all.IndexOf(all.First(one => one.Look == look))), map.Thumbnails);
     }
 
     private ImmutableArray<WaterLook> LooksIn(OpenMap map, PaintSource inHand)
@@ -112,7 +114,7 @@ internal sealed class Waters
         if (ended?.Edit is not { IsOpen: true } edit)
             return;
         edit.Commit();
-        window.Painting.LikeWater(ended.To!);
+        window.Painting.LookChanged(ended.Before, ended.From, ended.To!);
     }
 
     private void ShowPictures()

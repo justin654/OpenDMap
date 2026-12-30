@@ -189,6 +189,60 @@ public class WaterTests : PaintToolTestBase
         }
     }
 
+    [Theory, InlineData("mud", true), InlineData("mud", false), InlineData("blend", true), InlineData("blend", false)]
+    public void A_fill_of_the_land_leaves_a_pond_in_it_as_it_was(string map, bool painted)
+    {
+        OpenWater(map, ground: map == "mud" ? WaterFiles.Whole : null);
+        if (painted)
+        {
+            TakeEarth();
+            tool.Size = 60;
+            Drag(At(384, 384));
+        }
+        Take(Red, "Water");
+        (tool.Size, tool.Soft) = (5, 50);
+        Drag(At(384, 384));
+        var pond = RedParts();
+        TakeWater();
+        (tool.Shape, tool.Alike) = (PaintShape.Fill, 100);
+        Drag(At(384, 100));
+        Assert.Equal("Fill Water", editor.UndoName);
+        Assert.True(IsWet(384, 100));
+        Assert.Equal(pond, RedParts());
+        Assert.Equal(RedPixel, Seen(384, 384));
+
+        byte[][] RedParts()
+        {
+            var water = Paint!.Water!;
+            return [.. water.Tiles.SelectMany(row => row).SelectMany(tile => tile?.Parts ?? []).Where(p => water.Sources[p.Source] == Red)
+                .Select(p => PaintFixture.Raw(p.Weight))];
+        }
+    }
+
+    [Fact]
+    public void Two_weak_waters_over_each_other_are_water()
+    {
+        OpenWater();
+        (tool.Size, tool.Soft, tool.Strength) = (6, 0, 50);
+        Drag(At(384, 384));
+        Take(Red, "Water");
+        tool.Strength = 30;
+        Drag(At(384, 384));
+        var both = Paint;
+        TakeEarth();
+        tool.TakeAt(At(384, 384));
+        Assert.Equal(WaterFiles.Look, tool.Source);
+        (tool.Shape, tool.Strength) = (PaintShape.Fill, 100);
+        Drag(At(384, 384, right: true));
+        Assert.Equal([Red], WaterEdits.LooksOn(Paint));
+        editor.Undo();
+        Assert.Same(both, Paint);
+        tool.Source = Red;
+        Drag(At(384, 384));
+        Assert.Equal([Red], WaterEdits.LooksOn(Paint));
+        Assert.Empty(refused);
+    }
+
     [Fact]
     public void Another_look_changes_only_the_water_that_has_the_old_one()
     {

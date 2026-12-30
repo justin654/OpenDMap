@@ -19,6 +19,8 @@ internal sealed partial record PaintFile(byte[] Head, byte[] Tiles, byte[]? Corn
     /// <summary>Without the sources that the paint doesn't use. The same object if it uses them all.</summary>
     public static GroundPaint OnlyUsed(GroundPaint paint)
     {
+        if (paint.Water is { } water && OnlyUsed(water) is var less && !ReferenceEquals(less, water))
+            paint = paint with { Water = less };
         bool[] used = new bool[paint.Sources.Length];
         foreach (var part in paint.Tiles.Distinct().SelectMany(r => r).OfType<PaintTile>().SelectMany(t => t.Parts))
             used[part.Source] = true;

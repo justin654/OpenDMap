@@ -19,8 +19,9 @@ internal sealed record WaterLook(PaintSource Look, string Name, uint Colour);
 /// <param name="Name">Of its picture.</param>
 /// <param name="Still">Why the drift can't be changed.</param>
 /// <param name="All">The water of the map, and the one in the hand.</param>
+/// <param name="Hand">Its place in <paramref name="All"/>.</param>
 internal sealed record WaterView(PaintSource Look, uint Usual, string Name, MapLayer? Layer, PieceGround? Behind, string? Still,
-    ImmutableArray<WaterLook> All)
+    ImmutableArray<WaterLook> All, int Hand)
 {
     public uint Colour => Look.Tint != 0 ? Look.Tint : Usual;
 }
@@ -129,7 +130,7 @@ internal sealed class WaterNumbers : Border
             var button = (Button)buttons[i];
             var sample = (Border)button.Content!;
             sample.Background = new SolidColorBrush(0xFF000000 | look.Colour);
-            sample.BorderBrush = look.Look == now.Look ? Colours.Accent : Colours.Edge;
+            sample.BorderBrush = i == now.Hand ? Colours.Accent : Colours.Edge;
             ToolTip.SetTip(button, look.Name);
         }
     }
@@ -203,8 +204,8 @@ internal sealed class WaterNumbers : Border
     private void Change(string step, uint colour)
     {
         var look = shown!.Look with { Tint = colour == shown.Usual && !shown.Look.Paths.IsEmpty ? 0 : colour };
-        var all = shown.All.Select(l => l.Look == shown.Look ? l with { Look = look, Colour = colour } : l);
-        Show(shown with { Look = look, All = [.. all] }, pictured.From);
+        var all = shown.All.SetItem(shown.Hand, shown.All[shown.Hand] with { Look = look, Colour = colour });
+        Show(shown with { Look = look, All = all }, pictured.From);
         LookChanged?.Invoke(step, look);
     }
 

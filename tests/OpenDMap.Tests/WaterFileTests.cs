@@ -54,6 +54,23 @@ public sealed class WaterFileTests : PaintedProjectTestBase
     }
 
     [Fact]
+    public void A_look_without_water_is_not_saved_and_not_missed()
+    {
+        using var tiny = TinyClient.WithGrounds(TinyKind.Json);
+        var project = Watered(tiny);
+        PaintSource gone = new(PaintKind.Water, ["data/map/puzzle/gone.tga"]);
+        Set(project, s => s with { Paint = WaterFiles.TwoLooks(s.Paint!, gone) });
+        Set(project, s => s with { Paint = WaterEdits.WithLook(s.Paint!, gone, WaterFiles.Look) });
+        var paint = project.Editor.State.Paint!;
+        Assert.Contains(gone, paint.Water!.Sources);
+        Assert.Equal([WaterFiles.Look], PaintFile.OnlyUsed(paint).Water!.Sources);
+        project.Save(PathOf("a.odmap"));
+        var again = Opened(PathOf("a.odmap"), No).Editor.State.Paint!;
+        Assert.Equal([WaterFiles.Look], again.Water!.Sources);
+        Assert.Same(again, PaintFile.OnlyUsed(again));
+    }
+
+    [Fact]
     public void Only_a_project_with_water_needs_the_newest_program()
     {
         using var tiny = TinyClient.WithGrounds(TinyKind.Json);
