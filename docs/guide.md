@@ -18,7 +18,7 @@ A click on the small map goes there. Below it are a slider and a box for the zoo
 
 **Paint**, **Objects** and **Cells**, at the top right, are three workspaces (Ctrl+1, Ctrl+2, Ctrl+3). Each has the panels for its
 work and gives you the tool of it that you used last. **Objects** shows the library and what is selected, **Paint** the textures,
-**Cells** leaves the most room for the map.
+**Cells** leaves the most room for the map. A tool taken by its button or key brings its workspace along, and the map keeps its size.
 
 - Click the name of a panel to fold it, and again to open it. Where several share a place, that brings one to the front, and the
   small arrow before them folds them.
@@ -43,7 +43,7 @@ arrangement back.
 The right button brings the original ground back. **Size** is in cells, **Soft edge** and **Strength** in percent. Type a number, drag
 its slider, or drag its name to the left or right, with Shift in steps of ten. A double click on the name brings back the usual number.
 
-- **Area** paints a rectangle, **Fill** all ground of the same colour that touches. **Alike** says how much the colour may differ,
+- **Area** paints a rectangle, **Fill** all ground of the same colour that touches. **Tolerance** says how much the colour may differ,
   and with Shift it fills everywhere on the map.
 - Alt+click takes the texture from the map.
 - **Empty**, beside the textures, makes a hole. The backgrounds show through it.
@@ -61,15 +61,15 @@ Paint changes only what is seen. Cells stay blocked or free as they are, except 
 The land below stays: the right button brings it back.
 
 - Water that is part of the picture: click its bright part with **Fill**, then go along its bank with a small **Brush**. Water in the
-  shade needs a click of its own, with **Alike** at about 10. If the water runs over the bank, undo it and lower **Alike**.
+  shade needs a click of its own, with **Tolerance** at about 10. If the water runs over the bank, undo it and lower **Tolerance**.
 - Water that the map has already: press **Take map's water** in **Layers**. It gets the look of the water in your hand, and
   the right button makes a hole in it.
 - In maps of the newest clients the water is a background below holes in the ground. New water gets its colour. To make it smaller,
   paint land over it. In **Layers** it has an eye of its own.
-- In front of a background that stands still the water is solid and stands still too. **Clear** lets the background through.
+- In front of a background that stands still the water is solid and stands still too. A lower **Opacity** lets the background through.
 
 A click on **Water** in the panel **Layers** shows the waters of the map as small squares. The framed one is in your hand: you paint
-with it, and **Colour**, **Picture** and **Clear** change it wherever it is on the map. **+** makes a new one. To give a pond another
+with it, and **Colour**, **Picture** and **Opacity** change it wherever it is on the map. **+** makes a new one. To give a pond another
 look, choose that one and click the pond with **Fill**.
 
 All waters have the same **Drift**. The eye hides them all.

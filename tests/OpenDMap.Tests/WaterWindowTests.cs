@@ -132,12 +132,12 @@ public sealed class WaterWindowTests
     {
         await Pond(b);
         var (done, usual) = (b.Editor.Done, Tint(b));
-        Assert.Equal("Paint Water", Slide(b, "WaterClear", 0.2, 0.4, 0.6, 0.5));
+        Assert.Equal("Paint Water", Slide(b, "WaterOpacity", 0.8, 0.6, 0.4, 0.5));
         await Until(() => b.Editor.Done == done + 1, "the step");
-        Assert.Equal("Water clear", b.Editor.UndoName);
+        Assert.Equal("Water opacity", b.Editor.UndoName);
         Assert.InRange(Tint(b) >> 24, 255 * 0.45, 255 * 0.6);
         b.Editor.Undo();
-        Assert.Equal((usual, 20m), (Tint(b), b.Get<NumberBox>("WaterClear").Value));
+        Assert.Equal((usual, 80m), (Tint(b), b.Get<NumberBox>("WaterOpacity").Value));
 
         b.Press("WaterColour");
         b.Window.UpdateLayout();
@@ -156,17 +156,17 @@ public sealed class WaterWindowTests
     {
         await Pond(b);
         b.Pickers.SavePlace = Path.Combine(b.Folder, "work.odmap");
-        b.Type("WaterClear", "70");
+        b.Type("WaterOpacity", "30");
         b.Key(Key.S, Ctrl);
         await Until(() => File.Exists(b.Pickers.SavePlace) && !b.Editor.Unsaved, "the project");
         await b.Ready();
-        Assert.Equal("Water clear", b.Editor.UndoName);
+        Assert.Equal("Water opacity", b.Editor.UndoName);
         b.Pickers.Project = b.Pickers.SavePlace;
         uint saved = Tint(b);
         b.Key(Key.O, Ctrl);
         await Until(() => b.Editor.UndoName is null, "the project");
         await b.Ready();
-        Assert.Equal((saved, 70m), (Tint(b), b.Get<NumberBox>("WaterClear").Value));
+        Assert.Equal((saved, 30m), (Tint(b), b.Get<NumberBox>("WaterOpacity").Value));
     });
 
     [Fact]
@@ -186,7 +186,7 @@ public sealed class WaterWindowTests
     public Task The_look_is_chosen_before_there_is_water() => WithWater(async (b, _) =>
     {
         b.Key(Key.W);
-        b.Type("WaterClear", "60");
+        b.Type("WaterOpacity", "40");
         b.Key(Key.Enter);
         Assert.Null(b.Editor.UndoName);
         uint alpha = Tool(b).Source!.Tint >> 24;
@@ -230,8 +230,8 @@ public sealed class WaterWindowTests
     public Task Before_a_still_background_water_is_solid() => With("mud", async (b, _) =>
     {
         b.Key(Key.W);
-        Assert.Equal((255u, 0m, "Stands still"),
-            (Tool(b).Source!.Tint >> 24, b.Get<NumberBox>("WaterClear").Value, b.Get<TextBlock>("WaterStill").Text));
+        Assert.Equal((255u, 100m, "Stands still"),
+            (Tool(b).Source!.Tint >> 24, b.Get<NumberBox>("WaterOpacity").Value, b.Get<TextBlock>("WaterStill").Text));
         await Pond(b);
         Assert.Equal((255u, 1), (Tint(b) >> 24, b.State.Layers.Length));
     }, tiny =>
@@ -260,7 +260,7 @@ public sealed class WaterWindowTests
         await Idle(b);
         Assert.Equal(WaterFiles.Look, Shows(b, 14, 5));
         Assert.True(b.State.Cells.ToArray().SequenceEqual(cells.ToArray()));
-        b.Type("WaterClear", "0");
+        b.Type("WaterOpacity", "100");
         b.Key(Key.Enter);
         Assert.Equal(255u, Tint(b) >> 24);
         int done = b.Editor.Done;
@@ -287,7 +287,7 @@ public sealed class WaterWindowTests
         b.Window.UpdateLayout();
         b.Picture($"water-{width}");
         var panel = b.Get<LayerPanel>("LayerPanel");
-        foreach (string name in (string[])["WaterLook0", "NewWater", "WaterColour", "WaterPicture", "WaterClear", "WaterDriftAcross",
+        foreach (string name in (string[])["WaterLook0", "NewWater", "WaterColour", "WaterPicture", "WaterOpacity", "WaterDriftAcross",
             "WaterDriftDown"])
         {
             var control = b.Get<Control>(name);

@@ -138,13 +138,13 @@ public sealed class PaintToolLimitTests : PaintToolTestBase
         {
             Open(map, fine);
             var before = editor.State;
-            (tool.Shape, tool.Alike) = (shape, 60);
+            (tool.Shape, tool.Tolerance) = (shape, 60);
             Drag(At(600, 500), At(600, 740));
             var wanted = Paint;
             Assert.NotNull(wanted);
 
             Take(new(before));
-            (tool.Shape, tool.Alike, tool.Fine) = (shape, 60, fine);
+            (tool.Shape, tool.Tolerance, tool.Fine) = (shape, 60, fine);
             var asked = new List<(string Name, Func<MapState, CancellationToken, MapState> Do)>();
             tool.Work += (name, work) => asked.Add((name, work));
             int waited = 0;
@@ -158,7 +158,7 @@ public sealed class PaintToolLimitTests : PaintToolTestBase
             Assert.Equal(0, waited);
             Assert.Equal(shape == PaintShape.Area ? "Area road" : "Fill road", asked.Single().Name);
             // what is set meanwhile is for the next one
-            (tool.Alike, tool.Strength, tool.Soft, tool.Fine, tool.Source) = (0, 1, 100, !fine, null);
+            (tool.Tolerance, tool.Strength, tool.Soft, tool.Fine, tool.Source) = (0, 1, 100, !fine, null);
             var made = asked[0].Do(before, Stop);
             AssertSame(wanted, made.Paint);
             Assert.Equal(shape == PaintShape.Fill && (map == "mud" || fine) ? 1 : 0, waited);
@@ -167,7 +167,7 @@ public sealed class PaintToolLimitTests : PaintToolTestBase
 
             // nothing to do
             editor.Apply("Paint", _ => made);
-            (tool.Alike, tool.Strength, tool.Soft, tool.Fine, tool.Source) = (60, 100, 0, fine, PaintFixture.Road);
+            (tool.Tolerance, tool.Strength, tool.Soft, tool.Fine, tool.Source) = (60, 100, 0, fine, PaintFixture.Road);
             Drag(At(600, 620));
             Assert.Same(editor.State, asked[1].Do(editor.State, Stop));
         }
@@ -262,7 +262,7 @@ public sealed class PaintToolLimitTests : PaintToolTestBase
             {
                 0 => null, 1 => PaintSource.Hole, 2 => PaintFixture.Earth, 3 => PaintFixture.Road, _ => tool.Source,
             };
-            (tool.Size, tool.Strength, tool.Alike) = (random.Next(1, 9), random.Next(1, 101), random.Next(101));
+            (tool.Size, tool.Strength, tool.Tolerance) = (random.Next(1, 9), random.Next(1, 101), random.Next(101));
             (tool.Soft, tool.StampSoft) = (random.Next(101), random.Next(101));
             ToolPoint Point() => At(random.Next(-100, 1100), random.Next(-100, 850));
             var press = Point() with { Right = random.Next(4) == 0, Shift = random.Next(4) == 0, Alt = random.Next(5) == 0 };

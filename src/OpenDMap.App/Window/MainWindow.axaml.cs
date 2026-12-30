@@ -120,7 +120,7 @@ public sealed partial class MainWindow : Window
             if (Open is null)
                 Hint(ActList.NoMap);
             else
-                ToolChoice.TakeByHand(kind, water);
+                ToolChoice.TakeByHand(kind, water, atSide: true);
         };
         foreach (var panel in (Control[])[Properties, LayerPanel, LayerPanel.HeadTools, History])
             panel.AddHandler(PointerPressedEvent, (_, e) =>

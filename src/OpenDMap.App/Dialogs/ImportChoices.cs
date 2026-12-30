@@ -22,7 +22,7 @@ internal sealed record ImportChoices(ImportKind Kind, ImportSource Source, Immut
     public bool Lying { get; init; }
     /// <summary>This colour becomes clear, with those that are nearly alike.</summary>
     public (byte B, byte G, byte R)? Clear { get; init; }
-    public int Alike { get; init; }
+    public int Tolerance { get; init; }
     /// <summary>1 is the size of the picture.</summary>
     public double Size { get; init; }
     /// <summary>In pixels of the picture, or null for the usual place.</summary>
@@ -60,7 +60,7 @@ internal sealed record ImportChoices(ImportKind Kind, ImportSource Source, Immut
     private MadeThing Make(string name, ImportedPicture picture) => Kind switch
     {
         ImportKind.Object =>
-            OwnPictures.Object(name, Cleared(picture.Frames, Clear, Alike), Time ?? picture.Time, Foot, Size),
+            OwnPictures.Object(name, Cleared(picture.Frames, Clear, Tolerance), Time ?? picture.Time, Foot, Size),
         ImportKind.Texture => OwnPictures.Texture(name, picture.Frames[0], Side),
         ImportKind.Background =>
             OwnPictures.Background(name, picture.Frames[0], PieceSize, Ground, Repeats, Moves.Across, Moves.Down),
@@ -76,6 +76,6 @@ internal sealed record ImportChoices(ImportKind Kind, ImportSource Source, Immut
             GroundPicture: new(PaintKind.Picture, made.Thing.Files, Place.Left, Place.Top, Place.Width, Place.Height));
     }
 
-    public static ImmutableArray<Picture> Cleared(ImmutableArray<Picture> frames, (byte, byte, byte)? colour, int alike) =>
-        colour is { } gone ? ImportSource.Each(frames, p => PictureEdits.ClearColour(p, gone, alike)) : frames;
+    public static ImmutableArray<Picture> Cleared(ImmutableArray<Picture> frames, (byte, byte, byte)? colour, int tolerance) =>
+        colour is { } gone ? ImportSource.Each(frames, p => PictureEdits.ClearColour(p, gone, tolerance)) : frames;
 }

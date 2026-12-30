@@ -63,6 +63,22 @@ internal static class PanelMoves
         ? layout.Change(place.Side, place.Row, r => r with { Groups = [.. r.Groups.Select(g => g with { Open = open })] })
         : layout.Change(place, g => g with { Open = open });
 
+    /// <summary>The same places for another workspace: what its usual layout has in front below, and what it folds.</summary>
+    public static PanelLayout For(this PanelLayout layout, PanelLayout usual)
+    {
+        var below = usual.Bottom[0].Groups[0];
+        var after = (layout with { Closed = layout.Closed.Remove(below.Front) }).ToFront(below.Front).FoldLike(usual, PanelKind.Properties);
+        return after.Bottom.IsEmpty ? after : after.SetOpen(new(PanelSide.Bottom, 0, 0), below.Open);
+    }
+
+    /// <summary>If the panel is alone at a side in both.</summary>
+    public static PanelLayout FoldLike(this PanelLayout layout, PanelLayout other, PanelKind kind)
+    {
+        var (here, there) = (layout.Find(kind), other.Find(kind));
+        return here.Side != PanelSide.Bottom && there.Side != PanelSide.Bottom && layout.At(here).Panels.Length == 1
+            && other.At(there).Panels.Length == 1 ? layout.SetOpen(here, other.At(there).Open) : layout;
+    }
+
     /// <param name="sizes">One for each group of the row; null leaves it as it is.</param>
     public static PanelLayout SetSizes(this PanelLayout layout, PanelSide side, int row, IReadOnlyList<double?> sizes) =>
         layout.Change(side, row, r => r with { Groups = [.. r.Groups.Select((g, i) => g with { Size = sizes[i] ?? g.Size })] });

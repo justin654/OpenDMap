@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.VisualTree;
 using OpenDMap.App;
 using OpenDMap.Editing;
 using OpenDMap.Rendering;
@@ -67,20 +68,103 @@ public sealed class WorkspaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
-    public Task A_tool_changes_no_workspace() => WindowFixture.On("plain", (b, _) =>
+    [Theory, InlineData(false), InlineData(true)]
+    public Task It_follows_the_tool_and_the_map_keeps_its_size(bool folded) => WindowFixture.On("plain", (b, _) =>
     {
-        foreach (string button in Buttons)
+        if (folded)
+            b.Key(Key.F9);
+        var size = b.View.Bounds.Size;
+        foreach (var (key, button, front) in ((Key, string, PanelKind)[])[
+            (Key.W, "PaintSpace", PanelKind.Textures), (Key.H, "PaintSpace", PanelKind.Textures),
+            (Key.B, "CellsSpace", PanelKind.Textures), (Key.V, "ObjectsSpace", PanelKind.Library),
+            (Key.T, "PaintSpace", PanelKind.Textures), (Key.P, "ObjectsSpace", PanelKind.Library)])
         {
-            b.Press(button);
-            var (places, size) = (Area(b).Layout.ToString(), b.View.Bounds.Size);
-            foreach (var key in (Key[])[Key.B, Key.T, Key.P, Key.V])
-            {
-                b.Key(key);
-                b.Window.UpdateLayout();
-                Assert.Equal((places, size, button), (Area(b).Layout.ToString(), b.View.Bounds.Size, Assert.Single(Lit(b))));
-            }
+            b.Key(key);
+            b.Window.UpdateLayout();
+            Assert.Equal((size, button), (b.View.Bounds.Size, Assert.Single(Lit(b))));
+            Assert.Equal(!folded, b.InFront(front));
         }
+        b.Key(Key.F11);
+        b.Key(Key.W);
+        Assert.True(b.Window.Workspaces.OnlyMap);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Panels_that_were_moved_stay_when_a_tool_is_taken() => WindowFixture.On("plain", (b, _) =>
+    {
+        Area(b).Change(layout => layout.Move([PanelKind.Layers], new(DropKind.Row, new(PanelSide.Left, 0, 0), 0)));
+        foreach (var key in (Key[])[Key.W, Key.B, Key.V])
+        {
+            b.Key(key);
+            Assert.StartsWith("Left Layers", Area(b).Layout.ToString());
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Moved_panels_come_along_but_each_has_its_own_in_front() => WindowFixture.On("plain", async (b, _) =>
+    {
+        b.Press("PaintSpace");
+        await Close(b, PanelKind.Library);
+        b.Key(Key.V);
+        Assert.True(b.InFront(PanelKind.Library) && b.InFront(PanelKind.Properties));
+        b.Key(Key.T);
+        Assert.False(b.InFront(PanelKind.Properties));
+    });
+
+    [Fact]
+    public Task A_reset_is_not_undone_by_a_tool() => WindowFixture.On("plain", async (b, _) =>
+    {
+        Area(b).Change(layout => layout.Move([PanelKind.Layers], new(DropKind.Row, new(PanelSide.Left, 0, 0), 0)));
+        b.Key(Key.T);
+        b.Key(Key.V);
+        await b.Menu("Reset workspace");
+        b.Key(Key.T);
+        Assert.StartsWith("Left Layers", Area(b).Layout.ToString());
+        b.Key(Key.V);
+        Assert.Equal(Usual, Area(b).Layout.ToString());
+    });
+
+    [Fact]
+    public Task What_is_picked_from_stays_in_front() => WindowFixture.On("plain", async (b, _) =>
+    {
+        Click(b.Window, Tab(b, PanelKind.Textures));
+        b.Press("PaintSpace");
+        Click(b.Window, Tab(b, PanelKind.Library));
+        b.Window.UpdateLayout();
+        await b.Pick("Tree");
+        Assert.Equal((ToolKind.Place, "ObjectsSpace"), (b.Map.Tools.Kind, Assert.Single(Lit(b))));
+        Assert.True(b.InFront(PanelKind.Library));
+    });
+
+    [Fact]
+    public Task The_map_keeps_its_size_where_the_panels_below_differ() => WindowFixture.On("plain", (b, _) =>
+    {
+        b.Key(Key.T);
+        Area(b).Change(layout => layout.SetSize(PanelSide.Bottom, 0, 180));
+        b.Key(Key.V);
+        Area(b).Change(layout => layout.SetSize(PanelSide.Bottom, 0, 300));
+        b.Window.UpdateLayout();
+        var size = b.View.Bounds.Size;
+        foreach (var key in (Key[])[Key.T, Key.B, Key.V])
+        {
+            b.Key(key);
+            b.Window.UpdateLayout();
+            Assert.Equal(size, b.View.Bounds.Size);
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task A_row_of_the_layers_stays_below_the_mouse() => WindowFixture.On("plain", (b, _) =>
+    {
+        b.Window.UpdateLayout();
+        var row = b.Get<LayerPanel>("LayerPanel").GetVisualDescendants().OfType<LayerRow>().Single(r => r.Text == "Blocked");
+        double top = Place(b, row).Y;
+        Click(b.Window, row);
+        b.Window.UpdateLayout();
+        Assert.Equal((ToolKind.Blocked, "CellsSpace", top), (b.Map.Tools.Kind, Assert.Single(Lit(b)), Place(b, row).Y));
         return Task.CompletedTask;
     });
 

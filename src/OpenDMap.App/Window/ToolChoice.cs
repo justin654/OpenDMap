@@ -49,19 +49,20 @@ internal sealed class ToolChoice
 
     /// <summary>By its button or key: the keys are for the map from now on, not for a search box.</summary>
     /// <param name="water">For Paint, which else has the land.</param>
-    public void TakeByHand(ToolKind kind, bool water = false)
+    /// <param name="atSide">In a panel at the side.</param>
+    public void TakeByHand(ToolKind kind, bool water = false, bool atSide = false)
     {
         window.View.Focus(); // first, for a panel that has the keys isn't covered by another one
         window.Finish(); // what is going on is still for what was in the hand
         if (kind == ToolKind.Paint)
             window.Painting.Hold(water);
-        Choose(kind);
+        Choose(kind, atSide);
     }
 
     /// <summary>The tool of this workspace that was in the hand last.</summary>
     public void TakeFor(Workspace workspace) => TakeByHand(last[workspace], window.Painting.IsWater);
 
-    public void Choose(ToolKind kind)
+    public void Choose(ToolKind kind, bool atSide = false)
     {
         Remember(kind);
         if (window.Open is { } map)
@@ -73,9 +74,11 @@ internal sealed class ToolChoice
             window.Things.PutAway();
         if (kind != ToolKind.Paint)
             window.Textures.PutAway();
+        FollowTool(kind, atSide);
         if (kind is ToolKind.Place or ToolKind.Paint)
-            window.Workspaces.Reveal(kind == ToolKind.Place ? PanelKind.Library
-                : window.Painting.PaintsWater ? PanelKind.Layers : PanelKind.Textures, open: false);
+            window.Workspaces.Reveal(kind == ToolKind.Place ? PanelKind.Library : PanelKind.Textures, open: false);
+        if (kind == ToolKind.Paint && window.Painting.PaintsWater)
+            window.Workspaces.Reveal(PanelKind.Layers, open: false);
         Taken();
     }
 
@@ -89,18 +92,27 @@ internal sealed class ToolChoice
         Remember(ToolKind.Place);
         window.Finish();
         map.Tools.Hold(thing);
+        FollowTool(ToolKind.Place);
         window.Things.Used(thing);
         window.Layers.Show(thing);
         Taken();
     }
 
-    private void Remember(ToolKind kind)
+    private static Workspace WorkspaceOf(ToolKind kind) => kind switch
     {
-        var workspace = kind switch
-        {
-            ToolKind.Paint => Workspace.Paint, >= ToolKind.Blocked => Workspace.Cells, _ => Workspace.Objects,
-        };
-        last[workspace] = kind == ToolKind.Place ? ToolKind.Select : kind; // later there is nothing in the hand to place
+        ToolKind.Paint => Workspace.Paint, >= ToolKind.Blocked => Workspace.Cells, _ => Workspace.Objects,
+    };
+
+    private void Remember(ToolKind kind) =>
+        last[WorkspaceOf(kind)] = kind == ToolKind.Place ? ToolKind.Select : kind; // later there is nothing in the hand to place
+
+    /// <summary>The view can be moved in every workspace.</summary>
+    private void FollowTool(ToolKind kind, bool atSide = false)
+    {
+        if (window.Open is null || kind == ToolKind.View)
+            return;
+        PanelKind? front = kind switch { ToolKind.Place => PanelKind.Library, ToolKind.Paint => PanelKind.Textures, _ => null };
+        window.Workspaces.Follow(WorkspaceOf(kind), window.ClientSize.Height, front, atSide);
     }
 
     public void PlaceExits()

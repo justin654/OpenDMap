@@ -226,9 +226,8 @@ public sealed class ClickTests
         mouse.Press("PaintSpace");
         mouse.Press("ExitButton");
         mouse.On(6, 15);
-        mouse.On(Tab(b, PanelKind.Properties));
         mouse.On(b.Fields[^1]);
-        mouse.Took(5, "take Paint, and an exit with its number while painting");
+        mouse.Took(4, "take Paint, and an exit with its number while painting");
     });
 
     [Fact]

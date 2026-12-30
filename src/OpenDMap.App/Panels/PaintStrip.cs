@@ -16,7 +16,7 @@ public sealed class PaintStrip : ToolStrip
     private readonly ThumbnailBox picture = new(28, true) { BorderBrush = Colours.Track, BorderThickness = new(1) };
     private readonly Icon sign = new() { Side = 16 };
     private readonly TextBlock word = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly NumberRow size, soft, strength, alike;
+    private readonly NumberRow size, soft, strength, tolerance;
     private readonly Border finePart;
     private readonly StackPanel tickPart;
     private PaintTool? tool;
@@ -28,8 +28,8 @@ public sealed class PaintStrip : ToolStrip
         size = Number("PaintSize", "Size", 1, PaintTool.MaxSize);
         soft = Number("PaintSoft", "Soft edge", 0, 100);
         strength = Number("PaintStrength", "Strength", 1, 100);
-        alike = Number("PaintAlike", "Alike", 0, 100);
-        (size.Usual, strength.Usual, alike.Usual) = (Usual.PaintSize, Usual.PaintStrength, Usual.PaintAlike);
+        tolerance = Number("PaintTolerance", "Tolerance", 0, 100);
+        (size.Usual, strength.Usual, tolerance.Usual) = (Usual.PaintSize, Usual.PaintStrength, Usual.PaintTolerance);
         Ground = Tick("StampGround", "Ground");
         Cells = Tick("StampCells", "Cells");
         Things = Tick("StampThings", "Things");
@@ -41,7 +41,7 @@ public sealed class PaintStrip : ToolStrip
         Swatch.Content = new DockPanel { HorizontalSpacing = 8, Children = { box, word } };
         Swatch.Click += (_, _) => TexturesWanted?.Invoke();
         // the first number stands at the same place with every shape
-        Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, alike, soft, strength, tickPart, Blocks]);
+        Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks]);
     }
 
     public (ToggleButton Button, PaintShape Shape)[] Shapes { get; } =
@@ -135,7 +135,7 @@ public sealed class PaintStrip : ToolStrip
         foreach (var (button, drawn) in Shapes)
             button.IsChecked = drawn == shape;
         size.IsVisible = shape == PaintShape.Brush;
-        alike.IsVisible = shape == PaintShape.Fill;
+        tolerance.IsVisible = shape == PaintShape.Fill;
         soft.IsVisible = shape != PaintShape.Fill;
         strength.IsVisible = !Stamps;
         tickPart.IsVisible = HasTicks;
@@ -146,7 +146,7 @@ public sealed class PaintStrip : ToolStrip
         soft.Value = Math.Clamp(Stamps ? Settings.StampSoft : Settings.PaintSoft, 0, 100);
         soft.Usual = Stamps ? Usual.StampSoft : Usual.PaintSoft;
         strength.Value = Settings.PaintStrength = Math.Clamp(Settings.PaintStrength, 1, 100);
-        alike.Value = Settings.PaintAlike = Math.Clamp(Settings.PaintAlike, 0, 100);
+        tolerance.Value = Settings.PaintTolerance = Math.Clamp(Settings.PaintTolerance, 0, 100);
         Ground.IsChecked = Settings.StampGround;
         Cells.IsChecked = Settings.StampCells;
         Things.IsChecked = Settings.StampThings;
@@ -154,7 +154,7 @@ public sealed class PaintStrip : ToolStrip
         ToolTip.SetTip(size, "Size  [ ]");
         Allow(soft, "Soft edge  Shift+[ ]");
         Allow(strength, null);
-        Allow(alike, null);
+        Allow(tolerance, null);
         ShowSwatch();
         ApplySettings();
     }
@@ -201,7 +201,7 @@ public sealed class PaintStrip : ToolStrip
         else
             Settings.PaintSoft = soft.Value ?? Settings.PaintSoft;
         Settings.PaintStrength = strength.Value ?? Settings.PaintStrength;
-        Settings.PaintAlike = alike.Value ?? Settings.PaintAlike;
+        Settings.PaintTolerance = tolerance.Value ?? Settings.PaintTolerance;
         (Settings.StampGround, Settings.StampCells, Settings.StampThings) =
             (Ground.IsChecked == true, Cells.IsChecked == true, Things.IsChecked == true);
         Settings.WaterBlocks = Blocks.IsChecked == true;
@@ -215,8 +215,8 @@ public sealed class PaintStrip : ToolStrip
         tool.Shape = Settings.PaintShape;
         tool.Size = Settings.PaintSize;
         tool.Fine = Settings.PaintFine;
-        (tool.Soft, tool.StampSoft, tool.Strength, tool.Alike) =
-            (Settings.PaintSoft, Settings.StampSoft, Settings.PaintStrength, Settings.PaintAlike);
+        (tool.Soft, tool.StampSoft, tool.Strength, tool.Tolerance) =
+            (Settings.PaintSoft, Settings.StampSoft, Settings.PaintStrength, Settings.PaintTolerance);
         tool.WithGround = Settings.StampGround;
         tool.WithCells = Settings.StampCells;
         tool.WithThings = Settings.StampThings;

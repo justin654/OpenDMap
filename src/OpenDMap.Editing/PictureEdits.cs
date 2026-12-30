@@ -55,12 +55,12 @@ public static class PictureEdits
         })];
     }
 
-    /// <summary>Pixels at most 3 x <paramref name="alike"/> off, blue, green and red together, become clear.</summary>
-    public static Picture ClearColour(Picture picture, (byte B, byte G, byte R) colour, int alike)
+    /// <summary>Pixels at most 3 x <paramref name="tolerance"/> off, blue, green and red together, become clear.</summary>
+    public static Picture ClearColour(Picture picture, (byte B, byte G, byte R) colour, int tolerance)
     {
         byte[] pixels = [.. picture.Pixels];
         for (int i = 0; i < pixels.Length; i += 4)
-            if (Math.Abs(pixels[i] - colour.B) + Math.Abs(pixels[i + 1] - colour.G) + Math.Abs(pixels[i + 2] - colour.R) <= 3 * alike)
+            if (Math.Abs(pixels[i] - colour.B) + Math.Abs(pixels[i + 1] - colour.G) + Math.Abs(pixels[i + 2] - colour.R) <= 3 * tolerance)
                 pixels[i + 3] = 0;
         return new(picture.Width, picture.Height, pixels);
     }

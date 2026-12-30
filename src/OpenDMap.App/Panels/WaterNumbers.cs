@@ -29,18 +29,18 @@ internal sealed record WaterView(PaintSource Look, uint Usual, string Name, MapL
 /// <summary>The foot of <see cref="LayerPanel"/> while the water is in the hand.</summary>
 internal sealed class WaterNumbers : Border
 {
-    /// <summary>In percent. Clearer than this nobody would find it again.</summary>
-    private const int MostClear = 95;
+    /// <summary>In percent. Below this nobody would find it again.</summary>
+    private const int LeastOpacity = 5;
 
     private readonly ColourPicker picker = new();
     private readonly Border chip = new() { Width = 28, Height = 18, CornerRadius = new(3) };
     private readonly ThumbnailBox picture = new(28, full: true) { Height = 18 };
     private readonly WrapPanel looks = new();
-    private readonly NumberRow clear;
+    private readonly NumberRow opacity;
     private readonly NumberPairs pairs = new();
     private readonly NumberRow across, down;
     private readonly TextBlock still = new() { Name = "WaterStill", VerticalAlignment = VerticalAlignment.Center };
-    /// <summary>Ends the change of <see cref="clear"/>.</summary>
+    /// <summary>Ends the change of <see cref="opacity"/>.</summary>
     private readonly DispatcherTimer pause = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private WaterView? shown;
     private (string? Path, Thumbnails? From) pictured;
@@ -48,8 +48,8 @@ internal sealed class WaterNumbers : Border
 
     public WaterNumbers()
     {
-        clear = new("Clear", new("WaterClear", 50) { Minimum = 0, Maximum = MostClear }, withSlider: true) { NameWidth = 40 };
-        clear.Box.Unit = "%";
+        opacity = new("Opacity", new("WaterOpacity", 50) { Minimum = LeastOpacity, Maximum = 100 }, withSlider: true) { NameWidth = 46 };
+        opacity.Box.Unit = "%";
         (across, down, var drift) = pairs.Add("WaterDrift", "Drift", ChangeDrift);
         Grid.SetColumn(still, 1);
         Grid.SetColumnSpan(still, 2);
@@ -74,7 +74,7 @@ internal sealed class WaterNumbers : Border
                 looks,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20,
                     Children = { Named("Colour", Colour), Named("Picture", Picture) } },
-                clear, drift, Take,
+                opacity, drift, Take,
             },
         };
         Join();
@@ -102,8 +102,8 @@ internal sealed class WaterNumbers : Border
     {
         shown = now;
         filling = true;
-        clear.Usual = PercentOf(now.Usual);
-        clear.Value = PercentOf(now.Colour);
+        opacity.Usual = PercentOf(now.Usual);
+        opacity.Value = PercentOf(now.Colour);
         filling = false;
         ShowLooks(now);
         chip.Background = new SolidColorBrush(0xFF000000 | now.Colour);
@@ -170,23 +170,23 @@ internal sealed class WaterNumbers : Border
     private void Join()
     {
         picker.Changed += colour => Change("Water colour", shown!.Colour & 0xFF000000 | colour);
-        clear.Box.ValueChanged += (_, _) =>
+        opacity.Box.ValueChanged += (_, _) =>
         {
-            if (filling || clear.Value is not { } percent)
+            if (filling || opacity.Value is not { } percent)
                 return;
-            uint alpha = percent == PercentOf(shown!.Usual) ? shown.Usual >> 24 : (uint)Math.Round(255 * (100 - percent) / 100.0);
-            Change("Water clear", alpha << 24 | shown.Colour & 0xFFFFFF);
+            uint alpha = percent == PercentOf(shown!.Usual) ? shown.Usual >> 24 : (uint)Math.Round(255 * percent / 100.0);
+            Change("Water opacity", alpha << 24 | shown.Colour & 0xFFFFFF);
             pause.Stop();
             pause.Start();
         };
         pause.Tick += (_, _) =>
         {
-            if (!clear.IsHeld)
+            if (!opacity.IsHeld)
                 Finish();
         };
-        clear.Box.LostFocus += (_, _) => ComeBack();
+        opacity.Box.LostFocus += (_, _) => ComeBack();
         pairs.Left += ComeBack;
-        foreach (var done in (Action<Action>[])[a => clear.Entered += a, a => pairs.Entered += a])
+        foreach (var done in (Action<Action>[])[a => opacity.Entered += a, a => pairs.Entered += a])
             done(() =>
             {
                 Finish();
@@ -219,7 +219,7 @@ internal sealed class WaterNumbers : Border
         DriftChanged?.Invoke(x, y);
     }
 
-    private static int PercentOf(uint colour) => 100 - (int)Math.Round((colour >> 24) / 2.55);
+    private static int PercentOf(uint colour) => (int)Math.Round((colour >> 24) / 2.55);
 
     private static Button Button(string name, string says, Control content)
     {
@@ -234,7 +234,7 @@ internal sealed class WaterNumbers : Border
         Orientation = Orientation.Horizontal, Spacing = 3,
         Children =
         {
-            new TextBlock { Classes = { "dim" }, Text = text, MinWidth = 40, VerticalAlignment = VerticalAlignment.Center }, button,
+            new TextBlock { Classes = { "dim" }, Text = text, MinWidth = 46, VerticalAlignment = VerticalAlignment.Center }, button,
         },
     };
 }

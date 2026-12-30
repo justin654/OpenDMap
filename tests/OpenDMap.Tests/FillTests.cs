@@ -20,9 +20,9 @@ public class FillTests
 
     private static readonly string[] Lake = ["gggggggg", "ggrrrrgg", "ggrrrrgg", "ggrrrrgg", "gggggggg", "grrggggg"];
 
-    private static GroundPaint? Fill(PaintFixture fixture, GroundPaint paint, double x, double y, int source = 0, int alike = 10,
+    private static GroundPaint? Fill(PaintFixture fixture, GroundPaint paint, double x, double y, int source = 0, int tolerance = 10,
         int strength = 100, bool everywhere = false) =>
-        PaintFill.Pixels(paint, fixture.Colours, x, y, source, new(alike, strength, everywhere), Stop);
+        PaintFill.Pixels(paint, fixture.Colours, x, y, source, new(tolerance, strength, everywhere), Stop);
 
     [Fact]
     public void It_stops_where_the_colour_changes()
@@ -45,15 +45,15 @@ public class FillTests
     public void Alike_says_which_colours_go_along()
     {
         using var fixture = EditFixture("ggggdddd", "ggggdddd", "ggggdddd", "ggggdddd", "ggggdddd", "ggggdddd"); // 30 apart
-        Assert.Equal(0, PaintFixture.Share(Fill(fixture, fixture.With(PaintFixture.Road), 100, 300, alike: 9)!, 0, 900, 300));
-        Assert.Equal(255, PaintFixture.Share(Fill(fixture, fixture.With(PaintFixture.Road), 100, 300, alike: 10)!, 0, 900, 300));
+        Assert.Equal(0, PaintFixture.Share(Fill(fixture, fixture.With(PaintFixture.Road), 100, 300, tolerance: 9)!, 0, 900, 300));
+        Assert.Equal(255, PaintFixture.Share(Fill(fixture, fixture.With(PaintFixture.Road), 100, 300, tolerance: 10)!, 0, 900, 300));
     }
 
     [Fact]
     public void Clear_ground_is_filled_for_itself()
     {
         using var fixture = EditFixture("gggggggg", "g....ggg", "g....ggg", "gggggggg", "gggggggg", "gggggggg");
-        var paint = Fill(fixture, fixture.With(PaintFixture.Road), 300, 250, alike: 100)!;
+        var paint = Fill(fixture, fixture.With(PaintFixture.Road), 300, 250, tolerance: 100)!;
         Assert.Equal((255, 0), (PaintFixture.Share(paint, 0, 300, 250), PaintFixture.Share(paint, 0, 60, 60)));
     }
 
@@ -96,7 +96,7 @@ public class FillTests
         using var fixture = EditFixture(Lake);
         var paint = new PaintStroke(fixture.With(PaintFixture.Road, PaintFixture.Earth), fixture.Pixels, 0, 400, 100, 100,
             false).To(300, 300);
-        var filled = Fill(fixture, paint, 300, 300, source: 1, alike: 0)!;
+        var filled = Fill(fixture, paint, 300, 300, source: 1, tolerance: 0)!;
         for (int x = 80; x < 520; x += 5)
             Assert.Equal((0, PaintFixture.Share(paint, 0, x, 300)),
                 (PaintFixture.Share(filled, 0, x, 300), PaintFixture.Share(filled, 1, x, 300)));

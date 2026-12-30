@@ -89,7 +89,8 @@ public sealed class ImportDialogTests : IDisposable
         {
             Assert.Equal("my-lamp", Named<TextBox>(d, "NameBox").Text);
             Assert.Contains("60 × 200", Read(d));
-            Assert.True(Sees(d, "SizeBox") && !Sees(d, "TimeBox") && !Sees(d, "AlikeBox") && !Sees(d, "SideBox") && !Sees(d, "RepeatBox"));
+            Assert.True(Sees(d, "SizeBox") && !Sees(d, "TimeBox") && !Sees(d, "ToleranceBox")
+                && !Sees(d, "SideBox") && !Sees(d, "RepeatBox"));
             Set(d, "SizeBox", 50);
             Assert.Contains("30 × 100", Read(d));
             var foot = Middle(d) + new Point(0, 50);
@@ -115,7 +116,7 @@ public sealed class ImportDialogTests : IDisposable
         {
             Assert.Contains("160 × 240", Read(d));
             Named<ComboBox>(d, "ThroughBox").SelectedIndex = 1;
-            Assert.True(Sees(d, "AlikeBox"));
+            Assert.True(Sees(d, "ToleranceBox"));
             var at = Middle(d) + new Point(-60, 0);
             d.MouseMove(at);
             d.MouseDown(at, MouseButton.Left);

@@ -100,7 +100,7 @@ public sealed class PaintStripTests
     {
         b.Size(width);
         b.Key(Key.T);
-        foreach (string box in (string[])["PaintSoft", "PaintStrength", "PaintAlike"])
+        foreach (string box in (string[])["PaintSoft", "PaintStrength", "PaintTolerance"])
             b.Get<NumericUpDown>(box).Value = 100;
         b.Get<NumericUpDown>("PaintSize").Value = 50;
         Look("brush-corners", "PaintBrush Swatch PaintSize PaintSoft PaintStrength PaintFine");
@@ -114,7 +114,7 @@ public sealed class PaintStripTests
         b.Key(Key.D2);
         Look("area", "Swatch PaintSoft PaintStrength PaintFine");
         b.Key(Key.D3);
-        Look("fill", "Swatch PaintAlike PaintStrength PaintFine");
+        Look("fill", "Swatch PaintTolerance PaintStrength PaintFine");
         b.Key(Key.D4);
         Look("stamp-empty", "Swatch PaintSoft");
         b.Drag(Near(b, -4, -4), Near(b, -2, -2));
@@ -130,7 +130,7 @@ public sealed class PaintStripTests
             AssertFits(b, "PaintOptions");
             if (width > 920)
                 Assert.Equal(seen.Split(' ').Count(n => b.Get<Control>(n) is NumberBox), Sliders("PaintOptions").Count());
-            string[] all = ["Swatch", "PaintSize", "PaintSoft", "PaintStrength", "PaintAlike", "PaintFine",
+            string[] all = ["Swatch", "PaintSize", "PaintSoft", "PaintStrength", "PaintTolerance", "PaintFine",
                 "StampGround", "StampCells", "StampThings"];
             Assert.Equal(all.Where(seen.Split(' ').Contains), all.Where(n => b.Get<Control>(n).IsEffectivelyVisible));
         }
@@ -146,7 +146,7 @@ public sealed class PaintStripTests
         foreach (var key in (Key[])[Key.D1, Key.D2, Key.D3, Key.D4, Key.D1])
         {
             b.Key(key);
-            Note("PaintSize", "PaintSoft", "PaintAlike");
+            Note("PaintSize", "PaintSoft", "PaintTolerance");
         }
         await b.Texture("Original");
         Note("PaintSize");

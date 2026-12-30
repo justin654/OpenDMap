@@ -133,7 +133,7 @@ public sealed partial class PaintTool
         }
         var (source, hand) = (SourceAt(start), Source);
         var on = CanvasFor(source);
-        var options = new FillOptions(Alike, Strength, Everywhere: start.Shift);
+        var options = new FillOptions(Tolerance, Strength, Everywhere: start.Shift);
         var (x, y) = OnGround(start);
         var (pixels, colours, water) = (Pixels!, ColoursOf(Pixels!), HasWater);
         KeepMoved(start);

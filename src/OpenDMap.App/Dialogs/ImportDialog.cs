@@ -23,7 +23,7 @@ public sealed class ImportDialog : Dialog
     private readonly RadioButton standing = Choice("Standing"), lying = Choice("Lying");
     private readonly RadioButton stretch = Choice("Stretch"), keep = Choice("Keep shape");
     private readonly TextBox name = new() { Name = "NameBox" };
-    private readonly NumberBox size = Number("SizeBox", 100, 5, 1000), alike = Number("AlikeBox", 20, 0, 100);
+    private readonly NumberBox size = Number("SizeBox", 100, 5, 1000), tolerance = Number("ToleranceBox", 20, 0, 100);
     private readonly NumberBox time = Number("TimeBox", 100, PictureImport.MinTime, 10000);
     private readonly NumberBox across = Number("DriftAcross", 0, -500, 500), down = Number("DriftDown", 0, -500, 500);
     private readonly ComboBox side = new() { Name = "SideBox", Width = 110, ItemsSource = (int[])[128, 256, 512, 1024], SelectedIndex = 1 };
@@ -106,12 +106,12 @@ public sealed class ImportDialog : Dialog
             rows.Add((row, when));
             fields.Children.Add(row);
         }
-        var alikeText = new TextBlock { Text = "Alike", VerticalAlignment = VerticalAlignment.Center };
+        var toleranceText = new TextBlock { Text = "Tolerance", VerticalAlignment = VerticalAlignment.Center };
         Add("", Beside(together, single), () => files.Length > 1 && Kind == ImportKind.Object);
         Add("Name", name, () => One && Kind != ImportKind.GroundPicture);
         Add("Size", WithUnit(size, "%"), () => Kind == ImportKind.Object);
         Add("Size", side, () => Kind == ImportKind.Texture);
-        Add("See-through", Beside(through, alikeText, alike), () => Kind == ImportKind.Object);
+        Add("See-through", Beside(through, toleranceText, tolerance), () => Kind == ImportKind.Object);
         Add("Time", WithUnit(time, "ms"), () => One && Kind == ImportKind.Object && source?.Picture.Frames.Length > 1);
         Add("", Beside(standing, lying), () => Kind == ImportKind.Object);
         Add("", repeat, () => Kind == ImportKind.Background);
@@ -119,8 +119,8 @@ public sealed class ImportDialog : Dialog
         Add("Drift down", down, () => Kind == ImportKind.Background);
         Add("Ground", new TextBlock { Text = SizeText(GroundSize), Margin = new(0, 5, 0, 0) }, () => Kind == ImportKind.GroundPicture);
         Add("", Beside(stretch, keep), () => Kind == ImportKind.GroundPicture);
-        AutomationProperties.SetName(alike, "Alike");
-        rows.AddRange([(alikeText, () => through.SelectedIndex == 1), (alike, () => through.SelectedIndex == 1)]);
+        AutomationProperties.SetName(tolerance, "Tolerance");
+        rows.AddRange([(toleranceText, () => through.SelectedIndex == 1), (tolerance, () => through.SelectedIndex == 1)]);
 
         var left = new StackPanel { Children = { preview, about }, [Grid.RowProperty] = 1 };
         return new() { ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,*"), Children = { kindRow, left, fields } };
@@ -150,7 +150,7 @@ public sealed class ImportDialog : Dialog
             choice.IsCheckedChanged += (_, _) => Update();
         side.SelectionChanged += (_, _) => ShowPicture();
         time.ValueChanged += (_, _) => ShowPicture();
-        alike.ValueChanged += (_, _) => ClearColour();
+        tolerance.ValueChanged += (_, _) => ClearColour();
         through.SelectionChanged += (_, _) =>
         {
             if (through.SelectedIndex == 0)
@@ -249,7 +249,7 @@ public sealed class ImportDialog : Dialog
 
     private void ClearColour()
     {
-        cleared = source is null ? [] : ImportChoices.Cleared(source.Small, colour, Whole(alike));
+        cleared = source is null ? [] : ImportChoices.Cleared(source.Small, colour, Whole(tolerance));
         ShowPicture();
     }
 
@@ -390,7 +390,7 @@ public sealed class ImportDialog : Dialog
         {
             Lying = Kind == ImportKind.Object && lying.IsChecked == true,
             Clear = colour,
-            Alike = Whole(alike),
+            Tolerance = Whole(tolerance),
             Size = Whole(size) / 100.0,
             Foot = One && foot is { } at ? (at.X * now.Ratio, at.Y * now.Ratio) : null,
             Time = One && now.Picture.Frames.Length > 1 ? Whole(time) : null,

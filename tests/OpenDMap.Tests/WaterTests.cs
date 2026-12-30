@@ -204,7 +204,7 @@ public class WaterTests : PaintToolTestBase
         Drag(At(384, 384));
         var pond = RedParts();
         TakeWater();
-        (tool.Shape, tool.Alike) = (PaintShape.Fill, 100);
+        (tool.Shape, tool.Tolerance) = (PaintShape.Fill, 100);
         Drag(At(384, 100));
         Assert.Equal("Fill Water", editor.UndoName);
         Assert.True(IsWet(384, 100));
@@ -238,7 +238,7 @@ public class WaterTests : PaintToolTestBase
         Drag(At(512, 384));
         byte[] pond = Water();
         Take(land ? PaintFixture.Road : Red, "new");
-        (tool.Shape, tool.Alike) = (PaintShape.Fill, 100);
+        (tool.Shape, tool.Tolerance) = (PaintShape.Fill, 100);
         Drag(At(20, 20));
         byte[] water = Water(), road = Sum(Paint!, PaintFixture.Road);
         if (land)
@@ -272,7 +272,7 @@ public class WaterTests : PaintToolTestBase
         Drag(At(512, 384));
         byte[] pond = Seen(512, 384);
         Take(Red, "Water");
-        (tool.Shape, tool.Alike, tool.Strength) = (PaintShape.Fill, 100, 100);
+        (tool.Shape, tool.Tolerance, tool.Strength) = (PaintShape.Fill, 100, 100);
         Drag(At(20, 20));
         Assert.Equal(RedPixel, Seen(20, 20));
         Assert.Equal(pond, Seen(512, 384));
@@ -285,7 +285,7 @@ public class WaterTests : PaintToolTestBase
         (tool.Size, tool.Strength) = (6, 5);
         Drag(At(384, 384));
         Take(Red, "Water");
-        (tool.Shape, tool.Alike, tool.Strength) = (PaintShape.Fill, 100, 100);
+        (tool.Shape, tool.Tolerance, tool.Strength) = (PaintShape.Fill, 100, 100);
         Drag(At(384, 384));
         Assert.InRange(Seen(384, 384)[2], 0xE0, 0xF0);
         Assert.Equal(RedPixel, Seen(60, 60));
@@ -405,7 +405,7 @@ public class WaterTests : PaintToolTestBase
         Drag(At(384, 384));
         var land = Paint;
         TakeWater();
-        (tool.Shape, tool.Alike) = (PaintShape.Fill, 5);
+        (tool.Shape, tool.Tolerance) = (PaintShape.Fill, 5);
         Drag(At(384, 384));
         Assert.Equal("Fill Water", editor.UndoName);
         Assert.True(IsWet(384, 384));
@@ -444,7 +444,7 @@ public class WaterTests : PaintToolTestBase
         (tool.Size, tool.Soft) = (4, 0);
         Drag(At(400, -10), At(400, 800));
         Take(PaintFixture.Road, "road");
-        (tool.Shape, tool.Alike) = (PaintShape.Fill, 100);
+        (tool.Shape, tool.Tolerance) = (PaintShape.Fill, 100);
         Drag(At(60, 60));
         PaintedInstallHelpers.AssertIsRoad(Seen(60, 700));
         Assert.Equal(fixture.At(null, 900, 300), Seen(900, 300));

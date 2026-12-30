@@ -65,7 +65,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     public int Soft { get; set; } = 50;
     public int StampSoft { get; set; }
     public int Strength { get; set; } = 100;
-    public int Alike { get; set; } = 20;
+    public int Tolerance { get; set; } = 20;
     /// <summary>New water blocks the cells below it, if it is strong enough.</summary>
     public bool Blocks { get; set; } = true;
     /// <summary>Weaker water is less than half of what shows, and such a cell isn't wet.</summary>

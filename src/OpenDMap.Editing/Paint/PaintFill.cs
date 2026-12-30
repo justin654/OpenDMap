@@ -11,10 +11,10 @@ internal readonly record struct TopPaint(int Source, ushort Corner)
     public bool IsOriginal => Source < 0 && Corner == GroundPaint.NotPainted;
 }
 
-/// <param name="Alike">0 to 100: how much the colours of the original may differ.</param>
+/// <param name="Tolerance">0 to 100: how much the colours of the original may differ.</param>
 /// <param name="Strength">In percent.</param>
 /// <param name="Everywhere">Also what doesn't hang together with the start.</param>
-public sealed record FillOptions(int Alike = 0, int Strength = 100, bool Everywhere = false);
+public sealed record FillOptions(int Tolerance = 0, int Strength = 100, bool Everywhere = false);
 
 /// <summary>
 /// Fills what hangs together. Returns null if there is nothing to fill at that ground pixel. Slow; for a background thread.
@@ -118,7 +118,7 @@ public static partial class PaintFill
     {
         uint colour = colours[(int)x / Square, (int)y / Square];
         var filled = Reach(paint, old, x, y, options.Everywhere, IsWater(paint, source), stop,
-            (u, v) => !old.IsOriginal || GroundColours.Alike(colours[u, v], colour, 3 * options.Alike));
+            (u, v) => !old.IsOriginal || GroundColours.Alike(colours[u, v], colour, 3 * options.Tolerance));
         var pixels = colours.Pixels;
         var (with, original, hole) = WithBelow(paint, pixels);
         var next = PaintTiles.Change(with, PaintTiles.Everywhere, (column, row, tile) =>

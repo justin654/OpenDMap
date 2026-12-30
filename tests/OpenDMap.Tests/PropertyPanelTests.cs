@@ -141,6 +141,7 @@ public sealed class PropertyPanelTests
         b.Picture("properties-map");
         b.Key(Key.T);
         await b.Texture("road000");
+        b.Reveal(PanelKind.Properties);
         b.Click(b.At(5, 5));
         Assert.Contains("Ground\npainted", Read(b.Window));
         b.Key(Key.Z, Ctrl);

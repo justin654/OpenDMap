@@ -72,7 +72,7 @@ public sealed class WaterLookTests
         Assert.Equal((first, second), (Shows(b, 7, 12)!.Tint, Shows(b, 6, 4)!.Tint));
 
         b.Press("WaterLook0");
-        b.Type("WaterClear", "50");
+        b.Type("WaterOpacity", "50");
         b.Key(Key.Enter);
         Assert.Equal((128u, second), (Shows(b, 7, 12)!.Tint >> 24, Shows(b, 6, 4)!.Tint));
         Assert.Equal((2, Shows(b, 7, 12)), (Looks(b), Tool(b).Source));

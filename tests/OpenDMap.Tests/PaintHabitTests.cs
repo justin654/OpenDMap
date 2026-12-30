@@ -190,8 +190,8 @@ public sealed class PaintHabitTests
             b.Click(b.At(6, 14));
             Assert.Equal(before, First(b)); // the next one is where it was
             b.Key(Key.V);
-            Assert.Equal(name, First(b));
             b.Key(Key.T);
+            Assert.Equal(name, First(b));
         }
     });
 

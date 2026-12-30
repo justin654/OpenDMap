@@ -50,10 +50,37 @@ internal sealed class Workspaces
         Changed?.Invoke();
     }
 
-    /// <summary>Back to the usual layout.</summary>
+    /// <summary>
+    /// A tool of that workspace was taken. What is below the map stays as high as it is, or folded. If the user arranged the workspace
+    /// before but not this one, the panels stay where they are too.
+    /// </summary>
+    /// <param name="front">What the tool needs, if anything.</param>
+    /// <param name="still">The mouse is on a panel at the side, so nothing there may move away.</param>
+    public void Follow(Workspace workspace, double height, PanelKind? front, bool still)
+    {
+        if (workspace == Now)
+            return;
+        var (before, usual) = (area.Layout, UsualPanels.For(workspace, height));
+        if (!file.Kept.ContainsKey(workspace) && file.Kept.TryGetValue(Now, out var arranged))
+            file.Kept[workspace] = arranged.For(usual);
+        bool open = HasBottom && before.Bottom[0].Groups[0].Open;
+        file.Workspace = workspace;
+        kept = file.Kept.GetValueOrDefault(workspace) ?? usual;
+        var shown = still ? kept.FoldLike(before, PanelKind.Properties) : kept;
+        if (!shown.Bottom.IsEmpty)
+            shown = shown.SetOpen(new(PanelSide.Bottom, 0, 0), open);
+        if (!shown.Bottom.IsEmpty && !before.Bottom.IsEmpty)
+            shown = shown.SetSize(PanelSide.Bottom, 0, before.Bottom[0].Size);
+        area.Layout = front is { } kind ? shown.ToFront(kind) : shown;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Back to the usual layout. It is kept while another workspace is arranged, or a tool would bring that one's here.</summary>
     public void Reset(double height)
     {
         file.Kept.Remove(Now);
+        if (file.Kept.Count > 0)
+            file.Kept[Now] = UsualPanels.For(Now, height);
         Show(height);
     }
 
