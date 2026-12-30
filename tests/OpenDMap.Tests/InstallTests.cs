@@ -228,8 +228,6 @@ public class InstallTests
         var work = Change(tiny, client, "cave");
         Assert.Empty(work.Plan(client, 1006).Ticks);
         Assert.Contains("(1006)", Assert.Single(work.Plan(client, 1005).Ticks));
-        tiny.Write("integrity.json", "[]"u8.ToArray());
-        Assert.Contains(Planner.Checked, work.Plan(client).Notes);
     }
 
     [Fact]

@@ -332,8 +332,8 @@ public class RealClientTests(ITestOutputHelper output)
             + $"{watch.ElapsedMilliseconds} ms; largest: "
             + $"{string.Join(", ", families.OrderByDescending(f => f.Paths.Length).Take(5).Select(f => $"{f.Name} {f.Paths.Length}"))}");
         Assert.All(items.SelectMany(i => i.Paths).Distinct(), p => Assert.NotNull(client.FindPicture(p)));
-        // 5017, 5517, 7878
-        if (new Dictionary<int, (int, int)> { [137] = (400, 77), [180] = (0, 62), [281] = (679, 86) }.TryGetValue(maps, out var expected))
+        // 5517, 7878
+        if (new Dictionary<int, (int, int)> { [180] = (0, 62), [281] = (679, 86) }.TryGetValue(maps, out var expected))
             Assert.Equal(expected, (items.Length - families.Count, families.Count));
     }
 

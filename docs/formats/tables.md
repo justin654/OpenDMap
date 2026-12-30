@@ -17,5 +17,4 @@ Maps and grounds don't name pictures but a table, such as `ani\plain.ani`, and a
 - If a name comes twice, the last counts. Seen in the game in a `.json`; for an `.ani` we assume the same.
 - The map names the `.ani`, whichever form is there.
 
-**Who reads which.** 5517 and 7878 have `.ani`. 5017 has `.json`, and the rewritten client reads only that: a ground whose
-table is only there as `.ani` is plain yellow. OpenDMap writes the form the client has.
+**Who reads which.** 5517 and 7878 have `.ani`, some clients have `.json`. OpenDMap writes the form the client has.

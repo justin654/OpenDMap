@@ -36,7 +36,7 @@ at the place its index says. Past the end means the end.
 | 0, 1, 2, 3, 4, 7 | 0, 1, 2, 3, 4, ground, lying, 7, standing |
 | 5, 6 | ground, lying, standing, 5, 6 |
 
-Seen in the game with 13 maps made for it. In 5017 and 5517 all layers of listed maps lie below the ground; 14 listed maps of 7878
+Seen in the game with 13 maps made for it. In 5517 all layers of listed maps lie below the ground; 14 listed maps of 7878
 have one above it.
 
 OpenDMap writes a new layer with kind 4, both rates 30 and the three ints 160, 5, 6.
@@ -54,6 +54,6 @@ OpenDMap writes a new layer with kind 4, both rates 30 and the three ints 160, 5
 | 19 | Turned effect | the same as 10; from 1005 also six floats: rotation x, y, z, scale x, y, z. 7878's `newbie` is version 1004 and has type 19 **without** them |
 | 15 | Sound | Text(260) file, x, y in world pixels, range, volume. No version 1006 map we know has one, but it was heard in the game there too (tried with `water.wav`) |
 
-**`.OtherData`** beside some maps (2 in 5017, 323 in 7878) is text like an .ini: more about the map's pictures, such as their colours and sizes. A section like `[InteractiveLayer0]` (standing) or `[TerrainLayerPicSize0]` (lying) has `MapObjAmount=` and for each entry `MapObjIndex0=` with the picture's **position** in the map's list, then its values with the same number at the end. So the file only fits the map it was made for: one more picture in the middle, and everything after it is about the wrong one. 256 of 7878's files only have the sizes of the pictures. What the game does with the file is not tested.
+**`.OtherData`** beside some maps (323 in 7878) is text like an .ini: more about the map's pictures, such as their colours and sizes. A section like `[InteractiveLayer0]` (standing) or `[TerrainLayerPicSize0]` (lying) has `MapObjAmount=` and for each entry `MapObjIndex0=` with the picture's **position** in the map's list, then its values with the same number at the end. So the file only fits the map it was made for: one more picture in the middle, and everything after it is about the wrong one. 256 of 7878's files only have the sizes of the pictures. What the game does with the file is not tested.
 
 `.Part` files are text left by an old tool.

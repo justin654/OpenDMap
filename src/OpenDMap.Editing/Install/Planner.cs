@@ -16,8 +16,6 @@ public static partial class Planner
         + "or put in another order. The file would no longer fit the map.";
     internal const string NoList = "This folder has no list of maps. The new number was not added.";
     internal const string NoNames = "The game shows no small map and no name for the new number.";
-    internal const string Checked = "This client has a list of file checks (integrity.json). "
-        + "Its launcher may undo this or refuse to start.";
     internal const string Server = "A server needs the same map, or it won't agree about blocked cells.";
     internal const string Unchanged = "This map is unchanged.";
     internal const string Looks = "Sizes and colours of the map's pictures";
@@ -118,8 +116,6 @@ public static partial class Planner
             if (new DirectoryInfo(Path.Combine(client.Root, folder)).LinkTarget is { } target)
                 plan.Ticks.Add($"The folder {folder} is a link to {target}. "
                     + "What is changed there is changed for every client that uses it.");
-        if (client.Loose.Find("integrity.json") is not null)
-            plan.Notes.Add(Checked);
         plan.Notes.Add(Server);
         plan.Notes.Add($"The old files are kept in the client's folder {Installer.Folder}.");
     }

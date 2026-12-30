@@ -13,5 +13,5 @@
 - For a map that isn't in the list: small pieces that reach at least about half of the cells' width or height are small.
   That is right for 357 of the 358 listed maps of 5517 and 7878 that use pieces.
 - A picture of another size than the piece is stretched to it. Plain `.dds` and `.tga` pictures work as pieces too (seen in the game).
-- A background with a roll moves by itself and repeats in all directions. Of the backgrounds in listed maps 4 of 35 have one
-  in 5017, 12 of 39 in 5517 and 10 of 203 in 7878.
+- A background with a roll moves by itself and repeats in all directions. Of the backgrounds in listed maps 12 of 39
+  have one in 5517 and 10 of 203 in 7878.

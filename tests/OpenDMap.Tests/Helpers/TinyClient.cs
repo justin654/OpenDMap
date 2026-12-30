@@ -10,7 +10,7 @@ using SharpCompress.Writers.SevenZip;
 namespace OpenDMap.Tests;
 
 /// <summary>
-/// The kinds of client we know. Json: a .json list that names .DMap files, and .json tables (5017). Twins: a .dat list that
+/// The kinds of client we know. Json: a .json list that names .DMap files, and .json tables. Twins: a .dat list that
 /// names .7z files, most of them with a .dmap beside (5517). Packed: a .dat list and only .7z files (7878). NoList: only .DMap
 /// files (5016). Ani: like Json, but with .ani tables, as all the others have.
 /// </summary>

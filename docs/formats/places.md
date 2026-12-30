@@ -28,10 +28,9 @@ front: see the index of a layer in [dmap.md](dmap.md).
 The pairs form a graph, which is drawn from back to front (`DrawOrder.cs`). Where pictures cover each other in a circle, the
 one furthest back is drawn first.
 
-**Lying.** Newer maps list these in drawing order: the last is on top. Copies of the same maps in 5017 clients hold the
-same pictures in no order, and that client sorts them. We tell them apart by the overlapping pairs whose order is beyond
-doubt. In 7878's 88 maps at least 69% of those pairs are in the right order in the file, in the two shuffled ones 51% and 55%. Below 62%
-we sort as above, but where the axes disagree the column decides. This makes 5017 a client that sorts, and 5517 and 7878 clients that
-don't; it decides where in the list a new lying picture goes.
+**Lying.** Newer maps list these in drawing order: the last is on top. Some clients hold the same pictures in no order and
+sort them. We tell them apart by the overlapping pairs whose order is beyond doubt. In 7878's 88 maps at least 69% of those
+pairs are in the right order in the file, in shuffled ones about half. Below 62% we sort as above, but where the axes disagree
+the column decides. 5517 and 7878 don't sort. This also decides where in the list a new lying picture goes.
 
 These rules were found by comparing pictures; they are our own and not taken from any game's code.

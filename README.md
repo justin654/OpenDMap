@@ -30,8 +30,6 @@ Grid.
 
 | Client | Files | In the game |
 |---|---|---|
-| a rewritten 5017 client | read and written | Painted ground of both kinds, own objects and backgrounds seen, in maps made for the test |
-| 5017 | read and written | **not tried** |
 | 5517 | read and written | **not tried** |
 | 7878 | read and written | **not tried** |
 | 5016 | maps read | **not tried** |

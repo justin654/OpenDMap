@@ -27,4 +27,4 @@ were drawn in the game too.
 
 Blocks are always 256 pixels, also where the [list of maps](gamemap.md) says 128. The map's backgrounds go by the list.
 
-Of the map files listed in 7878, 93 of 281 stand on painted ground. In 5017 it is 4 of 137, in 5517 none.
+Of the map files listed in 7878, 93 of 281 stand on painted ground. In 5517 it is none.
