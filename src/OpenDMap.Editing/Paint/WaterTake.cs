@@ -12,7 +12,7 @@ public static partial class WaterEdits
     /// The water that the original has already becomes a part of the layer, shores by how clear they are. Below it a hole is left, so that
     /// it isn't there twice. What is painted there stays.
     /// </summary>
-    /// <param name="look">For a map without painted water.</param>
+    /// <param name="look">What it looks like from now on. Water that was painted there before keeps its own.</param>
     /// <returns>The same paint if there is nothing more to take.</returns>
     public static GroundPaint Take(GroundPaint paint, GroundPixels pixels, PaintSource look, CancellationToken stop,
         IProgress<double>? progress = null)
@@ -20,7 +20,8 @@ public static partial class WaterEdits
         if (pixels.Water is null)
             return paint;
         var holes = new ConcurrentDictionary<(int Column, int Row), PaintPlane>();
-        var water = PaintTiles.Change(Of(paint, look), PaintTiles.Everywhere, (column, row, tile) =>
+        var (painted, own) = Of(paint, look);
+        var water = PaintTiles.Change(painted, PaintTiles.Everywhere, (column, row, tile) =>
         {
             using var rented = new RentedBytes(Count);
             var cover = rented.Span;
@@ -30,12 +31,12 @@ public static partial class WaterEdits
             var hole = HoleBelow(cover);
             byte[]? before = WeightsOn(paint, column, row);
             for (int i = 0; i < before?.Length; i++)
-                cover[i] = Math.Max(cover[i], before[i]);
-            if (cover.SequenceEqual(before))
+                cover[i] = cover[i] <= before[i] ? (byte)0 : (byte)Math.Ceiling((cover[i] - before[i]) * 255.0 / (255 - before[i]));
+            if (!cover.ContainsAnyExcept((byte)0))
                 return tile;
             if (hole is not null)
                 holes[(column, row)] = hole;
-            return PaintPlane.Of(cover) is { } weight ? new([new(0, weight)]) : null;
+            return TileEdits.Replace(tile, -1, own, cover);
         }, stop, progress);
         var (land, number) = PaintEdits.With(paint, PaintSource.Hole);
         return With(holes.IsEmpty ? paint : PaintTiles.Change(land, PaintTiles.Everywhere, (column, row, tile) =>

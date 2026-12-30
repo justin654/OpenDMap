@@ -59,7 +59,10 @@ public static partial class GroundBaker
         {
             Span<int> covers = stackalloc int[inTile * inTile], wet = stackalloc int[inTile * inTile];
             PaintPlaces.Covers(paint.Tile(at.Column, at.Row), covers, room.Weights);
-            PaintPlaces.Covers(paint.Water?.Tile(at.Column, at.Row), wet, room.Weights);
+            var water = paint.Water?.Tile(at.Column, at.Row);
+            PaintPlaces.Covers(water, wet, room.Weights);
+            if (water?.Parts.Length > 1)
+                WaterEdits.Total(water, room.Weights);
             bool drawn = false;
             for (int i = 0; i < covers.Length; i++)
             {

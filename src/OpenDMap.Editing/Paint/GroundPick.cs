@@ -19,9 +19,9 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
     /// <summary>The user's own textures and pictures among the sources.</summary>
     public ImmutableArray<OwnThing> Own { get; init; } = [];
 
-    /// <summary>Its water, as <see cref="Tiles"/>, and what that looks like. A map that has water already keeps its look.</summary>
+    /// <summary>Its water, as <see cref="Tiles"/>, whose parts name the looks.</summary>
     public ImmutableArray<(int X, int Y, PaintTile Tile)> Water { get; init; } = [];
-    public PaintSource? WaterLook { get; init; }
+    public ImmutableArray<PaintSource> WaterLooks { get; init; } = [];
 
     /// <summary>The most cells a side that can be picked up.</summary>
     public const int MaxCells = 100;
@@ -52,9 +52,10 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
         var place = PlaceOf(s.Places, area.Left, area.Top, wide, high, width, height);
         var box = place.RelativeTo(ground.Place);
         var (sources, tiles) = PaintIn(s.Paint, ground, box, files);
-        var water = TilesIn(s.Paint?.Water, box, (_, _, tile) => tile);
-        var look = water.IsEmpty ? null : s.Paint!.Water!.Sources[0];
-        var shown = look is null ? sources : sources.Add(look);
+        var looks = new List<PaintSource>();
+        var water = TilesIn(s.Paint?.Water, box, (_, _, tile) => tile is null ? null
+            : new([.. tile.Parts.Select(p => new PaintPart(NumberOf(looks, s.Paint!.Water!.Sources[p.Source]), p.Weight))]));
+        var shown = sources.AddRange(looks);
 
         var cells = new MapCell[wide * high];
         for (int i = 0; i < cells.Length; i++)
@@ -68,7 +69,7 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
             .Select(p => (p.Kind == PaintKind.Water ? PaintKind.Texture : p.Kind, p.Paths[0])).ToHashSet();
         return new(wide, high, width, height, sources, tiles, cells, things, OwnFiles.Needed(alone, files).Files)
         {
-            Water = water, WaterLook = look,
+            Water = water, WaterLooks = [.. looks],
             Own = [.. s.Own.Where(t => t.Kind == OwnKind.Texture && painted.Contains((PaintKind.Texture, t.Files[0]))
                 || t.Kind == OwnKind.Picture && painted.Contains((PaintKind.Picture, t.Files[0])))],
         };
@@ -101,13 +102,14 @@ public sealed record GroundPick(int CellsX, int CellsY, int Width, int Height, I
         });
         return ([.. sources], tiles);
 
-        int Number(PaintSource source)
-        {
-            source = source.Moved(-box.Left, -box.Top);
-            if (!sources.Contains(source))
-                sources.Add(source);
-            return sources.IndexOf(source);
-        }
+        int Number(PaintSource source) => NumberOf(sources, source.Moved(-box.Left, -box.Top));
+    }
+
+    private static int NumberOf(List<PaintSource> sources, PaintSource source)
+    {
+        if (!sources.Contains(source))
+            sources.Add(source);
+        return sources.IndexOf(source);
     }
 
     private static ImmutableArray<(int X, int Y, PaintTile Tile)> TilesIn(GroundPaint? paint, PixelRect box,

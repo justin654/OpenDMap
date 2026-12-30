@@ -42,6 +42,18 @@ public sealed class WaterFileTests : PaintedProjectTestBase
     }
 
     [Fact]
+    public void Two_waters_come_back()
+    {
+        using var tiny = TinyClient.WithGrounds(TinyKind.Json);
+        var project = Watered(tiny);
+        Set(project, s => s with { Paint = WaterFiles.TwoLooks(s.Paint!, WaterEdits.Flat) });
+        project.Save(PathOf("a.odmap"));
+        var again = Opened(PathOf("a.odmap"), No).Editor.State.Paint;
+        Assert.True(PaintFile.Same(project.Editor.State.Paint, again));
+        Assert.Equal([WaterFiles.Look, WaterEdits.Flat], WaterEdits.LooksOn(again));
+    }
+
+    [Fact]
     public void Only_a_project_with_water_needs_the_newest_program()
     {
         using var tiny = TinyClient.WithGrounds(TinyKind.Json);

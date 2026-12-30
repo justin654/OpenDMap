@@ -46,7 +46,29 @@ public sealed class WaterBakeTests : IDisposable
         Open(kind);
         var land = fixture.With(PaintFixture.Road);
         land = new PaintStroke(land, fixture.Pixels, 0, 300, 50, 100, false).To(150, 150);
-        var paint = WaterFiles.Shore(land, WaterFiles.Look with { Tint = tint });
+        AssertLooksLike(WaterFiles.Shore(land, WaterFiles.Look with { Tint = tint }));
+    }
+
+    [Theory, InlineData("mud"), InlineData("large"), InlineData("blend")]
+    public void The_files_show_two_waters(string kind)
+    {
+        Open(kind);
+        var paint = WaterFiles.TwoLooks(fixture.With(PaintFixture.Road), WaterFiles.Look with { Tint = 0x90C03020 });
+        AssertLooksLike(paint);
+        // where the two mix the mark is as white as where there is only one
+        Assert.Equal(Marks(WaterFiles.Shore(fixture.None)), Marks(paint));
+
+        byte[] Marks(GroundPaint of)
+        {
+            var (file, files, _, _) = Bake(of);
+            var (table, row) = RowAt(file, 0, 0);
+            string path = files.Frames(table, $"Water{row}")![0];
+            return PictureReader.Read(files.Read(path)!, path)!.Pixels;
+        }
+    }
+
+    private void AssertLooksLike(GroundPaint paint)
+    {
         var (file, _, now, baked) = Bake(paint);
         byte[] got = new byte[PaintPlane.Count * 4];
         for (int row = 0; row < paint.Rows; row++)

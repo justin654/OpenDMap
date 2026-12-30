@@ -62,14 +62,17 @@ The land below stays: the right button brings it back.
 
 - Water that is part of the picture: click its bright part with **Fill**, then go along its bank with a small **Brush**. Water in the
   shade needs a click of its own, with **Alike** at about 10. If the water runs over the bank, undo it and lower **Alike**.
-- Water that the map has already: press **Take map's water** in **Layers**, and it is like water you have painted. Then the right
-  button makes a hole in it.
+- Water that the map has already: press **Take map's water** in **Layers**. It gets the look of the water in your hand, and
+  the right button makes a hole in it.
 - In maps of the newest clients the water is a background below holes in the ground. New water gets its colour. To make it smaller,
   paint land over it. In **Layers** it has an eye of its own.
 - In front of a background that stands still the water is solid and stands still too. **Clear** lets the background through.
 
-A click on **Water** in the panel **Layers** shows its **Colour**, its **Picture**, how **Clear** it is and its **Drift**. All water of
-a map looks the same. The eye hides it.
+A click on **Water** in the panel **Layers** shows the waters of the map as small squares. The framed one is in your hand: you paint
+with it, and **Colour**, **Picture** and **Clear** change it wherever it is on the map. **+** makes a new one. To give a pond another
+look, choose that one and click the pond with **Fill**.
+
+All waters have the same **Drift**. The eye hides them all.
 
 ## Copy a piece of ground
 

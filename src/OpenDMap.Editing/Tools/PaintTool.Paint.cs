@@ -27,7 +27,10 @@ public sealed partial class PaintTool
     {
         var paint = Editor.State.Paint ?? GroundPaint.None(Ground!.Stamp);
         if (HasWater)
-            return new(paint, null, WaterEdits.Of(paint, Source!), source is null ? -1 : 0, false);
+        {
+            var (water, look) = WaterEdits.Of(paint, Source!);
+            return new(paint, null, water, source is null ? -1 : look, false);
+        }
         (paint, int number) = source is null ? (paint, -1) : PaintEdits.With(paint, source);
         return new(paint, number, SeesWater ? paint.Water : null, -1, !Fine && CornerPaint.Takes(paint, number));
     }
@@ -181,6 +184,9 @@ public sealed partial class PaintTool
     private static bool TooMany(PaintBase ground, GroundPaint before, GroundPaint now)
     {
         const int steps = PaintedGround.Corners - 1;
+        if (now.Water is { } water && !ReferenceEquals(water, before.Water)
+            && water.Tiles.Any(row => row.Any(t => t?.Parts.Length > MostParts)))
+            return true;
         for (int row = 0; row < now.Rows; row++)
         {
             if (now.Tiles[row] != before.Tiles[row] && now.Tiles[row].Any(t => t?.Parts.Length > MostParts))

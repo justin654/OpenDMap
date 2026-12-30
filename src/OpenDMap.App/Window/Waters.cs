@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using Avalonia.Controls;
+using Avalonia.Media;
 using OpenDMap.Editing;
 using OpenDMap.Rendering;
 
@@ -9,8 +11,16 @@ internal sealed class Waters
 {
     private readonly MainWindow window;
     private readonly LayerPanel panel;
-    /// <summary>A look that is still being chosen. The map shows it already.</summary>
-    private (string Step, EditGroup Edit, GroundPaint Before)? trying;
+    /// <summary>
+    /// A look that is still being chosen. If the map has water like the one <paramref name="From"/> which it began, it shows it already.
+    /// </summary>
+    private sealed record Trying(string Step, PaintSource From, GroundPaint? Before, EditGroup? Edit)
+    {
+        public PaintSource? To { get; init; }
+        public bool IsOpen => Edit?.IsOpen != false;
+    }
+
+    private Trying? trying;
 
     public Waters(LayerPanel panel, MainWindow window)
     {
@@ -18,6 +28,8 @@ internal sealed class Waters
         panel.Water.LookChanged += Try;
         panel.Water.Done += Keep;
         panel.Water.Picture.Click += (_, _) => ShowPictures();
+        panel.Water.Chosen += look => window.Painting.LikeWater(look);
+        panel.Water.NewWanted += AddLook;
         panel.Water.Take.Click += (_, _) => window.Commands.Run(Take);
         panel.Water.DriftChanged += (across, down) =>
         {
@@ -35,7 +47,34 @@ internal sealed class Waters
         var layer = map.State.Layers.FirstOrDefault(l => l.Items.Any(i => i.Id == behind?.Item))?.Info;
         string? still = behind is not null ? null : WaterSky.HasBackground(map.State) ? "Stands still" : "No background";
         panel.Water.Take.IsVisible = WhyNotTake() is null;
-        panel.Water.Show(new(look, UsualOf(map, look), NameOf(look), layer, behind?.Ground, still), map.Thumbnails);
+        panel.Water.Show(new(look, UsualOf(map, look), NameOf(look), layer, behind?.Ground, still, LooksIn(map, look)), map.Thumbnails);
+    }
+
+    private ImmutableArray<WaterLook> LooksIn(OpenMap map, PaintSource inHand)
+    {
+        var looks = WaterEdits.LooksOn(map.State.Paint);
+        return [.. (looks.Contains(inHand) ? looks : looks.Add(inHand)).Select(l => new WaterLook(l, NameOf(l),
+            l.Tint != 0 ? l.Tint : UsualOf(map, l)))];
+    }
+
+    /// <summary>Like the one in the hand, but in a colour that no other has.</summary>
+    private void AddLook()
+    {
+        if (window.Open is not { } map)
+            return;
+        var look = window.Painting.Water;
+        var others = LooksIn(map, look);
+        uint colour = others.First(o => o.Look == look).Colour;
+        uint next = Enumerable.Range(1, 35).Select(i => Turned(colour, 50 * i)).FirstOrDefault(c => others.All(o => o.Colour != c), colour);
+        window.Painting.LikeWater(look with { Tint = next });
+        panel.Water.OpenColours();
+    }
+
+    private static uint Turned(uint colour, int degrees)
+    {
+        var parts = Color.FromUInt32(0xFF000000 | colour).ToHsl();
+        double saturation = Math.Max(parts.S, 0.4), lightness = Math.Clamp(parts.L, 0.2, 0.8); // grey, black and white have no hue
+        return colour & 0xFF000000 | HslColor.ToRgb((parts.H + degrees) % 360, saturation, lightness).ToUInt32() & 0xFFFFFF;
     }
 
     private static uint UsualOf(OpenMap map, PaintSource look) => map.Pixels?.ColourOf(look with { Tint = 0 }) ?? WaterEdits.Flat.Tint;
@@ -53,22 +92,27 @@ internal sealed class Waters
             Show();
             return;
         }
-        if (map.State.Paint is not { Water: not null } paint)
+        if (trying is not { IsOpen: true } now || now.Step != step)
         {
-            window.Painting.LikeWater(look);
-            return;
+            var from = window.Painting.Water;
+            var paint = map.State.Paint;
+            now = new(step, from, paint, WaterEdits.LooksOn(paint).Contains(from) ? map.Editor.Begin(step, yields: true) : null);
         }
-        if (trying is not { Edit.IsOpen: true } now || now.Step != step)
-            trying = now = (step, map.Editor.Begin(step, yields: true), paint);
-        now.Edit.Apply(s => s with { Paint = WaterEdits.WithLook(now.Before, look) });
+        trying = now with { To = look };
+        if (now.Edit is { } edit)
+            edit.Apply(s => s with { Paint = WaterEdits.WithLook(now.Before!, now.From, look) });
+        else
+            window.Painting.LikeWater(look);
     }
 
     private void Keep()
     {
         var ended = trying;
         trying = null;
-        if (ended is { Edit.IsOpen: true })
-            ended.Value.Edit.Commit();
+        if (ended?.Edit is not { IsOpen: true } edit)
+            return;
+        edit.Commit();
+        window.Painting.LikeWater(ended.To!);
     }
 
     private void ShowPictures()

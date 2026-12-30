@@ -196,6 +196,43 @@ public sealed class WaterWindowTests
     });
 
     [Fact]
+    public Task A_new_water_leaves_the_old_one_as_it_is() => WithWater(async (b, _) =>
+    {
+        await Pond(b);
+        uint first = Tint(b);
+        int done = b.Editor.Done;
+        Assert.Equal(1, Looks(b));
+        b.Press("NewWater");
+        Assert.Equal((2, done), (Looks(b), b.Editor.Done));
+        uint second = Tool(b).Source!.Tint;
+        Assert.NotEqual(first, second);
+        Slide(b, "HueBox", 0.5, 0.2, 0.0);
+        b.Key(Key.Escape);
+        Assert.Equal((done, first), (b.Editor.Done, Tint(b)));
+        Assert.NotEqual(second, second = Tool(b).Source!.Tint);
+        b.Drag(b.At(4, 4), b.At(8, 4));
+        await Idle(b);
+        Assert.Equal((first, second), (Shows(b, 7, 12)!.Tint, Shows(b, 6, 4)!.Tint));
+
+        b.Press("WaterLook0");
+        b.Type("WaterClear", "50");
+        b.Key(Key.Enter);
+        Assert.Equal((128u, second), (Shows(b, 7, 12)!.Tint >> 24, Shows(b, 6, 4)!.Tint));
+        Assert.Equal((2, Shows(b, 7, 12)), (Looks(b), Tool(b).Source));
+        b.Key(Key.Z, Ctrl);
+        Assert.Equal((first, first), (Tool(b).Source!.Tint, Shows(b, 7, 12)!.Tint));
+        b.Press("WaterLook1");
+        Assert.Equal(second, Tool(b).Source!.Tint);
+        b.Key(Key.Z, Ctrl);
+        Assert.Equal((2, second), (Looks(b), Tool(b).Source!.Tint)); // still in the hand
+        b.Press("WaterLook0");
+        Assert.Equal((1, first), (Looks(b), Tool(b).Source!.Tint));
+    });
+
+    private static int Looks(WindowFixture b) => b.Window.GetVisualDescendants().OfType<Button>()
+        .Count(one => one.Name?.StartsWith("WaterLook", StringComparison.Ordinal) == true);
+
+    [Fact]
     public Task Water_never_stands_still() => WithWater(async (b, _) =>
     {
         await Pond(b);
@@ -287,7 +324,8 @@ public sealed class WaterWindowTests
         b.Window.UpdateLayout();
         b.Picture($"water-{width}");
         var panel = b.Get<LayerPanel>("LayerPanel");
-        foreach (string name in (string[])["WaterColour", "WaterPicture", "WaterClear", "WaterDriftAcross", "WaterDriftDown"])
+        foreach (string name in (string[])["WaterLook0", "NewWater", "WaterColour", "WaterPicture", "WaterClear", "WaterDriftAcross",
+            "WaterDriftDown"])
         {
             var control = b.Get<Control>(name);
             double right = control.TranslatePoint(new(control.Bounds.Width, 0), panel)!.Value.X;

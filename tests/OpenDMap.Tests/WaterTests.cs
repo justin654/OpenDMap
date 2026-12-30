@@ -118,14 +118,110 @@ public class WaterTests : PaintToolTestBase
     }
 
     [Fact]
-    public void A_map_has_one_look_of_water()
+    public void Each_water_keeps_its_look()
+    {
+        OpenWater();
+        tool.Soft = 0;
+        Drag(At(100, 100));
+        Take(Red, "Water");
+        Drag(At(500, 500));
+        Assert.Equal([WaterFiles.Look, Red], WaterEdits.LooksOn(Paint));
+        Assert.Equal(WaterFiles.Pixel, Seen(100, 100));
+        Assert.Equal(RedPixel, Seen(500, 500));
+        tool.TakeAt(At(100, 100));
+        Assert.Equal(WaterFiles.Look, tool.Source);
+        tool.Size += 2;
+        Drag(At(500, 500, right: true));
+        Assert.Equal([WaterFiles.Look], WaterEdits.LooksOn(Paint));
+    }
+
+    private static readonly PaintSource Red = new(PaintKind.Water, [], Tint: 0x80F01020);
+    private static readonly byte[] RedPixel = [0x20, 0x10, 0xF0, 0x80];
+
+    [Fact]
+    public void Where_two_waters_meet_the_land_does_not_show_through()
+    {
+        OpenWater();
+        (tool.Size, tool.Soft) = (20, 0);
+        Drag(At(384, 384));
+        var cells = editor.State.Cells;
+        Take(Red, "Water");
+        (tool.Size, tool.Soft) = (6, 100);
+        Drag(At(384, 384));
+        var tile = Paint!.Water!.Tile(1, 1)!;
+        Assert.Equal(2, tile.Parts.Length);
+        byte[] all = new byte[PaintPlane.Count];
+        WaterEdits.Total(tile, all);
+        Assert.All(all, one => Assert.Equal(255, one));
+        Assert.True(cells.ToArray().SequenceEqual(editor.State.Cells.ToArray()));
+        byte[] half = [.. fixture.Tile(Paint, 1, 1).Where((_, i) => i % 4 == 3)];
+        Assert.InRange(half.Min(), 128, 130);
+        Assert.InRange(half.Max(), 200, 204);
+        Assert.Contains(half, a => a is > 150 and < 180);
+    }
+
+    [Fact]
+    public void A_fill_gives_one_pond_another_look_and_leaves_the_other()
+    {
+        OpenWater();
+        (tool.Size, tool.Soft) = (3, 50);
+        Drag(At(150, 150));
+        Drag(At(600, 600));
+        byte[] shore = Weights(0, 0);
+        Take(Red, "Water");
+        tool.Shape = PaintShape.Fill;
+        Drag(At(150, 150));
+        Assert.Equal("Fill Water", editor.UndoName);
+        Assert.Equal((RedPixel, WaterFiles.Pixel), (Seen(150, 150), Seen(600, 600)), (a, b) => a.Item1.SequenceEqual(b.Item1)
+            && a.Item2.SequenceEqual(b.Item2));
+        Assert.Equal(shore, Weights(0, 0));
+        var before = editor.State;
+        Drag(At(150, 150));
+        Assert.Same(before, editor.State);
+        Drag(At(600, 600, right: true));
+        Assert.Equal([Red], WaterEdits.LooksOn(Paint));
+
+        byte[] Weights(int column, int row)
+        {
+            byte[] all = new byte[PaintPlane.Count];
+            WaterEdits.Total(Paint!.Water!.Tile(column, row), all);
+            return all;
+        }
+    }
+
+    [Fact]
+    public void Another_look_changes_only_the_water_that_has_the_old_one()
     {
         OpenWater();
         Drag(At(100, 100));
-        Take(WaterEdits.Flat, "Water");
-        Drag(At(500, 500));
-        Assert.Equal([WaterFiles.Look], Paint!.Water!.Sources);
-        Assert.True(IsWet(500, 500));
+        Take(Red, "Water");
+        Drag(At(600, 600));
+        var paint = Paint!;
+        var changed = WaterEdits.WithLook(paint, Red, WaterEdits.Flat);
+        Assert.Equal([WaterFiles.Look, WaterEdits.Flat], WaterEdits.LooksOn(changed));
+        Assert.Equal(paint.Water!.Tiles, changed.Water!.Tiles);
+        var same = WaterEdits.WithLook(paint, Red, WaterFiles.Look);
+        Assert.Equal([WaterFiles.Look], WaterEdits.LooksOn(same));
+        Assert.Equal(WaterFiles.Pixel, fixture.At(same, 600, 600));
+        Assert.Same(paint, WaterEdits.WithLook(paint, WaterEdits.Flat, Red));
+    }
+
+    [Fact]
+    public void A_stamp_keeps_the_looks_of_its_water()
+    {
+        OpenWater();
+        (tool.Size, tool.Soft) = (2, 0);
+        Drag(At(150, 384));
+        Take(Red, "Water");
+        Drag(At(250, 384));
+        (tool.Shape, tool.WithThings) = (PaintShape.Stamp, false);
+        Drag(At(200, 250), At(200, 520));
+        Assert.Equal([WaterFiles.Look, Red], Assert.Single(pickedUp)!.WaterLooks);
+        editor.Undo();
+        editor.Undo();
+        Drag(At(500, 384));
+        Assert.Equal(WaterFiles.Pixel, Seen(450, 384));
+        Assert.Equal(RedPixel, Seen(550, 384));
     }
 
     [Theory, MemberData(nameof(Grounds))]
@@ -221,7 +317,7 @@ public class WaterTests : PaintToolTestBase
         tool.Shape = PaintShape.Stamp;
         Drag(At(200, 250), At(200, 520));
         var pick = Assert.Single(pickedUp)!;
-        Assert.Equal(WaterFiles.Look, pick.WaterLook);
+        Assert.Equal([WaterFiles.Look], pick.WaterLooks);
         editor.Undo();
         Assert.Null(Paint);
         tool.WithThings = false;

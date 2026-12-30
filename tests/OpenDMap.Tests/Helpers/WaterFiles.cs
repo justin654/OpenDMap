@@ -50,7 +50,17 @@ internal static class WaterFiles
 
     /// <summary>Water over the whole ground but for a soft shore in the tile at the top left.</summary>
     public static GroundPaint Shore(GroundPaint paint, PaintSource? look = null) =>
-        WaterEdits.With(paint, WaterEdits.Of(paint, look ?? Look).WithTiles([.. Enumerable.Range(0, paint.Columns * paint.Rows)
+        WaterEdits.With(paint, WaterEdits.Of(paint, look ?? Look).Paint.WithTiles([.. Enumerable.Range(0, paint.Columns * paint.Rows)
             .Select(i => (i % paint.Columns, i / paint.Columns, (PaintTile?)new PaintTile([new(0, i == 0
                 ? PaintFixture.Plane((x, y) => Math.Clamp(x + y - 128, 0, 255)) : PaintPlane.Full)])))]));
+
+    /// <summary>The same, but the tile below the shore and half of the shore itself have another look.</summary>
+    public static GroundPaint TwoLooks(GroundPaint paint, PaintSource other)
+    {
+        var (water, number) = WaterEdits.Of(Shore(paint), other);
+        byte[] half = [.. Enumerable.Range(0, PaintPlane.Count).Select(i => (byte)Math.Clamp(i % PaintPlane.Size - 64, 0, 255))];
+        byte[] all = [.. Enumerable.Repeat((byte)255, PaintPlane.Count)];
+        return WaterEdits.With(paint, water.WithTiles([(0, 0, TileEdits.Replace(water.Tile(0, 0), 0, number, half)),
+            (0, 1, TileEdits.Put(null, number, all))]));
+    }
 }

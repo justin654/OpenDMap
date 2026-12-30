@@ -27,7 +27,7 @@ public sealed record GroundPaint(GroundStamp Under, ImmutableArray<PaintSource> 
     public const ushort NotPainted = 0, HoleCorner = 1, FirstSource = 2;
 
     /// <summary>
-    /// The water that lies over all this: a paint of its own whose only source is what the water looks like. Null if there is none.
+    /// The water that lies over all this: a paint of its own, whose sources are what the water looks like. Null if there is none.
     /// </summary>
     public GroundPaint? Water { get; init; }
 

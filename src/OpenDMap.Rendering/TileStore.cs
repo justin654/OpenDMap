@@ -17,14 +17,14 @@ public sealed partial class TileStore : IDisposable
     /// <param name="pixels">Of the whole ground, or of the part that is shown.</param>
     /// <param name="corners">Those of a block and around it, or none if no corner of its own is painted.</param>
     /// <param name="numbering">Which sources the numbers in the corners mean.</param>
-    /// <param name="water">Both null where there is none.</param>
+    /// <param name="water">Null and empty where there is none.</param>
     private sealed class Look(GroundPixels pixels, PaintTile? tile, ushort[] corners, int numbering,
-        (PaintTile? Tile, PaintSource? Look) water)
+        (PaintTile? Tile, PaintSource[] Looks) water)
     {
         public bool Is(GroundPixels otherPixels, PaintTile? otherTile, ReadOnlySpan<ushort> otherCorners, int otherNumbering,
-            (PaintTile? Tile, PaintSource? Look) otherWater) =>
+            (PaintTile? Tile, PaintSource[] Looks) otherWater) =>
             ReferenceEquals(pixels, otherPixels) && ReferenceEquals(tile, otherTile)
-            && ReferenceEquals(water.Tile, otherWater.Tile) && water.Look == otherWater.Look
+            && ReferenceEquals(water.Tile, otherWater.Tile) && water.Looks.AsSpan().SequenceEqual(otherWater.Looks)
             && otherCorners.SequenceEqual(corners) && (numbering == otherNumbering || tile is null && corners.Length == 0);
     }
 
@@ -177,7 +177,8 @@ public sealed partial class TileStore : IDisposable
                 corners = [];
             var tile = paint?.Tile(at.Column, at.Row);
             var wet = paint?.Water?.Tile(at.Column, at.Row);
-            var water = (wet, wet is null ? null : paint!.Water!.Sources[0]);
+            PaintSource[] looks = [.. (wet?.Parts ?? []).Select(p => paint!.Water!.Sources[p.Source])];
+            var water = (wet, looks);
             if (entry.Wanted?.Is(pixels!, tile, corners, numbering, water) != true)
                 entry.Wanted = entry.Shown?.Is(pixels!, tile, corners, numbering, water) == true ? entry.Shown
                     : new(pixels!, tile, corners.ToArray(), numbering, water);

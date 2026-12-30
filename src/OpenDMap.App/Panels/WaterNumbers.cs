@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -10,11 +11,16 @@ using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
-/// <summary>What all the water of a map looks like, and the background that moves behind it.</summary>
+/// <param name="Colour">With its alpha.</param>
+internal sealed record WaterLook(PaintSource Look, string Name, uint Colour);
+
+/// <summary>What the water in the hand looks like, and the background that moves behind all water of the map.</summary>
 /// <param name="Usual">The colour of its picture, as <see cref="GroundPixels.ColourOf"/>.</param>
 /// <param name="Name">Of its picture.</param>
 /// <param name="Still">Why the drift can't be changed.</param>
-internal sealed record WaterView(PaintSource Look, uint Usual, string Name, MapLayer? Layer, PieceGround? Behind, string? Still)
+/// <param name="All">The water of the map, and the one in the hand.</param>
+internal sealed record WaterView(PaintSource Look, uint Usual, string Name, MapLayer? Layer, PieceGround? Behind, string? Still,
+    ImmutableArray<WaterLook> All)
 {
     public uint Colour => Look.Tint != 0 ? Look.Tint : Usual;
 }
@@ -28,6 +34,7 @@ internal sealed class WaterNumbers : Border
     private readonly ColourPicker picker = new();
     private readonly Border chip = new() { Width = 28, Height = 18, CornerRadius = new(3) };
     private readonly ThumbnailBox picture = new(28, full: true) { Height = 18 };
+    private readonly WrapPanel looks = new();
     private readonly NumberRow clear;
     private readonly NumberPairs pairs = new();
     private readonly NumberRow across, down;
@@ -51,12 +58,19 @@ internal sealed class WaterNumbers : Border
         Colour.Flyout = new Flyout { Content = picker, Placement = PlacementMode.LeftEdgeAlignedTop };
         Colour.Flyout.Opened += (_, _) => picker.Show(shown!.Colour & 0xFFFFFF, shown.Usual & 0xFFFFFF);
         Colour.Flyout.Closed += (_, _) => Done?.Invoke();
+        New.Click += (_, _) =>
+        {
+            Finish();
+            NewWanted?.Invoke();
+        };
+        looks.Children.Add(New);
         Classes.Add("foot");
         Child = new StackPanel
         {
             Spacing = 4,
             Children =
             {
+                looks,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20,
                     Children = { Named("Colour", Colour), Named("Picture", Picture) } },
                 clear, drift, Take,
@@ -65,6 +79,7 @@ internal sealed class WaterNumbers : Border
         Join();
     }
 
+    public Button New { get; } = LayerPanel.IconButton("NewWater", "New water", Icons.Plus);
     public Button Colour { get; }
     /// <summary>Opens the list of pictures.</summary>
     public Button Picture { get; }
@@ -74,6 +89,9 @@ internal sealed class WaterNumbers : Border
     /// <summary>The name of the step, and the look. It comes many times in a drag, and then <see cref="Done"/>.</summary>
     public event Action<string, PaintSource>? LookChanged;
     public event Action? Done;
+    /// <summary>Another water of the map is wanted in the hand.</summary>
+    public event Action<PaintSource>? Chosen;
+    public event Action? NewWanted;
     /// <summary>Across and down. A moment after the last number.</summary>
     public event Action<int, int>? DriftChanged;
     /// <summary>A number is done: the keys are for the map again.</summary>
@@ -86,6 +104,7 @@ internal sealed class WaterNumbers : Border
         clear.Usual = PercentOf(now.Usual);
         clear.Value = PercentOf(now.Colour);
         filling = false;
+        ShowLooks(now);
         chip.Background = new SolidColorBrush(0xFF000000 | now.Colour);
         BackgroundNumbers.ShowDrift(pairs, across, down, now.Layer, now.Behind, now.Still);
         still.Text = now.Still;
@@ -97,6 +116,39 @@ internal sealed class WaterNumbers : Border
         pictured = wanted;
         picture.Show(wanted is ({ } path, { } from) ? stop => from.GetPicture(path, stop) : null);
     }
+
+    private void ShowLooks(WaterView now)
+    {
+        var buttons = looks.Children;
+        while (buttons.Count <= now.All.Length)
+            buttons.Insert(buttons.Count - 1, LookButton(buttons.Count - 1));
+        while (buttons.Count - 1 > now.All.Length)
+            buttons.RemoveAt(buttons.Count - 2);
+        foreach (var (i, look) in now.All.Index())
+        {
+            var button = (Button)buttons[i];
+            var sample = (Border)button.Content!;
+            sample.Background = new SolidColorBrush(0xFF000000 | look.Colour);
+            sample.BorderBrush = look.Look == now.Look ? Colours.Accent : Colours.Edge;
+            ToolTip.SetTip(button, look.Name);
+        }
+    }
+
+    private Button LookButton(int number)
+    {
+        var button = Button($"WaterLook{number}", $"Water {number + 1}", new Border { Width = 24, Height = 18, CornerRadius = new(3),
+            BorderThickness = new(2) });
+        button.Classes.Add("small");
+        button.Click += (_, _) =>
+        {
+            Finish();
+            if (shown is { } now && number < now.All.Length)
+                Chosen?.Invoke(now.All[number].Look);
+        };
+        return button;
+    }
+
+    public void OpenColours() => Colour.Flyout!.ShowAt(Colour);
 
     /// <summary>Makes a waiting change at once, such as before the map is saved.</summary>
     public void Finish()
@@ -151,7 +203,8 @@ internal sealed class WaterNumbers : Border
     private void Change(string step, uint colour)
     {
         var look = shown!.Look with { Tint = colour == shown.Usual && !shown.Look.Paths.IsEmpty ? 0 : colour };
-        Show(shown with { Look = look }, pictured.From);
+        var all = shown.All.Select(l => l.Look == shown.Look ? l with { Look = look, Colour = colour } : l);
+        Show(shown with { Look = look, All = [.. all] }, pictured.From);
         LookChanged?.Invoke(step, look);
     }
 

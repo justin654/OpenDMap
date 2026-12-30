@@ -28,6 +28,22 @@ public class WaterTakeTests : PaintToolTestBase
     }
 
     [Fact]
+    public void Painted_water_keeps_its_look_beside_what_is_taken()
+    {
+        OpenLake();
+        (tool.Source, tool.Soft) = (WaterEdits.Flat, 100);
+        Drag(At(800, 384));
+        var taken = Take(Paint);
+        Assert.Equal([WaterEdits.Flat, WaterFiles.Look], WaterEdits.LooksOn(taken));
+        Assert.Equal(WaterEdits.Flat, WaterEdits.LookAt(taken, 800, 384));
+        Assert.Equal(WaterFiles.Look, WaterEdits.LookAt(taken, 800, 100));
+        byte[] all = new byte[PaintPlane.Count];
+        WaterEdits.Total(taken.Water!.Tile(3, 1), all);
+        Assert.All(all.Where((_, i) => i % PaintPlane.Size < 240), one => Assert.Equal(255, one)); // the ground ends on the right
+        Assert.Same(taken, Take(taken));
+    }
+
+    [Fact]
     public void Painted_land_stays()
     {
         OpenLake();

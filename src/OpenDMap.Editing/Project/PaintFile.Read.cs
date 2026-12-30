@@ -37,7 +37,7 @@ internal sealed partial record PaintFile
         Check(IsPath(under.Path) && (under.PieceSize == PaintedGround.BlockSize || under is { PieceSize: 128, Blended: false })
             && PaintBase.IsPossible(under.Columns, under.Rows, under.PieceSize) && under.Blended == Corners is not null);
         Check(sources.Length <= ushort.MaxValue - GroundPaint.FirstSource && sources.All(IsPossible));
-        Check(isWater ? sources is [{ Kind: PaintKind.Water }] : sources.All(s => s.Kind != PaintKind.Water));
+        Check(isWater ? sources.All(s => s.Kind == PaintKind.Water) : sources.All(s => s.Kind != PaintKind.Water));
         var paint = GroundPaint.None(under) with { Sources = sources };
         paint = paint with { Tiles = ReadTiles(paint, stop), Corners = Corners is null ? [] : ReadCorners(paint, Corners) };
         Check(!isWater || !paint.HasCorners && !paint.IsEmpty);

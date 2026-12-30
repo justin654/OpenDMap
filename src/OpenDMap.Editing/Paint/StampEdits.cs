@@ -41,7 +41,7 @@ public static class StampEdits
     {
         var box = pick.Place(places, cellX, cellY).RelativeTo(pixels.Base.Place);
         var shape = pick.FromMap ? SoftShape.Cells(box, pick.CellsX, pick.CellsY, soft, 100) : SoftShape.Whole(box, soft, 100);
-        var (with, sources) = WithSourcesOf(pick, paint, box);
+        var (with, sources) = With(paint, pick.Sources.Select(s => s.Moved(box.Left, box.Top)));
         int own = with.Sources.IndexOf(PaintEdits.OwnGround(paint.Under));
         var next = Lay(with, pick.Tiles, sources, sources[0], (column, row, covers) =>
         {
@@ -51,9 +51,10 @@ public static class StampEdits
                 covers[original] = (-1, covers[original].Cover);
         });
         next = ReferenceEquals(next, with) ? paint : next;
-        if (!withWater || (pick.WaterLook ?? paint.Water?.Sources[0]) is not { } look)
+        if (!withWater || pick.Water.IsEmpty && paint.Water is null)
             return next;
-        return WaterEdits.With(next, Lay(WaterEdits.Of(paint, look), pick.Water, [0], -1, (_, _, _) => { }));
+        var (water, looks) = With(paint.Water ?? GroundPaint.None(paint.Under), pick.WaterLooks);
+        return WaterEdits.With(next, Lay(water, pick.Water, looks, -1, (_, _, _) => { }));
 
         GroundPaint Lay(GroundPaint on, ImmutableArray<(int X, int Y, PaintTile Tile)> tiles, List<int> numbers, int rest,
             Action<int, int, List<(int Source, byte[] Cover)>> change) => PaintTiles.Change(on, box, (column, row, tile) =>
@@ -69,12 +70,12 @@ public static class StampEdits
         }, default);
     }
 
-    private static (GroundPaint Paint, List<int> Numbers) WithSourcesOf(GroundPick pick, GroundPaint paint, PixelRect box)
+    private static (GroundPaint Paint, List<int> Numbers) With(GroundPaint paint, IEnumerable<PaintSource> sources)
     {
         var numbers = new List<int>();
-        foreach (var source in pick.Sources)
+        foreach (var source in sources)
         {
-            (paint, int number) = PaintEdits.With(paint, source.Moved(box.Left, box.Top));
+            (paint, int number) = PaintEdits.With(paint, source);
             numbers.Add(number);
         }
         return (paint, numbers);

@@ -5,13 +5,14 @@ namespace OpenDMap.Editing;
 /// <summary>What the paint covers, piece by piece. The pieces of a blended ground are its blocks.</summary>
 internal static class PaintPlaces
 {
-    /// <summary>In place of a source's number.</summary>
+    /// <summary>In place of a source's number. The sources of the water count down from the last one.</summary>
     public const int Mixed = -1, Bare = -2, Water = -3;
 
     /// <summary>What is seen, from the covers of the ground and of the water that lies over it.</summary>
-    public static int Seen(int land, int water) => water switch { Bare => land, Mixed => Mixed, _ => Water };
+    public static int Seen(int land, int water) => water switch { Bare => land, Mixed => Mixed, _ => Water - water };
 
-    public static PaintSource SourceOf(GroundPaint paint, int cover) => cover == Water ? paint.Water!.Sources[0] : paint.Sources[cover];
+    public static PaintSource SourceOf(GroundPaint paint, int cover) => 
+        cover <= Water ? paint.Water!.Sources[Water - cover] : paint.Sources[cover];
 
     /// <param name="weights">Room for a plane. If a single part doesn't cover all of the tile, its weights are in there then.</param>
     public static void Covers(PaintTile? tile, Span<int> covers, Span<byte> weights)

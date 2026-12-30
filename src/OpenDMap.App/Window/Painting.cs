@@ -21,7 +21,7 @@ internal sealed class Painting
     private ImmutableDictionary<string, byte[]> files = ImmutableDictionary<string, byte[]>.Empty;
     /// <summary>The source was chosen before the client's textures were known, and may be only one picture of a family.</summary>
     private bool alone;
-    /// <summary>What the first water of this map will look like, if that was chosen.</summary>
+    /// <summary>The water that was chosen on this map. There may be none like it yet.</summary>
     private (PaintSource Look, OwnThing? Own)? wet;
     private GroundPick? pick;
     private GroundPaint? painted;
@@ -48,9 +48,9 @@ internal sealed class Painting
     public bool IsWater { get; private set; }
     /// <summary>The tool paints water: a stamp has its own.</summary>
     public bool PaintsWater => IsWater && strip.Settings.PaintShape != PaintShape.Stamp;
-    /// <summary>What the water of the map looks like, or will when there is some.</summary>
-    public PaintSource Water => map?.State.Paint?.Water?.Sources[0] ?? wet?.Look ?? map?.Pixels?.Water?.Look ?? map?.WaterBehind?.Look
-        ?? NewWater();
+    /// <summary>What new water looks like.</summary>
+    public PaintSource Water => wet?.Look ?? WaterEdits.LooksOn(map?.State.Paint).FirstOrDefault() ?? map?.Pixels?.Water?.Look
+        ?? map?.WaterBehind?.Look ?? NewWater();
 
     /// <summary>Paint was the tool when the last map was closed.</summary>
     public bool InHand { get; private set; }
@@ -152,15 +152,27 @@ internal sealed class Painting
         sky = map.State.Sky;
         if (ReferenceEquals(painted, map.State.Paint))
             return;
+        FollowWater(painted?.Water, map.State.Paint?.Water);
         painted = map.State.Paint;
         if (IsWater)
         {
-            GiveSource(map.Tools); // Undo may have brought another look back
+            GiveSource(map.Tools);
             strip.Refresh();
         }
         else if (name.Length > 0 && editor.RedoName is null && editor.UndoName?.EndsWith(" " + name, StringComparison.Ordinal) == true)
             panel.Used(source);
     }
+
+    /// <summary>The water in the hand looks different now, perhaps by Undo, and stays in the hand.</summary>
+    private void FollowWater(GroundPaint? before, GroundPaint? now)
+    {
+        if (wet is { } hand && before?.Sources.IndexOf(hand.Look) is >= 0 and var number && number < now?.Sources.Length
+            && !now.Sources.Contains(hand.Look))
+            wet = Chosen(now.Sources[number]);
+    }
+
+    private (PaintSource, OwnThing?) Chosen(PaintSource look) =>
+        (look, map?.State.Own.FirstOrDefault(t => t.Kind == OwnKind.Texture && t.Files.SequenceEqual(look.Paths)));
 
     /// <summary>Those of the client. Null as long as they aren't known.</summary>
     public TextureLibrary? Textures
@@ -227,10 +239,10 @@ internal sealed class Painting
         Refresh();
     }
 
-    /// <summary>For a map without painted water.</summary>
+    /// <summary>New water looks like this. What is painted already stays.</summary>
     public void LikeWater(PaintSource look)
     {
-        wet = (look, map?.State.Own.FirstOrDefault(t => t.Kind == OwnKind.Texture && t.Files.SequenceEqual(look.Paths)));
+        wet = Chosen(look);
         Refresh();
     }
 
@@ -247,7 +259,7 @@ internal sealed class Painting
         if (IsWater)
         {
             if (!wanted!.Equals(TextureEntry.Water.Source))
-                wet = (wanted, null); // if some is painted already, that keeps its look
+                wet = Chosen(wanted);
             Refresh();
             return;
         }

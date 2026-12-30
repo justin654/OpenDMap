@@ -92,26 +92,25 @@ public sealed partial class GroundPixels
     }
 
     /// <param name="target">Has the ground already.</param>
-    private void LayWater(PaintSource water, PaintPlane plane, Target target)
+    private void LayWater(GroundPaint water, PaintTile tile, Target target)
     {
-        if (ReferenceEquals(plane, PaintPlane.Full))
-        {
-            WaterPixels.Draw(pictures, water, target);
-            return;
-        }
         int count = target.Width * target.Height;
         using var colours = new RentedBytes(count * 4);
         using var weight = new RentedBytes(Count);
-        plane.Read(weight.Span);
-        Means(weight.Span, target.Halves);
-        WaterPixels.Draw(pictures, water, new(target.Left, target.Top, target.Width, target.Height, target.Halves, colours.Span));
+        using var land = new RentedBytes(count);
+        land.Span.Fill(255);
         int[] sums = ArrayPool<int>.Shared.Rent(count * 4);
         sums.AsSpan(0, count * 4).Clear();
-        var share = weight.Span[..count];
-        Add(colours.Span, share, sums);
-        foreach (ref byte one in share)
-            one = (byte)(255 - one);
-        Add(target.Pixels, share, sums);
+        var layer = new Target(target.Left, target.Top, target.Width, target.Height, target.Halves, colours.Span);
+        foreach (var part in tile.Parts)
+        {
+            part.Weight.Read(weight.Span);
+            Means(weight.Span, target.Halves);
+            TileBytes.Subtract(land.Span, weight.Span);
+            WaterPixels.Draw(pictures, water.Sources[part.Source], layer);
+            Add(colours.Span, weight.Span[..count], sums);
+        }
+        Add(target.Pixels, land.Span, sums);
         Divide(sums.AsSpan(0, count * 4), target.Pixels);
         ArrayPool<int>.Shared.Return(sums);
     }

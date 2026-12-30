@@ -50,20 +50,12 @@ public static class WaterCells
                 PaintTile? before = old?.Tile(column, row), after = now?.Tile(column, row);
                 if (ReferenceEquals(before, after))
                     continue;
-                Read(before, was);
-                Read(after, wet);
+                WaterEdits.Total(before, was);
+                WaterEdits.Total(after, wet);
                 int left = ground.Left + column * PaintPlane.Size, top = ground.Top + row * PaintPlane.Size;
                 foreach (var (x, y, at) in CellsIn(places, left, top))
                     yield return (x, y, was[at] >= 128, wet[at] >= 128);
             }
-        }
-
-        static void Read(PaintTile? tile, byte[] to)
-        {
-            if (tile is null)
-                Array.Clear(to);
-            else
-                tile.Parts[0].Weight.Read(to);
         }
     }
 

@@ -61,11 +61,14 @@ public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, P
         var target = new Target(column * Size, row * Size, side, side, halves, to[..(side * side * 4)]);
         if (paint?.Under.Fits(ground.Stamp) == false)
             paint = null;
-        var wet = paint?.Water?.Tile(column, row)?.Parts[0].Weight;
-        if (!ReferenceEquals(wet, PaintPlane.Full))
+        var wet = paint?.Water?.Tile(column, row);
+        var full = wet?.Parts is [var only] && ReferenceEquals(only.Weight, PaintPlane.Full) ? paint!.Water!.Sources[only.Source] : null;
+        if (full is null)
             DrawGround(paint, column, row, target);
-        if (wet is not null)
-            LayWater(paint!.Water!.Sources[0], wet, target);
+        if (full is not null)
+            WaterPixels.Draw(pictures, full, target);
+        else if (wet is not null)
+            LayWater(paint!.Water!, wet, target);
     }
 
     private void DrawGround(GroundPaint? paint, int column, int row, Target target)
@@ -326,8 +329,8 @@ public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, P
         if (!PaintFill.Contains(under, x, y))
             return null;
         paint = paint?.Under.Fits(under) == true ? paint : GroundPaint.None(under);
-        if (WaterEdits.IsWet(paint, x, y))
-            return paint.Water!.Sources[0];
+        if (WaterEdits.LookAt(paint, x, y) is { } look)
+            return look;
         var (source, corner) = PaintFill.Strongest(paint, (int)x, (int)y);
         if (source >= 0 && !PaintFill.IsOwn(paint, source))
             return paint.Sources[source];
