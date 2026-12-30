@@ -219,6 +219,111 @@ public class WaterTests : PaintToolTestBase
         }
     }
 
+    public static TheoryData<string, bool, bool, int> Shores => new(
+        from map in (string[])["mud", "blend"] from painted in (bool[])[true, false] from land in (bool[])[true, false]
+        from size in (int[])[12, 18] select (map, painted, land, size));
+
+    [Theory, MemberData(nameof(Shores))]
+    public void A_fill_around_a_pond_leaves_no_ring_on_its_shore(string map, bool painted, bool land, int size)
+    {
+        OpenWater(map, fine: map == "blend", map == "mud" ? WaterFiles.Whole : null);
+        if (painted)
+        {
+            TakeEarth();
+            (tool.Size, tool.Soft) = (60, 0);
+            Drag(At(512, 384));
+            TakeWater();
+        }
+        (tool.Size, tool.Soft) = (size, 100);
+        Drag(At(512, 384));
+        byte[] pond = Water();
+        Take(land ? PaintFixture.Road : Red, "new");
+        (tool.Shape, tool.Alike) = (PaintShape.Fill, 100);
+        Drag(At(20, 20));
+        byte[] water = Water(), road = Sum(Paint!, PaintFixture.Road);
+        if (land)
+            Assert.Equal(pond, water);
+        Assert.All(Enumerable.Range(0, pond.Length).Where(i => pond[i] is > 0 and < 250),
+            i => Assert.True(Math.Max(water[i], road[i]) >= 250, $"{i}: {pond[i]}, now {water[i]} and {road[i]}"));
+        Assert.Equal(WaterFiles.Pixel, Seen(512, 384));
+
+        byte[] Water() => Sum(Paint!.Water!, null);
+        static byte[] Sum(GroundPaint paint, PaintSource? only) => [.. paint.Tiles.SelectMany(row => row).SelectMany(tile =>
+        {
+            byte[] all = new byte[PaintPlane.Count];
+            foreach (var part in tile?.Parts.Where(p => only is null || paint.Sources[p.Source] == only) ?? [])
+                TileBytes.Add(all, PaintFixture.Raw(part.Weight));
+            return all;
+        })];
+    }
+
+    [Theory, InlineData(5, true), InlineData(5, false), InlineData(18, true), InlineData(18, false)]
+    public void A_fill_beside_a_half_clear_pond_does_not_mix_with_it(int size, bool painted)
+    {
+        OpenWater(ground: WaterFiles.Whole);
+        if (painted)
+        {
+            TakeEarth();
+            (tool.Size, tool.Soft) = (60, 0);
+            Drag(At(512, 384));
+            TakeWater();
+        }
+        (tool.Size, tool.Soft, tool.Strength) = (size, 50, 60);
+        Drag(At(512, 384));
+        byte[] pond = Seen(512, 384);
+        Take(Red, "Water");
+        (tool.Shape, tool.Alike, tool.Strength) = (PaintShape.Fill, 100, 100);
+        Drag(At(20, 20));
+        Assert.Equal(RedPixel, Seen(20, 20));
+        Assert.Equal(pond, Seen(512, 384));
+    }
+
+    [Fact]
+    public void Water_that_nobody_sees_does_not_take_the_click()
+    {
+        OpenWater(ground: WaterFiles.Whole);
+        (tool.Size, tool.Strength) = (6, 5);
+        Drag(At(384, 384));
+        Take(Red, "Water");
+        (tool.Shape, tool.Alike, tool.Strength) = (PaintShape.Fill, 100, 100);
+        Drag(At(384, 384));
+        Assert.InRange(Seen(384, 384)[2], 0xE0, 0xF0);
+        Assert.Equal(RedPixel, Seen(60, 60));
+    }
+
+    [Fact]
+    public void A_fill_gives_a_weak_pond_another_look()
+    {
+        OpenWater();
+        (tool.Size, tool.Soft, tool.Strength) = (6, 50, 30);
+        Drag(At(384, 384));
+        byte[] weights = PaintFixture.Raw(Assert.Single(Paint!.Water!.Tile(1, 1)!.Parts).Weight);
+        Take(Red, "Water");
+        (tool.Shape, tool.Strength) = (PaintShape.Fill, 100);
+        Drag(At(400, 390));
+        Assert.Equal([Red], WaterEdits.LooksOn(Paint));
+        Assert.Equal(weights, PaintFixture.Raw(Assert.Single(Paint!.Water!.Tile(1, 1)!.Parts).Weight));
+        Assert.Null(Paint.Water.Tile(0, 0));
+    }
+
+    [Fact]
+    public void A_click_on_the_shore_fills_the_land_and_not_the_pond()
+    {
+        OpenWater();
+        TakeEarth();
+        tool.Size = 60;
+        Drag(At(384, 384));
+        TakeWater();
+        (tool.Size, tool.Soft) = (6, 100);
+        Drag(At(384, 384));
+        int shore = Enumerable.Range(384, 300).First(x => WaterEdits.WeightsOn(Paint, x / 256, 1)?[128 * 256 + x % 256] < 100);
+        Assert.InRange(WaterEdits.WeightsOn(Paint, shore / 256, 1)![128 * 256 + shore % 256], 60, 99);
+        Take(Red, "Water");
+        tool.Shape = PaintShape.Fill;
+        Drag(At(shore, 384));
+        Assert.Equal((WaterFiles.Pixel[0], RedPixel[0]), (Seen(384, 384)[0], Seen(60, 60)[0]));
+    }
+
     [Fact]
     public void Two_weak_waters_over_each_other_are_water()
     {

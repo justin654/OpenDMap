@@ -30,6 +30,14 @@ public static partial class PaintFill
     /// </summary>
     internal static TopPaint Strongest(GroundPaint paint, int x, int y)
     {
+        var (source, most, below) = StrongestPart(paint, x, y);
+        if (IsWater(paint, source) ? below < 128 : most > below)
+            return new(source, GroundPaint.NotPainted);
+        return new(-1, paint.Under.Blended ? StrongestCorner(paint, x, y) : GroundPaint.NotPainted);
+    }
+
+    private static (int Source, int Most, int Below) StrongestPart(GroundPaint paint, int x, int y)
+    {
         int most = 0, rest = 255, source = -1;
         byte[] weight = new byte[Count];
         foreach (var part in paint.Tile(x / Size, y / Size)?.Parts ?? [])
@@ -43,10 +51,7 @@ public static partial class PaintFill
                 source = part.Source;
             }
         }
-        bool water = source >= 0 && paint.Sources[source].Kind == PaintKind.Water;
-        if (water ? rest < 128 : most > rest)
-            return new(source, GroundPaint.NotPainted);
-        return new(-1, paint.Under.Blended ? StrongestCorner(paint, x, y) : GroundPaint.NotPainted);
+        return (source, most, rest);
     }
 
     private static ushort StrongestCorner(GroundPaint paint, int x, int y)
@@ -56,6 +61,8 @@ public static partial class PaintFill
             .GroupBy(i => paint.Corner(x / Apart + i % 2, y / Apart + i / 2), i => CornerPaint.Shares[1 << i][inSquare])
             .MaxBy(shares => shares.Sum())!.Key;
     }
+
+    private static bool IsWater(GroundPaint paint, int source) => source >= 0 && paint.Sources[source].Kind == PaintKind.Water;
 
     /// <summary>The original, painted over something.</summary>
     internal static bool IsOwn(GroundPaint paint, int source) => source >= 0 && paint.Sources[source].Kind == PaintKind.Ground
@@ -90,7 +97,7 @@ public static partial class PaintFill
     {
         if (old.Source == source)
             return null;
-        var filled = Reach(paint, old, x, y, options.Everywhere, stop, (_, _) => true);
+        var filled = Reach(paint, old, x, y, options.Everywhere, IsWater(paint, source), stop, (_, _) => true);
         var (with, original) = PaintEdits.WithOriginal(paint);
         var next = PaintTiles.Change(with, PaintTiles.Everywhere, (column, row, tile) =>
         {
@@ -110,7 +117,7 @@ public static partial class PaintFill
         FillOptions options, CancellationToken stop)
     {
         uint colour = colours[(int)x / Square, (int)y / Square];
-        var filled = Reach(paint, old, x, y, options.Everywhere, stop,
+        var filled = Reach(paint, old, x, y, options.Everywhere, IsWater(paint, source), stop,
             (u, v) => !old.IsOriginal || GroundColours.Alike(colours[u, v], colour, 3 * options.Alike));
         var pixels = colours.Pixels;
         var (with, original, hole) = WithBelow(paint, pixels);
@@ -145,18 +152,19 @@ public static partial class PaintFill
         (under.Columns * under.PieceSize / Square, under.Rows * under.PieceSize / Square);
 
     /// <summary>The squares that are filled.</summary>
+    /// <param name="byWater">New water, which doesn't mix with a pond that it goes around.</param>
     /// <param name="fits">The fill can spread over such a square.</param>
-    private static FillSquares Reach(GroundPaint paint, TopPaint old, double x, double y, bool everywhere, CancellationToken stop,
-        Func<int, int, bool> fits)
+    private static FillSquares Reach(GroundPaint paint, TopPaint old, double x, double y, bool everywhere, bool byWater,
+        CancellationToken stop, Func<int, int, bool> fits)
     {
         var (columns, rows) = SquaresOf(paint.Under);
-        var squares = new FillSquares(columns, rows);
+        var squares = new FillSquares(columns, rows, withWater: paint.Water is not null);
         PaintTiles.Change(paint, PaintTiles.Everywhere, (column, row, tile) =>
         {
             using var share = new RentedBytes(Count);
             Share(paint, tile, column, row, old, share.Span);
             if (paint.Water?.Tile(column, row) is { } water)
-                HideUnder(water, share.Span);
+                HideUnder(squares, water, column, row, share.Span, fits);
             for (int v = row * InTile; v < Math.Min(rows, (row + 1) * InTile); v++)
                 for (int u = column * InTile; u < Math.Min(columns, (column + 1) * InTile); u++)
                     if (AnyIn(share.Span, u % InTile, v % InTile))
@@ -165,7 +173,8 @@ public static partial class PaintFill
         }, stop);
         // it may start on a square that is mostly another paint, but never on one without any of what is filled
         squares.Spread((int)x / Square, (int)y / Square, everywhere, stop);
-        squares.CloseHoles(stop);
+        squares.CloseHoles(ponds: !byWater, stop);
+        squares.SpreadBelow(stop);
         return squares;
     }
 
@@ -218,17 +227,6 @@ public static partial class PaintFill
                 part.Weight.Read(weight.Span);
                 TileBytes.Add(to, weight.Span);
             }
-    }
-
-    /// <summary>What lies under water isn't seen, so a fill stops at it.</summary>
-    private static void HideUnder(PaintTile water, Span<byte> share)
-    {
-        using var rented = new RentedBytes(Count);
-        var wet = rented.Span;
-        WaterEdits.Total(water, wet);
-        for (int i = 0; i < Count; i++)
-            if (wet[i] >= 128)
-                share[i] = 0;
     }
 
     private static bool AnyIn(ReadOnlySpan<byte> share, int x, int y)

@@ -103,6 +103,13 @@ public sealed class WaterLookTests
         b.Key(Key.Y, Ctrl);
         b.Key(Key.Z, Ctrl);
         Assert.Equal((2, second), (Looks(b), Tool(b).Source)); // the one that was changed
+        b.Key(Key.Y, Ctrl);
+        await SecondPond(b);
+        int done = b.Editor.Done;
+        b.Editor.GoTo(done - 2);
+        Assert.Equal((2, second), (Looks(b), Tool(b).Source));
+        b.Editor.GoTo(done);
+        Assert.Equal((1, first), (Looks(b), Tool(b).Source));
     });
 
     [Fact]
@@ -138,6 +145,24 @@ public sealed class WaterLookTests
         Assert.Equal((first, second), (Tool(b).Source, Shows(b, 6, 4)));
         await Pond(b);
         Assert.Equal(first, Shows(b, 7, 12));
+    });
+
+    [Fact]
+    public Task A_jump_over_a_map_without_water_brings_the_hand_along() => WithWater(async (b, _) =>
+    {
+        await Pond(b);
+        var first = Tool(b).Source;
+        b.Press("WaterColour");
+        Hex(b, "A02030");
+        b.Key(Key.Escape);
+        var second = Tool(b).Source;
+        await Drain(b, 7, 12);
+        await Pond(b);
+        int done = b.Editor.Done;
+        b.Editor.GoTo(0);
+        Assert.Equal(first, Tool(b).Source);
+        b.Editor.GoTo(done);
+        Assert.Equal((second, second), (Shows(b, 7, 12), Tool(b).Source));
     });
 
     [Fact]

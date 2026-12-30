@@ -87,6 +87,8 @@ public static partial class WaterEdits
         var (water, own) = Of(paint, look);
         if (LookAt(paint, x, y) is { } there)
             return there != look && PaintFill.Pixels(water, colours, x, y, own, options, stop) is { } changed ? With(paint, changed) : null;
+        if (PaintFill.WeakPond(water, colours.Pixels, x, y, own, options, stop) is { } other)
+            return With(paint, other);
         // the fill is made on the ground, and then only what it covers is taken from it
         var (with, number) = PaintEdits.With(paint, look);
         if (PaintFill.Pixels(with, colours, x, y, number, options, stop) is not { } filled)

@@ -1,27 +1,44 @@
 namespace OpenDMap.Editing;
 
 /// <summary>A grid in which a fill spreads from square to square, numbered row by row.</summary>
-internal sealed class FillSquares(int columns, int rows)
+internal sealed class FillSquares(int columns, int rows, bool withWater = false)
 {
     /// <summary>In squares: flowers, tufts and stones that a fill goes over.</summary>
     private const int LargestHole = 400;
 
-    /// <summary>There: the square has some of what is filled. Fits: the fill can spread over it. Inside: it is filled.</summary>
+    /// <summary>
+    /// There: the square has some of what is filled. Fits: the fill can spread over it. Inside: it is filled. Below: what is filled lies
+    /// under water there that can be seen through.
+    /// </summary>
     [Flags]
-    private enum Is : byte { None = 0, There = 1, Fits = 2, Inside = 4, Seen = 8 }
+    private enum Is : byte { None = 0, There = 1, Fits = 2, Inside = 4, Seen = 8, Below = 16 }
 
     private readonly Is[] squares = new Is[columns * rows];
+    /// <summary>How much water each square has.</summary>
+    private readonly int[] water = withWater ? new int[columns * rows] : [];
+
+    public int Columns => columns;
+    public int Rows => rows;
 
     public void SetThere(int x, int y, bool fits) => squares[y * columns + x] = fits ? Is.There | Is.Fits : Is.There;
+    public void SetWater(int x, int y, int amount, bool below)
+    {
+        water[y * columns + x] = amount;
+        if (below)
+            squares[y * columns + x] |= Is.Below;
+    }
+
     public bool IsInside(int x, int y) => squares[y * columns + x].HasFlag(Is.Inside);
     public IEnumerable<int> Inside => Enumerable.Range(0, squares.Length).Where(i => squares[i].HasFlag(Is.Inside));
 
     /// <summary>
     /// How much of what is there around a square is filled. Squares with nothing of it don't count: beside a road the fill reaches under
-    /// its soft edge.
+    /// its soft edge. Below half-clear water that would be seen.
     /// </summary>
     public float ShareAround(int x, int y)
     {
+        if ((squares[y * columns + x] & (Is.Below | Is.Inside)) == Is.Below)
+            return 0;
         int there = 0, inside = 0;
         for (int row = Math.Max(0, y - 1); row <= Math.Min(rows - 1, y + 1); row++)
             for (int column = Math.Max(0, x - 1); column <= Math.Min(columns - 1, x + 1); column++)
@@ -50,7 +67,8 @@ internal sealed class FillSquares(int columns, int rows)
     }
 
     /// <summary>Small places that the fill goes all around are filled too.</summary>
-    public void CloseHoles(CancellationToken stop)
+    /// <param name="ponds">Also where water is.</param>
+    public void CloseHoles(bool ponds, CancellationToken stop)
     {
         var hole = new List<int>();
         for (int i = 0; i < squares.Length; i++)
@@ -68,7 +86,40 @@ internal sealed class FillSquares(int columns, int rows)
             });
             if (!open && hole.Count <= LargestHole)
                 foreach (int at in hole)
-                    squares[at] |= Is.Inside;
+                    if (ponds || !withWater || water[at] == 0)
+                        squares[at] |= Is.Inside;
+        }
+    }
+
+    /// <summary>From the edge of the water on, the land below is filled too, as long as the water gets stronger.</summary>
+    public void SpreadBelow(CancellationToken stop)
+    {
+        if (!withWater)
+            return;
+        var next = new Stack<int>(Inside);
+        for (int n = 0; next.TryPop(out int at); n++)
+        {
+            if ((n & 0xFFFF) == 0)
+                stop.ThrowIfCancellationRequested();
+            if (squares[at].HasFlag(Is.Below))
+                squares[at] |= Is.There;
+            int x = at % columns, y = at / columns;
+            if (x > 0)
+                Look(at - 1, water[at]);
+            if (x < columns - 1)
+                Look(at + 1, water[at]);
+            if (y > 0)
+                Look(at - columns, water[at]);
+            if (y < rows - 1)
+                Look(at + columns, water[at]);
+        }
+
+        void Look(int at, int least)
+        {
+            if ((squares[at] & (Is.Below | Is.Inside)) != Is.Below || water[at] <= least)
+                return;
+            squares[at] |= Is.Inside;
+            next.Push(at);
         }
     }
 

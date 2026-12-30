@@ -26,8 +26,8 @@ internal sealed class Painting
     /// <summary>The water that was given another look on this map. Undo can't tell it from others where two became alike.</summary>
     private readonly List<(GroundPaint? Before, PaintSource From, GroundPaint? After, PaintSource To)> looks = [];
     private GroundPick? pick;
-    private GroundPaint? painted;
-    private int? sky;
+    /// <summary>The map as it was after the last edit.</summary>
+    private MapState? last;
 
     public Painting(PaintStrip strip, TexturePanel panel, SlowWork slow)
     {
@@ -97,7 +97,7 @@ internal sealed class Painting
             name = "";
             own = null;
         }
-        (painted, sky) = (to.State.Paint, to.State.Sky);
+        last = to.State;
         GiveSource(to.Tools);
         if (pick is not null)
         {
@@ -150,15 +150,17 @@ internal sealed class Painting
             return; // a stroke is still going on
         panel.Map = map.State;
         map.Tools.Paint.Behind = map.WaterBehind;
-        if (map.State.Sky is { } added && added != sky)
+        var before = last!;
+        last = map.State;
+        if (last.Sky is { } added && added != before.Sky)
             Refused?.Invoke("Background added");
-        sky = map.State.Sky;
-        if (ReferenceEquals(painted, map.State.Paint))
+        if (ReferenceEquals(before.Paint, last.Paint))
             return;
-        if (IsWater && wet is null && WaterEdits.LooksOn(painted) is [var first, ..])
+        if (IsWater && wet is null && WaterEdits.LooksOn(before.Paint) is [var first, ..])
             wet = Chosen(first); // it may have been erased just now
-        FollowWater(painted, map.State.Paint);
-        painted = map.State.Paint;
+        var passed = PaintsBetween(before, last);
+        foreach (var (old, now) in passed.Zip(passed.Skip(1)))
+            FollowWater(old, now);
         if (IsWater)
         {
             GiveSource(map.Tools);
@@ -180,14 +182,22 @@ internal sealed class Painting
             else if (hand.Look == from && ReferenceEquals(before, old) && ReferenceEquals(now, changed))
                 wet = Chosen(to);
         }
-        if (wet?.Look == hand.Look && (before?.Water, now?.Water) is ({ } last, { } water) && IsSame(last, water)
+        if (wet?.Look == hand.Look && (before?.Water, now?.Water) is ({ } last, { } water)
             && last.Sources.IndexOf(hand.Look) is >= 0 and var number && number < water.Sources.Length
             && !water.Sources.Contains(hand.Look))
             wet = Chosen(water.Sources[number]);
     }
 
-    /// <summary>One came from the other. When all is erased the numbers of the looks start again.</summary>
-    private static bool IsSame(GroundPaint water, GroundPaint later) => water.Tiles.Any(row => later.Tiles.Contains(row));
+    /// <summary>With both ends. A jump in the history passes many.</summary>
+    private GroundPaint?[] PaintsBetween(MapState from, MapState to)
+    {
+        MapState[] states = [.. map!.Editor.States];
+        int start = Array.FindIndex(states, s => ReferenceEquals(s, from)), end = Array.FindIndex(states, s => ReferenceEquals(s, to));
+        if (start < 0)
+            return [from.Paint, to.Paint];
+        var passed = states[Math.Min(start, end)..(Math.Max(start, end) + 1)].Select(s => s.Paint);
+        return [.. start <= end ? passed : passed.Reverse()];
+    }
 
     private (PaintSource, OwnThing?) Chosen(PaintSource look) =>
         (look, map?.State.Own.FirstOrDefault(t => t.Kind == OwnKind.Texture && t.Files.SequenceEqual(look.Paths)));
