@@ -1,6 +1,6 @@
 # OpenDMap
 
-A free, open source map editor for Conquer Online clients. It runs locally on your PC—no account, no internet, and no game files included in this repository.
+A free, open source map editor for Conquer Online clients.
 
 Your client stays untouched until you press **Install**. Replaced files are backed up inside `OpenDMap/` in your client folder and can be restored in one click.
 
