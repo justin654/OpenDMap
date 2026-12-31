@@ -6,7 +6,7 @@ Your client stays untouched until you press **Install**. Replaced files are back
 
 ## Download
 
-Grab the latest `OpenDMap-*-win-x64.zip` from [**Releases**](../../releases), extract it anywhere, and run `OpenDMap.exe` (self-contained; no `.NET` install needed).
+Grab the latest `OpenDMap-*-win-x64.zip` from [**Releases**](https://github.com/justin654/OpenDMap/releases), extract it anywhere, and run `OpenDMap.exe` (self-contained; no `.NET` install needed).
 
 > **Windows SmartScreen:** Builds are not code-signed yet. If Windows shows *"Windows protected your PC"* on first launch, click **More info** → **Run anyway**.
 
