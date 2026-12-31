@@ -40,18 +40,27 @@ Grab the latest `OpenDMap-*-win-x64.zip` from [**Releases**](https://github.com/
       <sub><em>Live looping 3D <code>.c3</code> effects &amp; thumbnails</em></sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/images/jump-reach.png" alt="16-cell Conquer jump reachability and wall-leak checker" /><br />
-      <sub><em>16-cell Conquer jump-leak audit (<code>Ctrl+J</code>)</em></sub>
+      <img src="docs/images/spatial-sound.gif" alt="Placing spatial .wav ambient sounds and tuning audible hearing range" /><br />
+      <sub><em>Spatial <code>.wav</code> sounds &amp; audible hearing range</em></sub>
     </td>
   </tr>
 </table>
 
 <details>
-  <summary>Visual autotile kit &amp; prefab builder (<code>Ctrl+Shift+K</code>)</summary>
-  <p align="center">
-    <br />
-    <img src="docs/images/kit-builder.png" width="580" alt="OpenDMap visual autotile kit builder" />
-  </p>
+  <summary>More previews: 16-cell Conquer jump-leak audit (<code>Ctrl+J</code>) &amp; visual autotile kit builder (<code>Ctrl+Shift+K</code>)</summary>
+  <br />
+  <table align="center">
+    <tr>
+      <td align="center" width="50%">
+        <img src="docs/images/jump-reach.png" alt="16-cell Conquer jump reachability and wall-leak checker" /><br />
+        <sub><em>16-cell jump-leak audit (<code>Ctrl+J</code>)</em></sub>
+      </td>
+      <td align="center" width="50%">
+        <img src="docs/images/kit-builder.png" alt="OpenDMap visual autotile kit builder" /><br />
+        <sub><em>Visual autotile kit builder (<code>Ctrl+Shift+K</code>)</em></sub>
+      </td>
+    </tr>
+  </table>
 </details>
 
 ## Using it

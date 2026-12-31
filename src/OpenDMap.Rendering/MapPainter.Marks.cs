@@ -210,14 +210,26 @@ public sealed partial class MapPainter
         float cx = window.ScreenX(sound.X), cy = window.ScreenY(sound.Y);
         if (cx + r < 0 || cy + r < 0 || cx - r > window.Width || cy - r > window.Height)
             return;
-        using var fill = new SKPaint { Style = SKPaintStyle.Fill, Color = SoundColour.WithAlpha(16), IsAntialias = true };
+        using var fill = new SKPaint { Style = SKPaintStyle.Fill, Color = SoundColour.WithAlpha(30), IsAntialias = true };
         canvas.DrawCircle(cx, cy, r, fill);
-        using var dash = SKPathEffect.CreateDash([6f * window.Line, 4f * window.Line], 0);
+
+        // Dark contrast halo + bright dashed perimeter so the audible boundary reads clearly over bright stone, grass, or snow
+        using var dash = SKPathEffect.CreateDash([7f * window.Line, 4.5f * window.Line], 0);
+        using var halo = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = Math.Max(3f, window.Line * 2.6f),
+            Color = new SKColor(0, 0, 0, 145),
+            PathEffect = dash,
+            IsAntialias = true,
+        };
+        canvas.DrawCircle(cx, cy, r, halo);
+
         using var stroke = new SKPaint
         {
             Style = SKPaintStyle.Stroke,
-            StrokeWidth = window.Line,
-            Color = SoundColour.WithAlpha(150),
+            StrokeWidth = Math.Max(1.6f, window.Line * 1.5f),
+            Color = SoundColour.WithAlpha(235),
             PathEffect = dash,
             IsAntialias = true,
         };
