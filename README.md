@@ -23,10 +23,36 @@ Grab the latest `OpenDMap-*-win-x64.zip` from [**Releases**](https://github.com/
 - **Server planner & minimap radar:** Place NPCs, monster generator zones, and portals with MySQL SQL / JSON / CSV export (`Ctrl+Shift+M`), and generate `ani/MiniMap` `.dds` radars on install or export.
 - **Safe install & export:** Validate maps (`F8`), install with automatic rollback backups, or export standalone client packages and server `.DMap` files.
 
-<p align="center">
-  <img src="docs/images/kit-builder.png" width="580" alt="OpenDMap visual autotile kit builder" /><br />
-  <sub><em>Visual autotile kit &amp; prefab builder (<code>Ctrl+Shift+K</code>, or right-click any wall/fence in Library → Auto-make kit…)</em></sub>
-</p>
+<table align="center">
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/water-painting.gif" alt="Painting animated water with soft shores and soft erase" /><br />
+      <sub><em>Soft-shore water painting &amp; soft erase</em></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/autotile-scatter.gif" alt="Dragging an autotile marble room and scattering foliage families" /><br />
+      <sub><em>Pixel-stitched autotile rooms &amp; foliage scatter</em></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/live-effects.gif" alt="Live looping 3D .c3 effects and library thumbnails" /><br />
+      <sub><em>Live looping 3D <code>.c3</code> effects &amp; thumbnails</em></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/jump-reach.png" alt="16-cell Conquer jump reachability and wall-leak checker" /><br />
+      <sub><em>16-cell Conquer jump-leak audit (<code>Ctrl+J</code>)</em></sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+  <summary>Visual autotile kit &amp; prefab builder (<code>Ctrl+Shift+K</code>)</summary>
+  <p align="center">
+    <br />
+    <img src="docs/images/kit-builder.png" width="580" alt="OpenDMap visual autotile kit builder" />
+  </p>
+</details>
 
 ## Using it
 
