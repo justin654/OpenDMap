@@ -10,17 +10,21 @@ namespace OpenDMap.App;
 internal sealed class Projects
 {
     private readonly MainWindow window;
+    private readonly Settings settings;
     private readonly Autosave autosave;
+    private readonly MessageBar bar;
     /// <summary>Counts the maps asked for, so that a slow one doesn't replace a later one.</summary>
     private int asked;
     private CancellationTokenSource stopReading = new();
     private Task saving = Task.CompletedTask, behind = Task.CompletedTask;
     private bool offered;
 
-    public Projects(MainWindow window, Autosave autosave)
+    public Projects(MainWindow window, Settings settings, Autosave autosave, MessageBar bar)
     {
         this.window = window;
+        this.settings = settings;
         this.autosave = autosave;
+        this.bar = bar;
         autosave.ProblemChanged += () => Dispatcher.UIThread.Post(() =>
         {
             ToolTip.SetTip(window.ProblemText, autosave.Problem); // too long for the line
@@ -28,6 +32,11 @@ internal sealed class Projects
         });
     }
 
+    /// <summary>An .odmap passed on the command line before any client folder was open.</summary>
+    public string? Pending { get; set; }
+    /// <summary>The .odmap files opened or saved before, newest first.</summary>
+    public IEnumerable<string> Before =>
+        settings.Projects.Where(file => !file.Equals(window.Open?.Project.Path, StringComparison.OrdinalIgnoreCase));
     /// <summary>A map is being read; another one may still be picked instead.</summary>
     public bool Loading { get; private set; }
     /// <summary>All maps on their way, also those that aren't wanted any more: they still read from the client.</summary>
@@ -55,7 +64,16 @@ internal sealed class Projects
             return;
         }
         uint? number = window.Maps.NumberOf(item);
-        await Replace(item.Name, _ => MapProject.FromClient(from.Files, item.File, number, item.PieceSize, SortsLying()), item);
+        if (!await Replace(item.Name, _ => MapProject.FromClient(from.Files, item.File, number, item.PieceSize, SortsLying()), item))
+            return;
+        string[] known = [.. settings.Projects];
+        if (known.Length == 0)
+            return;
+        string? saved = await Task.Run(() => known.FirstOrDefault(p => File.Exists(p)
+            && MapProject.TryInfo(p) is { Kind: ProjectKind.Change } info
+            && GameText.PathKey(info.File) == GameText.PathKey(item.File)));
+        if (saved is not null && window.Open is { Editor.Unsaved: false } open && open.Item == item)
+            bar.Show($"Saved project: {Path.GetFileName(saved)}", "Open project", () => OpenPath(saved));
     }
 
     public async Task New()
@@ -78,7 +96,13 @@ internal sealed class Projects
     public async Task OpenFile()
     {
         if (await window.Dialogs.PickProject(window) is { } path)
-            await Replace(Path.GetFileNameWithoutExtension(path), stop => MapProject.Open(path, SortsLying(), stop));
+            await OpenPath(path);
+    }
+
+    public async Task OpenPath(string path)
+    {
+        if (await Replace(Path.GetFileNameWithoutExtension(path), stop => MapProject.Open(path, SortsLying(), stop)))
+            settings.OpenedProject(Path.GetFullPath(path));
     }
 
     /// <summary>
@@ -233,6 +257,7 @@ internal sealed class Projects
             return false;
         }
         window.UpdateState();
+        settings.OpenedProject(Path.GetFullPath(path));
         string lacks = missing == 0 ? "" : $", but {missing} of its files {(missing == 1 ? "is" : "are")} missing";
         window.Hint($"Saved as {Path.GetFileName(path)}{lacks}");
         return true;

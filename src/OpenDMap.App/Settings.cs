@@ -16,6 +16,8 @@ public sealed class Settings
     public string File { get; private set; } = UsualFile;
     /// <summary>The client folders last opened, newest first.</summary>
     public List<string> Clients { get; set; } = [];
+    /// <summary>The .odmap project files last opened or saved, newest first.</summary>
+    public List<string> Projects { get; set; } = [];
 
     // the window
     public double Width { get; set; } = 1400;
@@ -25,7 +27,8 @@ public sealed class Settings
     public int? X { get; set; }
     public int? Y { get; set; }
     public MapLayers Layers { get; set; } = MapLayers.Pictures | MapLayers.Exits;
-    public bool Moving { get; set; } = true;
+    public bool Moving { get; set; }
+    public bool PlaySounds { get; set; }
 
     // the tools
     public CellShape Shape { get; set; }
@@ -47,6 +50,7 @@ public sealed class Settings
     public bool StampGround { get; set; } = true;
     public bool StampCells { get; set; } = true;
     public bool StampThings { get; set; } = true;
+    public KitShape KitShape { get; set; }
     /// <summary>How wide the pictures of textures and things are.</summary>
     public double TileSize { get; set; } = TileGrid.UsualSide;
     /// <summary>What was painted with last, newest first, as <see cref="TexturePanel.KeyOf"/> gives it.</summary>
@@ -74,10 +78,11 @@ public sealed class Settings
     /// <summary>Null may stand in the file, and numbers that no tool has.</summary>
     private void Repair()
     {
-        (Clients, RecentTextures, Recent) = (Sound(Clients), Sound(RecentTextures), Sound(Recent));
+        (Clients, Projects, RecentTextures, Recent) = (Sound(Clients), Sound(Projects), Sound(RecentTextures), Sound(Recent));
         Shape = Known(Shape);
         Mode = Known(Mode);
         PaintShape = Known(PaintShape);
+        KitShape = Known(KitShape);
         Layers |= MapLayers.Water; // older files don't have it, and at the start all water is shown
 
         static List<string> Sound(List<string>? list) => [.. (list ?? []).Where(text => text is not null)];
@@ -87,6 +92,12 @@ public sealed class Settings
     public void Opened(string folder)
     {
         PutFirst(Clients, folder, 8);
+        Save();
+    }
+
+    public void OpenedProject(string file)
+    {
+        PutFirst(Projects, file, 8);
         Save();
     }
 

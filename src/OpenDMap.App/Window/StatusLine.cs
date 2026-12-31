@@ -86,14 +86,36 @@ internal sealed class StatusLine
         int digits = $"{Math.Max(map.State.Cells.Width, map.State.Cells.Height) - 1}".Length;
         string cell = $"{x}, {y}".PadRight(2 * digits + 2, '\u2007');
         // a cell tool changes the map's own values, and here nothing else shows that
-        return fromScene && map.Tools.Kind >= ToolKind.Blocked
+        string span = SpanOf(map);
+        return (fromScene && map.Tools.Kind >= ToolKind.Blocked
             ? $"{cell}    map: {Values(own.Blocked, own.Height, own.GroundType, ", ")}"
                 + $"    building: {Values(seen.Blocked, seen.Height, seen.GroundType, ", ")}"
-            : $"{cell}    {Values(seen.Blocked, seen.Height, seen.GroundType, "    ")}{(fromScene ? "    building" : "")}";
+            : $"{cell}    {Values(seen.Blocked, seen.Height, seen.GroundType, "    ")}{(fromScene ? "    building" : "")}") + span;
 
         // the word last, for it is the one that changes its length all the time
         static string Values(int blocked, int height, int type, string between) =>
             $"height {height}{between}type {type}{between}{(blocked != 0 ? "blocked" : "free")}";
+    }
+
+    private static string SpanOf(OpenMap map)
+    {
+        var preview = map.Tools.Preview;
+        if (map.Tools.Active && preview.Area is { } area && (area.Right > area.Left || area.Bottom > area.Top))
+            return $"    {area.Right - area.Left + 1} × {area.Bottom - area.Top + 1} cells";
+        if (preview.Cells is [var first, .., var last] && first != last)
+            return $"    {Distance(first, last)} cells";
+        if (preview.Brush is { From: var (fromX, fromY) } brush && map.Ground is { } ground)
+        {
+            var places = map.State.Places;
+            var from = places.CellAt(ground.Place.Left + fromX, ground.Place.Top + fromY);
+            var to = places.CellAt(ground.Place.Left + brush.X, ground.Place.Top + brush.Y);
+            if (from != to)
+                return $"    {Distance(from, to)} cells";
+        }
+        return "";
+
+        static int Distance((int X, int Y) a, (int X, int Y) b) =>
+            (int)Math.Round(Math.Sqrt(((long)a.X - b.X) * (a.X - b.X) + ((long)a.Y - b.Y) * (a.Y - b.Y)));
     }
 
     private void GoToCell(OpenMap map)

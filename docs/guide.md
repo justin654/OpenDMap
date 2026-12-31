@@ -40,7 +40,8 @@ arrangement back.
    folders; **In this map** has all that are on it. **Find** and the slider for the size of the pictures are at the right above them.
 3. Drag with **Brush** over the map. For a straight piece click where it begins, then hold Shift and click where it ends.
 
-The right button brings the original ground back. **Size** is in cells, **Soft edge** and **Strength** in percent. Type a number, drag
+The right button (or the **Erase** toggle `7` beside **Brush / Area / Fill**) erases painted strokes back to the original ground with the
+same **Size**, **Soft edge** and **Strength** so you can feather and refine edges. Type a number, drag
 its slider, or drag its name to the left or right, with Shift in steps of ten. A double click on the name brings back the usual number.
 
 - **Area** paints a rectangle, **Fill** all ground of the same colour that touches. **Tolerance** says how much the colour may differ,
@@ -96,9 +97,42 @@ With **Select** (V):
 | Move | Drag. Arrow keys: one cell. Shift+arrow: ten. Ctrl+arrow: one pixel |
 | Copy | Ctrl+drag, or Ctrl+C and Ctrl+V, also into another map |
 | Change numbers | **Properties**, then Enter. With several things selected all of them get the number |
+| Flip, rotate or scale | **Flip horizontal** (Ctrl+Shift+H), **Rotate 90°** (Ctrl+R) or **Transform…** (Ctrl+T) |
 | Place more of it | Right click, **More of this** |
 
 The panel **Layers** shows what is on the map. A click on an eye hides or shows it. Effects and sounds are hidden at first.
+
+## Presets: multi-piece objects, walls, fences and floors
+
+- **Automatic kits and prefabs:** Open **Presets** in **Library** and press **Auto-find kits…** (Ctrl+Alt+K) to scan the client for
+  matching **/** and **\** walls, fences, railings, roofs, corners and multi-slice structure prefabs. Or right click any wall or fence
+  picture in **Library** and choose **Auto-make kit…** to gather its matching family pieces automatically.
+- **From a map or by hand:** Select pieces on a map (such as a sliced altar, a wall with its roof, or a corner of a fence) and press
+  Ctrl+Shift+K (or right click and choose **Make preset…**). Choose **Prefab (whole group)** to place a multi-slice object in one
+  click, or **Autotile kit** to adjust **/** and **\** wall segments, corners, posts and floor tiles.
+- Presets stay in **Library** under **Presets**, and can be shared with **Import…** and **Export…** there (or under **Map**, **Presets**).
+
+With an **Autotile kit** in your hand:
+
+- **Line** (1): drag from start to end for a straight wall or an L-corner. Hold Shift to flip which way the corner bends.
+- **Path** (2): click corner after corner to draw a connected fence or wall. Click the first corner again to close the loop, or press
+  Enter or the right button to finish.
+- **Room** (3): drag a rectangle to build all four walls, four corners and the tiled floor inside in one step.
+- **Block** (5): automatically blocks the cells under the walls you build.
+
+## Scatter foliage, build scenes, mirror arenas and test jumps
+
+- **Scatter brush:** Hold a tree, rock or bush in **Place** and press **Scatter** (4), then press **+ Family** above the map (or right
+  click any item in **Library** and choose **Load family into scatter** or **Add family to scatter brush**) to load all its matching
+  sibling variants automatically, or choose **Add to scatter brush** to mix individual props before dragging across the map.
+- **Walkable .scene builder:** Paint cell heights and blocked cells under selected bridge or building pictures, then press Ctrl+Shift+L
+  (**Map**, **Make scene…**) to compile them into a Conquer `.scene` object.
+- **Symmetry mode:** Press **Symmetry** (Ctrl+Shift+Y, or right click the button) to mirror painting, cells, objects and autotile walls
+  across X, Y, all 4 quadrants or 180 degrees for balanced PvP arenas.
+- **16-cell jump leak check:** Right click a spawn cell and choose **Test jump reach here** (**View**, **Jump reachability**, Ctrl+J) to see every cell reachable by
+  walking (teal) versus 16-cell Conquer jumping over walls (orange).
+- **Server spawns and SQL:** Press Ctrl+Shift+M (**Map**, **Server spawns…**) or right click the ground to place NPCs, monster
+  generator zones and portal targets and export MySQL SQL (`cq_npc`, `cq_generator`, `cq_passway`), JSON or CSV.
 
 ## Your own picture as an object
 
@@ -107,7 +141,7 @@ The panel **Layers** shows what is on the map. A click on an eye hides or shows 
 3. **Import**, then click on the map.
 
 - A GIF moves, with up to 16 pictures. So do several files with **One animation**.
-- **See-through** makes one colour of the picture clear: choose **pick** and click that colour.
+- **See-through** makes one colour of the picture clear: choose **Pick** and click that colour.
 - **Lying** objects lie flat below the players. Only maps with file format 1006 can hold them; with nothing selected,
   **Properties** says which one the map has.
 
@@ -155,6 +189,15 @@ Buildings and bridges have cells of their own, which cover the map's. What you c
 Take **Place an exit** (X), then click a cell. Each exit gets the next free number. Type another above the map before you place it, or
 in the panel **Properties** afterwards. Where it leads is set on the server.
 
+## Effects and sounds
+
+Choose **Effects** or **Sounds** in the **Library** and click on the map to place them.
+
+- Press the play button at the top (**Animate**, Shift+5) to loop 3D map effects, animated pictures and drifting backgrounds.
+  Turn it off whenever you want the map to stand still while you work.
+- Press the speaker button beside it (**Play sounds**, Shift+9) to hear the map's `.wav` sounds fade in and out by their
+  **Range** and **Volume** as you move around. You can also select a sound and press **Play** in **Properties** to hear it once.
+
 ## Make a new map
 
 In the menu **File**:
@@ -162,7 +205,8 @@ In the menu **File**:
 - **New map…** makes an empty one, or one on the ground of another map.
 - **Copy under a new number…** copies the open map with all your changes and leaves the first one as it is.
 
-The game shows no small map and no name for a new number.
+Tick **Include in-game minimap radar** in **Install…** or **Export…** to generate the `.dds` radar picture and register the map's
+number in `ani/MiniMap`.
 
 ## Put the map into your client
 
@@ -172,7 +216,9 @@ The game shows no small map and no name for a new number.
 
 The painted map gets a ground of its own. Other maps on the same ground keep the old one.
 
-**Export…** (Ctrl+E) writes the same files into a folder or a ZIP file, to pass the map on.
+**Export…** (Ctrl+E) writes the same files into a folder or a ZIP file, to pass the map on, or writes the server `.DMap` file.
+**File**, **Export picture…** (Ctrl+Shift+P) saves the whole map or the current view as a PNG picture or a DDS texture for a client
+minimap.
 
 ## Undo an install
 
@@ -200,8 +246,11 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Blocked cells, Heights, Ground types | B, E, G |
 | Place an exit | X |
 | **Paint and cells:** Brush, Area, Fill | 1, 2, 3 |
-| **Paint:** Stamp, Fine, Squares | 4, 5, 6 |
-| **Water:** Block, Squares | 5, 6 |
+| **Preset kit:** Line, Path, Room, Block | 1, 2, 3, 5 |
+| **Place:** Scatter, Block | 4, 5 |
+| **Paint:** Stamp, Fine, Squares, Erase | 4, 5, 6, 7 |
+| **Water:** Block, Squares, Erase | 5, 6, 7 |
+| **Blocked and Ground types:** Erase | 4 |
 | **Heights:** Set, Raise, Lower | 4, 5, 6 |
 | **Stamp from a map:** Ground, Cells, Things | 5, 6, 7 |
 | Size | `[` and `]` |
@@ -210,19 +259,25 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Undo, Redo, History | Ctrl+Z, Ctrl+Y, Ctrl+H |
 | Cut, Copy, Paste, Duplicate | Ctrl+X, Ctrl+C, Ctrl+V, Ctrl+D |
 | Select all, Delete | Ctrl+A, Delete |
+| Transform, Rotate 90° | Ctrl+T, Ctrl+R |
+| Flip horizontal, Flip vertical | Ctrl+Shift+H, Ctrl+Shift+V |
 | Import pictures | Ctrl+P |
 | Add background | Ctrl+B |
 | Move a background in the list up, down | Alt+Up, Alt+Down |
 | Block where there is no ground | Ctrl+K |
+| Jump reachability | Ctrl+J |
+| Symmetry | Ctrl+Shift+Y |
+| Make preset, Auto-find kits | Ctrl+Shift+K, Ctrl+Alt+K |
+| Make scene, Server spawns | Ctrl+Shift+L, Ctrl+Shift+M |
 | Save, Save as, Open project | Ctrl+S, Ctrl+Shift+S, Ctrl+O |
 | New map, Copy under a new number | Ctrl+N, Ctrl+Shift+N |
 | Check, Install, Installs | F8, Ctrl+I, Ctrl+Shift+I |
-| Export, Export for a server | Ctrl+E, Ctrl+Shift+E |
+| Export, Export for a server, Export picture | Ctrl+E, Ctrl+Shift+E, Ctrl+Shift+P |
 | Open a client folder | Ctrl+Shift+O |
 | Bring back unsaved work | Ctrl+Shift+B |
 | Workspaces: Paint, Objects, Cells | Ctrl+1, Ctrl+2, Ctrl+3 |
 | Browser, Only the map | F9, F11 |
-| Find, Go to a cell, Missing | Ctrl+F, Ctrl+G, Ctrl+M |
+| Find, Go to a cell, Copy cell, Missing | Ctrl+F, Ctrl+G, Ctrl+Shift+C, Ctrl+M |
 | Whole map, True size | Home, Ctrl+0 |
 | Zoom in, Zoom out | +, - |
 | Move the view | Arrow keys, or Space and drag |
@@ -230,5 +285,6 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | **View:** Heights, Ground types | Shift+E, Shift+G |
 | **View:** Backgrounds, Ground, Water | Shift+1, Shift+2, Shift+W |
 | **View:** Lying objects, Standing objects and scenes | Shift+3, Shift+4 |
-| **View:** Animate, Exits, Effects, Sounds | Shift+5, Shift+6, Shift+7, Shift+8 |
+| **View:** Animate, Play sounds | Shift+5, Shift+9 |
+| **View:** Exits, Effects, Sounds | Shift+6, Shift+7, Shift+8 |
 | Guide, About | F1, Shift+F1 |

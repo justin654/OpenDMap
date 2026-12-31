@@ -65,7 +65,10 @@ public sealed class MapTools
         Finish();
         Kind = kind;
         if (kind != ToolKind.Place || Place.Thing is Exit) // an exit has a button of its own
+        {
             Place.Thing = null;
+            Place.Preset = null;
+        }
         if (kind >= ToolKind.Blocked)
             Cells.Field = kind switch
             {
@@ -85,6 +88,14 @@ public sealed class MapTools
         Place.Own = OwnPictures.Of(editor.State.Own, thing);
     }
 
+    public void HoldPreset(Preset preset)
+    {
+        Choose(ToolKind.Place);
+        Place.Preset = preset;
+        Place.Blocks = preset.Blocks;
+        Place.OwnThings = [.. preset.AllObjects().Select(t => OwnPictures.Of(editor.State.Own, t)).OfType<OwnThing>().Distinct()];
+    }
+
     /// <summary>Ends a mouse action or a push with the arrow keys. A brush stroke and the push are kept, the rest is cancelled.</summary>
     public void Finish()
     {
@@ -102,14 +113,14 @@ public sealed class MapTools
         EndArrows();
         Beginning?.Invoke();
         Current?.Down(at);
-        if (Kind == ToolKind.Place && at.Right)
+        if (Kind == ToolKind.Place && at.Right && Place.Thing is null && Place.Preset is null)
             Stopped?.Invoke();
     }
 
     private string? WhyNotDown(ToolPoint at) => Wait() ? ActList.StillBusy
         : at.Right ? null
-        : Kind == ToolKind.Place && Place.Thing is null ? "Choose something to place"
-        : Kind == ToolKind.Paint && !at.Alt && Paint is { Shape: not PaintShape.Stamp, Source: null, SourceName: "" } ? NoTexture : null;
+        : Kind == ToolKind.Place && Place.Thing is null && Place.Preset is null ? "Choose something to place"
+        : Kind == ToolKind.Paint && !at.Alt && Paint is { Erase: false, Shape: not PaintShape.Stamp, Source: null, SourceName: "" } ? NoTexture : null;
 
     /// <summary>The mouse left the map. The outline under it goes, but a drag goes on.</summary>
     public void Leave()

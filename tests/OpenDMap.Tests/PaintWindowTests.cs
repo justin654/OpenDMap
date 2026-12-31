@@ -101,7 +101,7 @@ public sealed class PaintWindowTests
         // by the menu, with any other tool
         b.Key(Key.V);
         b.Click(b.At(6, 14), MouseButton.Right);
-        await Until(() => b.Entries.Length == 4, "the menu");
+        await Until(() => b.Entries.Length == 7, "the menu");
         Hand.Click(b.Window, b.Entries.Single(e => (string)e.Header! == "Paint with this"));
         await Until(() => b.Map.Tools.Kind == ToolKind.Paint, "the tool");
         Assert.Equal((PaintFixture.Road, "road000"), (Tool(b).Source, Tool(b).SourceName));

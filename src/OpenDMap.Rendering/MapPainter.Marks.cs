@@ -12,15 +12,20 @@ public sealed partial class MapPainter
     private readonly record struct Sign(double X, double Y, SKColor Colour, string Name, bool Box = false);
 
     /// <summary>Things on their way, over everything else: behind a house one could not see what one is placing.</summary>
-    private void DrawGhosts(SKCanvas canvas, MapWindow window)
+    private void DrawGhosts(SKCanvas canvas, MapWindow window, long time)
     {
-        if (frame.Ghosts.IsEmpty)
-            return;
-        DrawFeet(canvas, window, frame.Ghosts, _ => true, SKColors.White.WithAlpha(70));
-        using var paint = new SKPaint { Color = SKColors.White.WithAlpha(200) };
-        foreach (var ghost in frame.Ghosts)
-            if (window.Sees(ghost.Place) && window.Screen(ghost.Place) is { Width: > 0, Height: > 0 } to)
-                pictures.Draw(canvas, ghost.Frames[0], to, window.Zoom, paint);
+        if (!frame.Ghosts.IsEmpty)
+        {
+            DrawFeet(canvas, window, frame.Ghosts, _ => true, SKColors.White.WithAlpha(70));
+            using var paint = new SKPaint { Color = SKColors.White.WithAlpha(200) };
+            foreach (var ghost in frame.Ghosts)
+                if (window.Sees(ghost.Place) && window.Screen(ghost.Place) is { Width: > 0, Height: > 0 } to)
+                    pictures.Draw(canvas, ghost.Frames[0], to, window.Zoom, paint);
+        }
+        if (!frame.GhostEffects.IsDefaultOrEmpty)
+            foreach (var ghostEffect in frame.GhostEffects)
+                if (window.Sees(ghostEffect.Bounds))
+                    EffectPainter.Draw(canvas, window, pictures, ghostEffect, time, opacity: 0.88f);
     }
 
     private void DrawFeet(SKCanvas canvas, MapWindow window, IEnumerable<Sprite> sprites, Func<int, bool> of, SKColor colour)
@@ -114,6 +119,8 @@ public sealed partial class MapPainter
             foreach (var item in frame.Exits)
                 if (!hidden.Contains(item.Id))
                     MarkThing(item.Thing, selected.Contains(item.Id));
+        if (layers.HasFlag(MapLayers.Sounds))
+            DrawSoundRanges(canvas, window, selected, hidden);
         foreach (var (kind, colour) in (ReadOnlySpan<(MapLayers, SKColor)>)
             [(MapLayers.Effects, EffectColour), (MapLayers.Sounds, SoundColour)])
             if (layers.HasFlag(kind))
@@ -126,6 +133,9 @@ public sealed partial class MapPainter
                     Mark(new(marker.X, marker.Y, Missing, marker.Text, Box: true), selected.Contains(marker.Id));
         if (frame.Preview.Ghosts.IsEmpty)
             return;
+        foreach (var ghostThing in frame.Preview.Ghosts)
+            if (ghostThing is SoundObject { Range: > 0 } ghostSound)
+                DrawSoundRangeRing(canvas, window, ghostSound);
         var pictured = frame.Ghosts.Select(g => g.Id).ToHashSet();
         for (int i = 0; i < frame.Preview.Ghosts.Length; i++)
             if (!pictured.Contains(i))
@@ -180,6 +190,209 @@ public sealed partial class MapPainter
         {
             var (atX, atY) = places.CellMiddle(x, y);
             return new(atX, atY, colour, name, box);
+        }
+    }
+
+    private void DrawSoundRanges(SKCanvas canvas, MapWindow window, ImmutableHashSet<int> selected, ImmutableHashSet<int> hidden)
+    {
+        if (selected.IsEmpty)
+            return;
+        foreach (var item in scene.State.Objects)
+            if (selected.Contains(item.Id) && !hidden.Contains(item.Id) && item.Thing is SoundObject { Range: > 0 } sound)
+                DrawSoundRangeRing(canvas, window, sound);
+    }
+
+    private static void DrawSoundRangeRing(SKCanvas canvas, MapWindow window, SoundObject sound)
+    {
+        float r = sound.Range * (float)window.Zoom;
+        if (r < 4f)
+            return;
+        float cx = window.ScreenX(sound.X), cy = window.ScreenY(sound.Y);
+        if (cx + r < 0 || cy + r < 0 || cx - r > window.Width || cy - r > window.Height)
+            return;
+        using var fill = new SKPaint { Style = SKPaintStyle.Fill, Color = SoundColour.WithAlpha(16), IsAntialias = true };
+        canvas.DrawCircle(cx, cy, r, fill);
+        using var dash = SKPathEffect.CreateDash([6f * window.Line, 4f * window.Line], 0);
+        using var stroke = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = window.Line,
+            Color = SoundColour.WithAlpha(150),
+            PathEffect = dash,
+            IsAntialias = true,
+        };
+        canvas.DrawCircle(cx, cy, r, stroke);
+    }
+
+    private void DrawSymmetryAxes(SKCanvas canvas, MapWindow window)
+    {
+        var mode = frame.Symmetry;
+        if (mode == SymmetryMode.Off)
+            return;
+        using var dash = SKPathEffect.CreateDash([8f * window.Line, 5f * window.Line], 0);
+        using var paint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = Math.Max(1.25f, window.Line),
+            Color = new SKColor(80, 220, 255, 165),
+            PathEffect = dash,
+            IsAntialias = true,
+        };
+        var mat = window.CellMatrix(places);
+        if (mode is SymmetryMode.MirrorX or SymmetryMode.FourWay or SymmetryMode.Rotational)
+        {
+            using var axisX = new SKPath();
+            float midX = places.Width * 0.5f;
+            axisX.MoveTo(midX, 0);
+            axisX.LineTo(midX, places.Height);
+            axisX.Transform(mat);
+            canvas.DrawPath(axisX, paint);
+        }
+        if (mode is SymmetryMode.MirrorY or SymmetryMode.FourWay or SymmetryMode.Rotational)
+        {
+            using var axisY = new SKPath();
+            float midY = places.Height * 0.5f;
+            axisY.MoveTo(0, midY);
+            axisY.LineTo(places.Width, midY);
+            axisY.Transform(mat);
+            canvas.DrawPath(axisY, paint);
+        }
+    }
+
+    private void DrawJumpReach(SKCanvas canvas, MapWindow window)
+    {
+        if (frame.JumpReach is not { } reach)
+            return;
+
+        if (!reach.WalkedCells.IsEmpty)
+            DrawTintedCells(canvas, window, reach.WalkedCells, new SKColor(40, 210, 165, 78));
+        if (!reach.JumpOnlyCells.IsEmpty)
+            DrawTintedCells(canvas, window, reach.JumpOnlyCells, new SKColor(255, 105, 35, 138));
+
+        // Draw 16-cell Euclidean jump radius boundary in cell space around Start
+        using var ringPath = new SKPath();
+        const int segs = 48;
+        float cx = reach.Start.X + 0.5f, cy = reach.Start.Y + 0.5f;
+        for (int i = 0; i <= segs; i++)
+        {
+            float a = i * MathF.Tau / segs;
+            float px = cx + MathF.Cos(a) * JumpChecker.MaxJumpCells;
+            float py = cy + MathF.Sin(a) * JumpChecker.MaxJumpCells;
+            if (i == 0)
+                ringPath.MoveTo(px, py);
+            else
+                ringPath.LineTo(px, py);
+        }
+        ringPath.Transform(window.CellMatrix(places));
+        using var ringDash = SKPathEffect.CreateDash([6f * window.Line, 4f * window.Line], 0);
+        using var ringPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = Math.Max(1.25f, window.Line),
+            Color = new SKColor(80, 240, 190, 190),
+            PathEffect = ringDash,
+            IsAntialias = true,
+        };
+        canvas.DrawPath(ringPath, ringPaint);
+
+        // Draw jump-leak arcs from inside the walked area over barriers into leaked zones
+        using var leakPaint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = Math.Max(1.75f, window.Line * 1.5f),
+            Color = new SKColor(255, 190, 50, 230),
+            IsAntialias = true,
+        };
+        using var dotPaint = new SKPaint { Style = SKPaintStyle.Fill, IsAntialias = true };
+        foreach (var leak in reach.Leaks)
+        {
+            var (fx, fy) = places.CellMiddle(leak.From.X, leak.From.Y);
+            var (tx, ty) = places.CellMiddle(leak.To.X, leak.To.Y);
+            float sx0 = window.ScreenX(fx), sy0 = window.ScreenY(fy);
+            float sx1 = window.ScreenX(tx), sy1 = window.ScreenY(ty);
+            float midX = (sx0 + sx1) * 0.5f, midY = (sy0 + sy1) * 0.5f - Math.Clamp(MathF.Abs(sx1 - sx0) * 0.25f + 18f, 16f, 64f);
+            using var arc = new SKPath();
+            arc.MoveTo(sx0, sy0);
+            arc.QuadTo(midX, midY, sx1, sy1);
+            canvas.DrawPath(arc, leakPaint);
+
+            dotPaint.Color = new SKColor(255, 90, 30, 240);
+            canvas.DrawCircle(sx1, sy1, 4.5f * window.Line, dotPaint);
+        }
+    }
+
+    private void DrawTintedCells(SKCanvas canvas, MapWindow window, ImmutableArray<(int X, int Y)> cellList, SKColor colour)
+    {
+        using var paint = new SKPaint { Color = colour };
+        canvas.Save();
+        canvas.Concat(window.CellMatrix(places));
+        for (int i = 0, next; i < cellList.Length; i = next)
+        {
+            var (x, y) = cellList[i];
+            for (next = i + 1; next < cellList.Length && cellList[next] == (x + next - i, y);)
+                next++;
+            canvas.DrawRect(new SKRect(x, y, x + next - i, y + 1), paint);
+        }
+        canvas.Restore();
+    }
+
+    private void DrawServerSpawns(SKCanvas canvas, MapWindow window, MapLayers layers)
+    {
+        var spawns = scene.State.Spawns;
+        if (spawns.IsEmpty || layers == MapLayers.None)
+            return;
+
+        using var font = new SKFont(SKTypeface.Default, 11.5f);
+        using var paint = new SKPaint { IsAntialias = true };
+        bool showLabels = window.Zoom >= 0.22;
+
+        foreach (var s in spawns)
+        {
+            SKColor col = s.Kind switch
+            {
+                ServerSpawnKind.Npc => new(255, 210, 70),
+                ServerSpawnKind.Generator => new(255, 110, 140),
+                ServerSpawnKind.Passway => new(95, 215, 255),
+                _ => new(120, 245, 155),
+            };
+
+            if (s.Kind == ServerSpawnKind.Generator && (s.Width > 1 || s.Height > 1))
+            {
+                var rect = new CellRect(s.X, s.Y, s.X + s.Width - 1, s.Y + s.Height - 1);
+                using var zonePath = Around(window, rect);
+                paint.Style = SKPaintStyle.Fill;
+                paint.Color = col.WithAlpha(34);
+                canvas.DrawPath(zonePath, paint);
+                paint.Style = SKPaintStyle.Stroke;
+                paint.StrokeWidth = window.Line;
+                paint.Color = col.WithAlpha(175);
+                canvas.DrawPath(zonePath, paint);
+            }
+
+            var (wx, wy) = places.CellMiddle(s.X, s.Y);
+            float sx = window.ScreenX(wx), sy = window.ScreenY(wy);
+            if (sx < -220 || sy < -30 || sx > window.Width + 30 || sy > window.Height + 30)
+                continue;
+
+            paint.Style = SKPaintStyle.Fill;
+            paint.Color = SKColors.Black;
+            canvas.DrawCircle(sx, sy, 5.5f, paint);
+            paint.Color = col;
+            canvas.DrawCircle(sx, sy, 4f, paint);
+
+            if (!showLabels)
+                continue;
+            string tag = s.Kind switch
+            {
+                ServerSpawnKind.Npc => $"[NPC] {s.Name}",
+                ServerSpawnKind.Generator => $"[Spawn] {s.Name} ×{s.SubTypeOrCount}",
+                ServerSpawnKind.Passway => $"[→{s.TargetMapId}:{s.TargetX},{s.TargetY}] {s.Name}",
+                _ => $"[Revive] {s.Name}",
+            };
+            paint.Color = SKColors.Black;
+            canvas.DrawText(tag, sx + 9, sy + 5, font, paint);
+            paint.Color = col;
+            canvas.DrawText(tag, sx + 8, sy + 4, font, paint);
         }
     }
 }

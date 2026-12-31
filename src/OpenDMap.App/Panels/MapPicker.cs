@@ -34,7 +34,24 @@ public sealed class MapPicker : UserControl
         };
         Search.TextChanged += (_, _) => Fill();
         Search.KeyDown += OnSearchKey;
+        WithClear(Search);
         Content = list;
+    }
+
+    internal static void WithClear(TextBox box)
+    {
+        var clear = new Button
+        {
+            Content = "✕", Classes = { "tool", "icon", "low" }, Width = 18, MinWidth = 18, Height = 18, Padding = default,
+            Focusable = false, IsVisible = false, [ToolTip.TipProperty] = "Clear",
+        };
+        clear.Click += (_, _) =>
+        {
+            box.Text = "";
+            box.Focus();
+        };
+        box.InnerRightContent = clear;
+        box.TextChanged += (_, _) => clear.IsVisible = !string.IsNullOrEmpty(box.Text);
     }
 
     /// <summary>For the header of the panel.</summary>

@@ -35,6 +35,9 @@ internal sealed class ThumbnailBox : Border
     /// <summary>What is seen until the picture comes, or if there is none. Null is the usual dark.</summary>
     public uint? Behind { set => Background = value is { } colour ? new SolidColorBrush(colour) : Colours.Well; }
 
+    public bool HasPicture => image.Source is not null;
+    public event Action? Changed;
+
     public void Show(Thumbnails? from, LibraryItem? item) => Show(from is null || item is null ? null : stop => from.Get(item, stop));
 
     /// <summary>The picture that is wanted now.</summary>
@@ -62,7 +65,10 @@ internal sealed class ThumbnailBox : Border
 
     private void Put(Thumbnail? picture)
     {
+        bool had = image.Source is not null;
         (image.Source as Bitmap)?.Dispose();
         image.Source = picture is null ? null : Bitmaps.Of(picture.Pixels, picture.Width, picture.Height, AlphaFormat.Premul);
+        if (had != (image.Source is not null))
+            Changed?.Invoke();
     }
 }

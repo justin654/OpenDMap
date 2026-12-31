@@ -34,7 +34,7 @@ public sealed class SlowWorkTests
         {
             var work = Hold(b, go);
             await Until(() => slow.IsVisible, "the line");
-            Assert.StartsWith("Save", (string)ToolTip.GetTip(b.Get<Control>("SaveButton"))!);
+            Assert.StartsWith("Export", (string)ToolTip.GetTip(b.Get<Control>("ExportButton"))!);
             Assert.True(b.Get<Control>("UndoButton").IsEnabled); // greyed for a moment it would only flicker
             b.Window.UpdateLayout();
             b.Picture("slow-work");

@@ -2,18 +2,24 @@ using OpenDMap.Formats;
 
 namespace OpenDMap.Editing;
 
-public enum LibraryKind { Picture, Scene, Effect, Sound, Exit }
+public enum LibraryKind { Picture, Scene, Effect, Sound, Exit, Preset }
 
 /// <summary>Something that can be placed. <paramref name="Example"/> is the most common way the client's maps place it.</summary>
 public sealed record LibraryItem(LibraryKind Kind, string Table, string Name, int Uses, MapThing Example)
 {
+    public Preset? Preset { get; init; }
+
     /// <summary>The name without the folder and the ending of its file.</summary>
     public string Title => Kind switch
     {
+        LibraryKind.Preset => Preset?.Name ?? Name,
         LibraryKind.Scene or LibraryKind.Sound => GameText.NameOf(Name),
         LibraryKind.Picture when Path.GetExtension(Name).ToLowerInvariant() is ".tga" or ".dds" or ".bmp" => GameText.NameOf(Name),
         _ => Name,
     };
+
+    public static LibraryItem OfPreset(Preset preset) =>
+        new(LibraryKind.Preset, "", preset.Id.ToString(), 0, new CoverObject()) { Preset = preset };
 
     /// <summary>Null for a background. Only pictures have a table.</summary>
     public static LibraryItem? Of(MapThing thing) => thing switch

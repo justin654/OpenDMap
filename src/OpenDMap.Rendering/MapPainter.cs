@@ -53,13 +53,18 @@ public sealed partial class MapPainter : IDisposable
         Backgrounds(BackgroundPlace.OverLying);
         if (layers.HasFlag(MapLayers.Standing))
             DrawSprites(canvas, window, scene.Standing, time);
+        if (layers.HasFlag(MapLayers.Effects))
+            DrawEffects(canvas, window, scene.Effects, time);
         Backgrounds(BackgroundPlace.InFront);
         bool more = cells.Draw(canvas, window, frame, layers, pictures.Wait ? int.MaxValue : 32);
         if (layers.HasFlag(MapLayers.Grid))
             DrawGrid(canvas, window);
         if (layers.HasFlag(MapLayers.Edge))
             DrawEdge(canvas, window);
-        DrawGhosts(canvas, window);
+        DrawJumpReach(canvas, window);
+        DrawSymmetryAxes(canvas, window);
+        DrawServerSpawns(canvas, window, layers);
+        DrawGhosts(canvas, window, time);
         DrawSelection(canvas, window, layers);
         DrawMarkers(canvas, window, layers);
         DrawPreview(canvas, window);
@@ -79,6 +84,16 @@ public sealed partial class MapPainter : IDisposable
         foreach (var sprite in sprites)
             if (window.Sees(sprite.Place) && !hidden.Contains(sprite.Id) && window.Screen(sprite.Place) is { Width: > 0, Height: > 0 } to)
                 pictures.Draw(canvas, sprite.Frames[FrameAt(sprite, time)], to, window.Zoom);
+    }
+
+    private void DrawEffects(SKCanvas canvas, MapWindow window, ImmutableArray<PlacedEffect> effects, long time)
+    {
+        if (effects.IsEmpty)
+            return;
+        var hidden = frame.Preview.Hidden;
+        foreach (var effect in effects)
+            if (!hidden.Contains(effect.Id) && window.Sees(effect.Bounds))
+                EffectPainter.Draw(canvas, window, pictures, effect, time);
     }
 
     private static int FrameAt(Sprite sprite, long time) =>

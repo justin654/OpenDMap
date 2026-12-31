@@ -20,10 +20,13 @@ internal sealed class InstallStore(string client, Action<string> afterStep)
     public string FolderOf(InstallRecord record) => Path.Combine(root, record.Id);
     public string Backup(InstallRecord record, string path) => SafeFiles.Inside(Path.Combine(FolderOf(record), "before"), path);
 
-    /// <summary>Records come from disk, so any path but to a map, the list of maps or a file of ours is refused.</summary>
+    /// <summary>Records come from disk, so any path but to a map, minimap, the list of maps or a file of ours is refused.</summary>
     public string Target(string path) =>
         GameText.PathKey(path) is var key
-        && (key.StartsWith("map/", StringComparison.Ordinal) || key is "ini/gamemap.json" or "ini/gamemap.dat" || OwnFiles.IsOurs(key))
+        && (key.StartsWith("map/", StringComparison.Ordinal)
+            || key.StartsWith("data/minimap/", StringComparison.Ordinal)
+            || key is "ini/gamemap.json" or "ini/gamemap.dat" or "ani/minimap.ani" or "ani/minimap.json"
+            || OwnFiles.IsOurs(key))
         ? SafeFiles.Inside(client, path) : throw new GameFileException($"{path} is not a file that OpenDMap changes.");
 
     /// <summary>Held while something is changed. Null if another OpenDMap has it.</summary>

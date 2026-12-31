@@ -44,6 +44,8 @@ public sealed record MapState
     public int? Sky { get; init; }
     /// <summary>What was imported, the oldest first. The files are in <see cref="MapProject.Files"/>.</summary>
     public ImmutableArray<OwnThing> Own { get; init; } = [];
+    /// <summary>Editor-side server planning markers (NPCs, Monster Generators, Portal Passways, Revive points) saved in .odmap.</summary>
+    public ImmutableArray<ServerSpawn> Spawns { get; init; } = [];
     /// <summary>The open client sorts lying pictures instead of drawing them in the file's order. Never written to a file.</summary>
     public bool SortsLying { get; init; }
 
@@ -84,5 +86,5 @@ public sealed record MapState
         && Exits == other.Exits && Lying == other.Lying && Objects == other.Objects && Layers == other.Layers
         && ReferenceEquals(Looks, other.Looks) && ReferenceEquals(Files, other.Files) && ReferenceEquals(Paint, other.Paint)
         && ReferenceEquals(Flooded, other.Flooded)
-        && Own == other.Own && SortsLying == other.SortsLying;
+        && Own == other.Own && Spawns == other.Spawns && SortsLying == other.SortsLying;
 }

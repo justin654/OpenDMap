@@ -90,6 +90,8 @@ internal sealed class ActList
         {
             if (control is ContentControl { Content: Control })
                 AutomationProperties.SetName(control, act.Text); // an icon says nothing to a screen reader
+            if (act.IsOn is not null && control is Avalonia.Controls.Primitives.ToggleButton toggle and not CheckBox)
+                toggle.IsChecked = act.IsOn();
             string? why = act.WhyNot();
             if (Calm && why == StillBusy)
                 continue;

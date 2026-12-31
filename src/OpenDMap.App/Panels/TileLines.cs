@@ -52,7 +52,8 @@ internal sealed class TileLines
     }
 
     /// <summary>The top of its line, with the head if that is right above.</summary>
-    public double TopOf(int number) => Of(number) is var block ? block.TopOf((number - block.First) / block.Columns) : 0;
+    public double TopOf(int number) => blocks.FirstOrDefault(b => number < b.End) is { } block
+        ? block.TopOf((number - block.First) / block.Columns) : 0;
 
     /// <summary>All in the lines that lie at least partly between these heights.</summary>
     public (int First, int End) Between(double top, double bottom)

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OpenDMap.Client;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
@@ -24,15 +25,39 @@ public sealed partial class Thumbnails(GameFiles files) : IDisposable
     private readonly Stack<Request> waiting = new();
     private readonly Dictionary<object, (Thumbnail Picture, long Used)> kept = [];
     private readonly HashSet<Task> workers = [];
+    private readonly Lazy<EffectTable> effectTable = new(() => EffectTable.Read(p =>
+    {
+        try { return files.Read(p); }
+        catch { return null; }
+    }));
+    private readonly ConcurrentDictionary<string, C3File?> c3Cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ResolvedEffect?> resolvedEffects = new(StringComparer.OrdinalIgnoreCase);
+    [ThreadStatic]
+    private static PictureStore? workerPictures;
     private long uses, pixels;
     private bool closed;
 
-    /// <summary>Goes only by the item's Kind, Table and Name. Null if it can't be shown.</summary>
+    /// <summary>Goes only by the item's Kind, Table and Name (or the preset's contents). Null if it can't be shown.</summary>
     public Task<Thumbnail?> Get(LibraryItem item, CancellationToken stop, int size = Size) =>
-        Ask((item.Kind, GameText.PathKey(item.Table), GameText.PathKey(item.Name), size), () => Make(item, size), stop);
+        item.Preset is { } preset ? GetPreset(preset, stop, size)
+        : Ask((item.Kind, GameText.PathKey(item.Table), GameText.PathKey(item.Name), size), () => Make(item, size), stop);
+
+    /// <summary>Renders a 3D .c3 / particle preview for an Effect library tile, or null if the effect has no renderable geometry.</summary>
+    public Task<Thumbnail?> GetEffectPreview(LibraryItem item, CancellationToken stop, int size = Size) =>
+        Ask(("effect-preview", GameText.PathKey(item.Name), size),
+            () => item.Example is EffectObject effect ? MakeEffect(effect, size) : null, stop);
 
     public Task<Thumbnail?> GetPicture(string path, CancellationToken stop, int size = Size) =>
         Ask((GameText.PathKey(path), size), () => MakePicture(path, size), stop);
+
+    /// <summary>A whole multi-piece prefab or a sample room of an autotile kit.</summary>
+    public Task<Thumbnail?> GetPreset(Preset preset, CancellationToken stop, int size = Size) =>
+        Ask(("preset", OwnFiles.Hash(PresetStore.WriteBytes([preset])), size), () => MakePreset(preset, size), stop);
+
+    /// <summary>One slot of a kit (which may hold stacked slices).</summary>
+    public Task<Thumbnail?> GetUnit(PresetUnit unit, CancellationToken stop, int size = Size) =>
+        Ask(("unit", OwnFiles.Hash(PresetStore.WriteBytes([new() { Name = "u", Kind = PresetKind.Prefab, Prefab = unit }])), size),
+            () => MakeUnit(unit, size), stop);
 
     /// <summary>A whole .pul or .pux, clear where nothing lies.</summary>
     public Task<Thumbnail?> GetGround(string path, int pieceSize, CancellationToken stop) =>
@@ -86,38 +111,48 @@ public sealed partial class Thumbnails(GameFiles files) : IDisposable
 
     private void Work(Task self)
     {
-        while (true)
+        using var localPictures = new PictureStore(files) { Wait = true, Budget = 24L << 20 };
+        workerPictures = localPictures;
+        try
         {
-            Request next;
-            Thumbnail? picture;
-            lock (gate)
+            while (true)
             {
-                if (closed || !waiting.TryPop(out next!))
-                {
-                    workers.Remove(self);
-                    return;
-                }
-                picture = Known(next.Key); // two may have asked for the same
-            }
-            if (next.Answer.Task.IsCompleted)
-                continue; // scrolled past
-            try
-            {
-                picture ??= next.Make();
-            }
-            catch (Exception e) when (FileProblems.Is(e))
-            {
-                // it can't be shown now; it isn't remembered, so the next time it is tried again
-            }
-            catch (Exception e)
-            {
-                next.Answer.TrySetException(e);
-                continue;
-            }
-            if (picture is not null)
+                Request next;
+                Thumbnail? picture;
                 lock (gate)
-                    Keep(next.Key, picture);
-            next.Answer.TrySetResult(picture);
+                {
+                    if (closed || !waiting.TryPop(out next!))
+                    {
+                        workers.Remove(self);
+                        return;
+                    }
+                    picture = Known(next.Key); // two may have asked for the same
+                }
+                if (next.Answer.Task.IsCompleted)
+                    continue; // scrolled past
+                try
+                {
+                    picture ??= next.Make();
+                    localPictures.EndFrame();
+                }
+                catch (Exception e) when (FileProblems.Is(e))
+                {
+                    // it can't be shown now; it isn't remembered, so the next time it is tried again
+                }
+                catch (Exception e)
+                {
+                    next.Answer.TrySetException(e);
+                    continue;
+                }
+                if (picture is not null)
+                    lock (gate)
+                        Keep(next.Key, picture);
+                next.Answer.TrySetResult(picture);
+            }
+        }
+        finally
+        {
+            workerPictures = null;
         }
     }
 
@@ -137,5 +172,7 @@ public sealed partial class Thumbnails(GameFiles files) : IDisposable
         foreach (var request in left)
             request.Answer.TrySetCanceled();
         Task.WaitAll(last);
+        c3Cache.Clear();
+        resolvedEffects.Clear();
     }
 }

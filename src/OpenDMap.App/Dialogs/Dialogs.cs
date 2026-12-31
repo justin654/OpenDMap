@@ -9,6 +9,7 @@ namespace OpenDMap.App;
 internal class Dialogs
 {
     private static readonly FilePickerFileType Projects = new("OpenDMap project") { Patterns = ["*.odmap"] };
+    private static readonly FilePickerFileType PresetFiles = new("OpenDMap presets") { Patterns = ["*.json"] };
     private static readonly FilePickerFileType ServerMaps = new("Map") { Patterns = ["*.DMap"] };
     private static readonly FilePickerFileType Pictures = new("Pictures")
     {
@@ -21,11 +22,14 @@ internal class Dialogs
         new NewMapDialog(client, facts).ShowDialog<NewMap?>(owner);
     public virtual Task<(string Name, uint Number)?> CopyMap(Window owner, GameClient client, string from) =>
         new CopyMapDialog(client, from).ShowDialog<(string, uint)?>(owner);
-    public virtual Task Export(Window owner, MapProject project, GameClient client, Task<IReadOnlyList<Finding>> findings) =>
-        new ExportDialog(project, client, findings).ShowDialog(owner);
+    public virtual Task Export(Window owner, MapProject project, GameClient client, Task<IReadOnlyList<Finding>> findings,
+        Action<Finding>? goTo = null, Func<byte[]>? makeMinimap = null) =>
+        new ExportDialog(project, client, findings, goTo, makeMinimap).ShowDialog(owner);
+    public virtual Task ExportPicture(Window owner, OpenMap map, Rendering.MapWindow view, Rendering.MapLayers layers) =>
+        new PictureDialog(map, view, layers).ShowDialog(owner);
     public virtual Task<InstallResult> Install(Window owner, MapProject project, GameClient client, ClientFacts facts,
-        Task<IReadOnlyList<Finding>> findings) =>
-        new InstallDialog(project, client, facts, findings).ShowDialog<InstallResult>(owner);
+        Task<IReadOnlyList<Finding>> findings, Action<Finding>? goTo = null, Func<byte[]>? makeMinimap = null) =>
+        new InstallDialog(project, client, facts, findings, goTo, makeMinimap).ShowDialog<InstallResult>(owner);
     /// <summary>Gives true if something in the client changed. <paramref name="open"/> is the project that is open.</summary>
     public virtual Task<bool> Installs(Window owner, GameClient client, MapProject? open) =>
         new InstallsDialog(client, open).ShowDialog<bool>(owner);
@@ -34,6 +38,12 @@ internal class Dialogs
         new BringBackDialog(lost).ShowDialog<(LostProject?, LostChoice)>(owner);
 
     public virtual Task<ImportResult?> Import(Window owner, ImportDialog dialog) => dialog.ShowDialog<ImportResult?>(owner);
+    public virtual Task<Preset?> EditPreset(Window owner, PresetDialog dialog) => dialog.ShowDialog<Preset?>(owner);
+    public virtual Task<AutoKitResult?> AutoFindKits(Window owner, AutoKitDialog dialog) => dialog.ShowDialog<AutoKitResult?>(owner);
+    public virtual Task<SceneBuildResult?> BuildScene(Window owner, SceneDialog dialog) => dialog.ShowDialog<SceneBuildResult?>(owner);
+    public virtual Task<TransformOptions?> Transform(Window owner, TransformDialog dialog) => dialog.ShowDialog<TransformOptions?>(owner);
+    public virtual Task<System.Collections.Immutable.ImmutableArray<ServerSpawn>?> EditServerSpawns(Window owner, ServerDialog dialog) =>
+        dialog.ShowDialog<System.Collections.Immutable.ImmutableArray<ServerSpawn>?>(owner);
     /// <summary>The path of the .pul that was chosen.</summary>
     public virtual Task<string?> Background(Window owner, BackgroundDialog dialog) => dialog.ShowDialog<string?>(owner);
 
@@ -88,6 +98,25 @@ internal class Dialogs
             Title = "Import pictures", FileTypeFilter = [Pictures], AllowMultiple = true,
         });
         return [.. picked.Select(f => f.TryGetLocalPath()).OfType<string>()];
+    }
+
+    public virtual async Task<string?> PickImportPresets(Window owner)
+    {
+        var picked = await owner.StorageProvider.OpenFilePickerAsync(new()
+        {
+            Title = "Import presets", FileTypeFilter = [PresetFiles],
+        });
+        return picked is [var file, ..] ? file.TryGetLocalPath() : null;
+    }
+
+    public virtual async Task<string?> PickExportPresets(Window owner, string name)
+    {
+        var picked = await owner.StorageProvider.SaveFilePickerAsync(new()
+        {
+            Title = "Export presets", SuggestedFileName = name + ".json", DefaultExtension = "json", FileTypeChoices = [PresetFiles],
+            ShowOverwritePrompt = true,
+        });
+        return picked?.TryGetLocalPath();
     }
 
     private static async Task<IStorageFolder?> Folder(Window owner, string? path) =>

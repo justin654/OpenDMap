@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using OpenDMap.Client;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
 using OpenDMap.Rendering;
@@ -30,6 +31,9 @@ public sealed partial class MainWindow : Window
     internal MapPopups Popups { get; }
     internal Painting Painting { get; }
     internal Importing Importing { get; }
+    internal Presets Presets { get; }
+    internal Extras Extras { get; }
+    internal Sounds Sounds { get; }
     internal Backgrounds Backgrounds { get; }
     internal Waters Waters { get; }
 
@@ -61,11 +65,15 @@ public sealed partial class MainWindow : Window
         Missing = new(MissingButton);
         Keys = new(this, acts);
         Commands = new(this);
+        var bar = new MessageBar(Bar, BarText, BarButton, BarClose, Commands);
         Clients = new(this, settings);
-        Projects = new(this, autosave);
-        Installing = new(this, new MessageBar(Bar, BarText, BarButton, BarClose, Commands));
+        Projects = new(this, settings, autosave, bar);
+        Installing = new(this, bar);
         Painting = new(PaintOptions, Textures, Slow);
         Importing = new(this);
+        Presets = new(this, Path.Combine(Path.GetDirectoryName(settings.File)!, "presets.json"));
+        Extras = new(this);
+        Sounds = new(this);
         Backgrounds = new(LayerPanel, this);
         Waters = new(LayerPanel, this);
         ToolChoice = new(this);
@@ -107,6 +115,7 @@ public sealed partial class MainWindow : Window
         {
             Hint(null);
             KeepSettings();
+            Sounds.Dispose();
             Projects.End();
         };
     }
@@ -137,19 +146,57 @@ public sealed partial class MainWindow : Window
             else
                 Edits.GoTo(done);
         };
-        Things.Chosen += item => ToolChoice.Place(item.Example);
+        Things.Chosen += item =>
+        {
+            ToolChoice.PlaceItem(item);
+            if (Sounds.Playing && item.Example is SoundObject sound)
+                Sounds.Preview(sound);
+        };
         Things.Dragged += (item, e) =>
         {
-            ToolChoice.Place(item.Example);
+            ToolChoice.PlaceItem(item);
             View.Carry(e);
         };
-        Things.ImportWanted += () => Commands.Run(() => Importing.Pick(ImportKind.Object));
+        Things.ScatterAddWanted += (item, own) =>
+        {
+            if (Open is null)
+            {
+                Hint(ActList.NoMap);
+                return;
+            }
+            if (item.Example is not MapObject obj)
+                return;
+            if (Open.Tools.Kind != ToolKind.Place)
+                ToolChoice.Choose(ToolKind.Place);
+            Open.Tools.Place.AddToScatterPool(obj, own);
+            Layers.Show(obj);
+            ToolChoice.Show();
+            View.UpdateCursor();
+            Hint($"Scatter mix: {Open.Tools.Place.EffectiveScatterPool.Length} objects");
+        };
+        Things.ScatterFamilyWanted += (item, replace) => Commands.Run(() => LoadScatterFamily(item, replace));
+        PlaceOptions.ScatterFamilyWanted += () =>
+        {
+            if (Open?.Tools.Place is { Thing: { } t, Own: null } && LibraryItem.Of(t) is { } seed)
+                Commands.Run(() => LoadScatterFamily(seed, replace: false));
+        };
+        SymmetryButton.ContextRequested += (_, e) =>
+        {
+            Extras.ShowSymmetryMenu(SymmetryButton);
+            e.Handled = true;
+        };
+        Things.ImportWanted += () => Commands.Run(() => Things.IsPresetsGroup ? Presets.Import() : Importing.Pick(ImportKind.Object));
         Things.DeleteWanted += Importing.Delete;
         Textures.ImportWanted += () => Commands.Run(() => Importing.Pick(ImportKind.Texture));
         Textures.DeleteWanted += Importing.Delete;
         Textures.SizeChosen += ShowSize;
         Things.SizeChosen += ShowSize;
-        PaintOptions.TexturesWanted += () => Workspaces.Reveal(Painting.PaintsWater ? PanelKind.Layers : PanelKind.Textures, open: true);
+        PaintOptions.TexturesWanted += () =>
+        {
+            Workspaces.Reveal(Painting.PaintsWater ? PanelKind.Layers : PanelKind.Textures, open: true);
+            if (Painting.PaintsWater && LayerPanel.Water.IsVisible)
+                LayerPanel.Water.OpenColours();
+        };
         Painting.Wanted += () =>
         {
             if (Open is null)
@@ -160,13 +207,53 @@ public sealed partial class MainWindow : Window
         Painting.Changed += ToolChoice.Show;
         Painting.Refused += why => Hint(why);
         Properties.Entered += () => View.Focus();
+        Properties.SoundPreviewWanted += sound => Sounds.Preview(sound, toggleIfSame: true);
+    }
+
+    internal async Task LoadScatterFamily(LibraryItem seed, bool replace)
+    {
+        if (Open is not { } map)
+        {
+            Hint(ActList.NoMap);
+            return;
+        }
+        if (seed.Example is not MapObject)
+            return;
+        var library = Things.Library;
+        if (library is null && Client is { } openClient)
+            library = await openClient.Library;
+        GameFiles? files = (GameFiles?)map.Files ?? Client?.Files;
+        var mapState = map.State;
+        var family = await Task.Run(() => AutoKitFinder.FindScatterFamily(seed, library, mapState, files));
+        if (Open != map)
+            return;
+        var objects = family.Select(i => i.Example).OfType<MapObject>().ToArray();
+        if (objects.Length == 0)
+            return;
+        if (map.Tools.Kind != ToolKind.Place)
+            ToolChoice.Choose(ToolKind.Place);
+        int delta = map.Tools.Place.LoadScatterPool(objects, replace);
+        if (replace)
+            Things.Used(objects[0]);
+        foreach (var obj in objects)
+            Layers.Show(obj);
+        ToolChoice.Show();
+        View.UpdateCursor();
+        int total = map.Tools.Place.EffectiveScatterPool.Length;
+        Hint(family.Count <= 1 && !replace && delta == 0
+            ? $"No other matching variants found for {seed.Title}"
+            : $"Scatter mix: {total} {(total == 1 ? "object" : "objects")}");
     }
 
     private async Task Start()
     {
-        if ((StartFolder ?? settings.Clients.FirstOrDefault(Directory.Exists)) is { } folder)
+        bool isProject = StartFolder?.EndsWith(".odmap", StringComparison.OrdinalIgnoreCase) == true;
+        string? client = isProject ? (StartMap is { } given && Directory.Exists(given) ? given : null) : StartFolder;
+        if (isProject)
+            Projects.Pending = StartFolder;
+        if ((client ?? settings.Clients.FirstOrDefault(Directory.Exists)) is { } folder)
             await Commands.Do(() => Clients.OpenFolder(folder));
-        if (Open is null && StartMap is not null)
+        if (Open is null && !isProject && StartMap is not null)
             Maps.Pick(StartMap);
     }
 
@@ -189,9 +276,20 @@ public sealed partial class MainWindow : Window
         map.Edited += () =>
         {
             Status.EndHint();
+            Extras.RecomputeJumpReach();
             UpdateState();
+            Sounds.Sync();
         };
-        map.SceneChanged += Missing.Show;
+        map.SceneChanged += () =>
+        {
+            Missing.Show();
+            Extras.RecomputeJumpReach();
+        };
+        map.Tools.PreviewChanged += () =>
+        {
+            Status.ShowCell();
+            Sounds.Sync();
+        };
         map.Failed += why => Hint("The picture of the map could not be brought up to date: " + why);
         map.Tools.Refused += why => Hint(why);
         View.Map = map;
@@ -205,6 +303,8 @@ public sealed partial class MainWindow : Window
             View.Focus(); // the list of maps keeps it, to go on looking through them
         Maps.Open = map.Item;
         Missing.Map = map;
+        Extras.ApplySymmetryToTools();
+        Sounds.Sync();
         UpdateState();
     }
 
@@ -227,6 +327,14 @@ public sealed partial class MainWindow : Window
             ToolChoice.ShowWhatChanges(); // it may have been hidden since the tool was taken
             if (map.Tools.Place.Thing is { } thing)
                 Layers.Show(thing);
+            if (map.Tools.Place.Preset is { } preset)
+                foreach (var obj in preset.AllObjects())
+                    Layers.Show(obj);
+        };
+        map.Tools.PreviewChanged += () =>
+        {
+            if (map.Tools is { Kind: ToolKind.Place, Place.IsKit: true })
+                ToolChoice.Show();
         };
         var before = map.Editor.Selection;
         map.Edited += () =>
@@ -271,6 +379,8 @@ public sealed partial class MainWindow : Window
         Maps.Open = null;
         Open = null;
         Missing.Map = null;
+        Extras.ClearJumpReach();
+        Sounds.StopAll();
         ShowPictures();
         ToolChoice.Show();
         UpdateState();
@@ -344,7 +454,8 @@ public sealed partial class MainWindow : Window
     {
         Layers.On = settings.Layers;
         View.Moving = settings.Moving;
-        CellOptions.Settings = PaintOptions.Settings = settings;
+        Sounds.Playing = settings.PlaySounds;
+        PlaceOptions.Settings = CellOptions.Settings = PaintOptions.Settings = settings;
         ShowSize(settings.TileSize);
         Things.Recent = settings.Recent;
         Textures.Recent = settings.RecentTextures;
@@ -361,6 +472,7 @@ public sealed partial class MainWindow : Window
     {
         settings.Layers = Layers.Wanted;
         settings.Moving = View.Moving;
+        settings.PlaySounds = Sounds.Playing;
         settings.Save();
         Workspaces.Save();
     }

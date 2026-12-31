@@ -35,6 +35,8 @@ internal static class Icons
     public static readonly Geometry Stamp = Of(
         "M21 17.85h-18c0 -4.05 1.421 -4.05 3.79 -4.05c5.21 0 1.21 -4.59 1.21 -6.8a4 4 0 1 1 8 0c0 2.21 -4 6.8 1.21 6.8c2.369 0 "
         + "3.79 0 3.79 4.05 M5 21h14");
+    public static readonly Geometry Erase = Of(
+        "M19 20h-10.5l-4.21 -4.3a1 1 0 0 1 0 -1.41l10 -10a1 1 0 0 1 1.41 0l5 5a1 1 0 0 1 0 1.41l-9.2 9.3 M18 13.3l-6.3 -6.3");
     public static readonly Geometry Cut = Of(
         "M4 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M14 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M9.15 14.85l8.85 -10.85 M6 4l8.85 10.85");
     public static readonly Geometry Copy = Of(
@@ -88,6 +90,11 @@ internal static class Icons
     public static readonly Geometry Sounds = Of(
         "M15 8a5 5 0 0 1 0 8 M17.7 5a9 9 0 0 1 0 14 M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 "
         + ".5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5");
+    public static readonly Geometry Play = Of("M7 4v16l13 -8z");
+    public static readonly Geometry Symmetry = Of("M12 3l0 18 M16 7l0 10l5 0l-5 -10 M8 7l0 10l-5 0l5 -10");
+    public static readonly Geometry FlipHorizontal = Of("M12 4v16 M3 12h6m-3 -3l-3 3l3 3 M21 12h-6m3 -3l3 3l-3 3");
+    public static readonly Geometry FlipVertical = Of("M4 12h16 M12 3v6m-3 -3l3 -3l3 3 M12 21v-6m-3 3l3 3l3 -3");
+    public static readonly Geometry Rotate = Of("M4.05 11a8 8 0 1 1 .5 4m-.5 5v-5h5");
     public static readonly Geometry Grid = Of("M3 6h18 M3 12h18 M3 18h18 M6 3v18 M12 3v18 M18 3v18");
     public static readonly Geometry Standing = Of(
         "M21 16.008v-8.018a1.98 1.98 0 0 0 -1 -1.717l-7 -4.008a2.016 2.016 0 0 0 -2 0l-7 4.008c-.619 .355 -1 1.01 -1 "

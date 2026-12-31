@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
 using OpenDMap.Rendering;
@@ -103,6 +105,34 @@ internal sealed class Edits(MainWindow window)
         window.Layers.Show(exit);
         window.ToolChoice.Choose(ToolKind.Select);
         map.Editor.Selection = [.. ids]; // so that its number can be typed
+    }
+
+    public void CopyCell((double X, double Y) at)
+    {
+        if (window.Open is not { } map)
+            return;
+        var (x, y) = map.State.Places.CellAt(at.X, at.Y);
+        if (!map.State.Places.Contains(x, y))
+        {
+            window.Hint("Outside the map");
+            return;
+        }
+        string text = $"{x}, {y}";
+        window.Hint($"Copied {text}");
+        if (TopLevel.GetTopLevel(window)?.Clipboard is { } clipboard)
+            CopyTextSafe(clipboard, text);
+    }
+
+    private async void CopyTextSafe(Avalonia.Input.Platform.IClipboard clipboard, string text)
+    {
+        try
+        {
+            await clipboard.SetTextAsync(text);
+        }
+        catch (Exception)
+        {
+            window.Hint("Clipboard is busy in another program");
+        }
     }
 
     /// <summary>Blocks the cells where the ground shows nothing.</summary>

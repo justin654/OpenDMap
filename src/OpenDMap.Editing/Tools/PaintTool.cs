@@ -77,10 +77,13 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     public bool Fine { get; set; }
     /// <summary>Whole squares of the ground instead of a soft edge. Corners and stamps don't have them.</summary>
     public bool Squares { get; set; }
+    /// <summary>Left-click erases painted strokes or water (soft-feathered back to original), and Right-click paints.</summary>
+    public bool Erase { get; set; }
     // what a stamp from a map puts down
     public bool WithGround { get; set; } = true;
     public bool WithCells { get; set; } = true;
     public bool WithThings { get; set; } = true;
+    public SymmetryMode Symmetry { get; set; }
     public bool Blended => Ground?.Stamp.Blended == true;
 
     /// <summary>A source was taken from the map; <see cref="Source"/> has it already.</summary>
@@ -183,15 +186,18 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         if (!SeesWater && there == Pixels.Water?.Look)
             there = null;
         Source = there ?? PaintEdits.OwnGround(Ground!.Stamp) with { X = (int)x, Y = (int)y };
+        Erase = false;
         fromHere = there is null;
         moved = null;
         Picked?.Invoke(Source);
         return true;
     }
 
+    private bool ErasingAt(ToolPoint at) => Erase ? !at.Right : at.Right;
+
     private PaintSource? SourceAt(ToolPoint at)
     {
-        if (at.Right)
+        if (ErasingAt(at))
             return null;
         if (!fromHere || moved is not null)
             return moved ?? Source;
@@ -202,7 +208,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     /// <summary>From now on the source stays moved as it was for this press.</summary>
     private void KeepMoved(ToolPoint at)
     {
-        if (fromHere && !at.Right)
+        if (fromHere && !ErasingAt(at))
             moved = SourceAt(at);
     }
 
@@ -273,7 +279,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         var (x, y) = OnGround(at);
         double width = Size * MapGeometry.CellWidth;
         var from = at.Shift && !Active ? LastEnd<(double X, double Y)>() : null;
-        var on = stroke?.On ?? CanvasFor(Source);
+        var on = stroke?.On ?? CanvasFor(Erase ? null : Source);
         return new(x, y, width, Soft / 100.0, on.OnCorners ? CornerPaint.Under(Ground!, from, x, y, width) : [], from,
             SquaresOn(on) ? [.. PaintStroke.SquaresUnder(x, y, width)] : []);
     }

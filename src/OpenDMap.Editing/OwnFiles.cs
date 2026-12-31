@@ -13,12 +13,13 @@ namespace OpenDMap.Editing;
 public static class OwnFiles
 {
     private const string Pictures = "data/map/puzzle/odm/", Tables = "ani/odm-", Pieces = "map/puzzle/odm-",
-        Blended = "map/puzzlesave/odm-";
+        Blended = "map/puzzlesave/odm-", Scenes = "map/scene/odm-";
 
     public static string Hash(ReadOnlySpan<byte> data) => Convert.ToHexStringLower(SHA256.HashData(data).AsSpan(0, 8));
 
     public static string Picture(byte[] dds) => $"{Pictures}{Hash(dds)}.dds";
     public static string Table(byte[] json) => $"{Tables}{Hash(json)}.json";
+    public static string Scene(byte[] scene) => $"{Scenes}{Hash(scene)}.scene";
     public static string Ground(byte[] file) => file.AsSpan().StartsWith("TqTerrain"u8) ? $"{Blended}{Hash(file)}.pux"
         : $"{Pieces}{Hash(file)}.pul";
 
@@ -30,7 +31,8 @@ public static class OwnFiles
     public static bool IsOurs(string path)
     {
         string key = GameText.PathKey(path);
-        return Is(Pictures, ".dds") || Is(Tables, ".json") || Is(Tables, ".ani") || Is(Pieces, ".pul") || Is(Blended, ".pux");
+        return Is(Pictures, ".dds") || Is(Tables, ".json") || Is(Tables, ".ani") || Is(Pieces, ".pul") || Is(Blended, ".pux")
+            || Is(Scenes, ".scene");
 
         bool Is(string start, string end) => key.Length == start.Length + 16 + end.Length && key.StartsWith(start, StringComparison.Ordinal)
             && key.EndsWith(end, StringComparison.Ordinal) && !key.AsSpan(start.Length, 16).ContainsAnyExcept("0123456789abcdef");
@@ -69,7 +71,9 @@ public static class OwnFiles
                 continue;
             }
             found[path] = data;
-            if (RoleOf(path) == FileRole.Ground)
+            if (path.EndsWith(".scene", StringComparison.OrdinalIgnoreCase))
+                Scene(path, data);
+            else if (RoleOf(path) == FileRole.Ground)
                 Ground(path, data);
             else if (RoleOf(path) == FileRole.Table)
             {
@@ -106,6 +110,20 @@ public static class OwnFiles
                 missing.Add(GameText.PathKey(path));
             }
         }
+
+        void Scene(string path, byte[] data)
+        {
+            try
+            {
+                var scene = SceneFile.Read(data, path);
+                foreach (var part in scene.Parts)
+                    Name(part.Ani.Value);
+            }
+            catch (GameFileException)
+            {
+                missing.Add(GameText.PathKey(path));
+            }
+        }
     }
 
     private static IEnumerable<string> NamedBy(MapState state)
@@ -119,6 +137,8 @@ public static class OwnFiles
         foreach (var item in state.Lying.Concat(state.Objects))
             if (item.Thing is CoverObject picture)
                 yield return picture.Ani.Value;
+            else if (item.Thing is SceneObject scene)
+                yield return scene.File.Value;
         foreach (var thing in state.Own)
         {
             if (thing.Table is { } table)

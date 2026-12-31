@@ -97,7 +97,8 @@ internal sealed class PlanDraft
             string why = role switch
             {
                 FileRole.Picture => "A picture", FileRole.Table => "A list of pictures",
-                _ => Planner.SamePath(key, state.Ground.Value) ? "The painted ground" : "A background",
+                _ => key.EndsWith(".scene", StringComparison.OrdinalIgnoreCase) ? "A custom scene"
+                    : Planner.SamePath(key, state.Ground.Value) ? "The painted ground" : "A background",
             };
             Files.Add(new(path, role, old, data, why, there));
         }

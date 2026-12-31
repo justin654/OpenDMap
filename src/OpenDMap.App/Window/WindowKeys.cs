@@ -107,9 +107,12 @@ internal sealed class WindowKeys
         }
         if (dragging)
             return false;
-        if (paints && BracketOf(e) is var by and not 0)
+        bool scatters = map.Tools is { Kind: ToolKind.Place, Place.IsScattering: true };
+        if ((paints || scatters) && BracketOf(e) is var by and not 0)
         {
-            if (map.Tools.Kind != ToolKind.Paint)
+            if (scatters)
+                window.PlaceOptions.ChangeScatterSize(by);
+            else if (map.Tools.Kind != ToolKind.Paint)
                 window.CellOptions.ChangeSize(by);
             else if (keys.HasFlag(KeyModifiers.Shift))
                 window.PaintOptions.ChangeSoft(by);
@@ -124,6 +127,8 @@ internal sealed class WindowKeys
             Arrow(map, e.Key, keys.HasFlag(KeyModifiers.Shift), keys.HasFlag(KeyModifiers.Control));
             return true;
         }
+        if (e.Key == Key.Enter && map.Tools is { Kind: ToolKind.Place, Place.HasPathInProgress: true })
+            return map.Tools.Place.FinishPath();
         if (e.Key != Key.Space || e.Source is Button or TabItem)
             return false;
         return window.View.SpaceHeld = true;
@@ -167,6 +172,8 @@ internal sealed class WindowKeys
             tools.Current!.Cancel();
         else if (typing || window.History.IsKeyboardFocusWithin)
             window.View.Focus();
+        else if (tools is { Kind: ToolKind.Place, Place.HasPathInProgress: true })
+            tools.Place.CancelPath();
         else if (tools?.Kind == ToolKind.Place)
             window.ToolChoice.Choose(ToolKind.Select);
         else if (tools is { Kind: ToolKind.Paint, Paint: { Shape: PaintShape.Stamp, Pick: not null } stamp })
@@ -176,6 +183,8 @@ internal sealed class WindowKeys
             window.Finish();
             if (!map.Editor.Selection.IsEmpty)
                 map.Editor.Selection = [];
+            else if (window.Extras.HasJumpOverlay)
+                window.Extras.ClearJumpReach();
             else if (window.LayerPanel.LetGo())
                 window.View.Focus();
         }

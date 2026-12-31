@@ -1,0 +1,39 @@
+name: Bug report
+description: Report a crash, broken map file, rendering glitch, or UI bug
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Important:** Please **do not attach copyrighted game client files** (`.DMap`, `.wdf`, `.dds`, `.tga`, `.c3`, etc.) to public issues. Describe the client version and file names instead, or attach screenshots.
+  - type: input
+    id: client
+    attributes:
+      label: Client version / patch
+      description: Which Conquer Online client patch are you opening?
+      placeholder: e.g. 5016, 5517, 6609, 7878
+    validations:
+      required: true
+  - type: input
+    id: map
+    attributes:
+      label: Map name / ID and DMap version
+      description: Which map (and format version in Properties, e.g. 1004 / 1005 / 1006 / .7z)?
+      placeholder: e.g. Twin City (1002), version 1006
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 / 10 (x64)
+        - Linux (x64)
+        - macOS (Apple Silicon / Intel)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What did you click or press, what happened, and what did you expect?
+    validations:
+      required: true

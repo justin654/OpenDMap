@@ -27,7 +27,14 @@ public sealed class PaintStripTests
         Assert.Equal("Add background  Ctrl+B", ToolTip.GetTip(b.Get<Control>("AddBackground")));
         foreach (var (name, key) in wanted)
         {
-            await b.OpenMenu(b.Window.Acts.First(a => a.Name == name).Menu);
+            var act = b.Window.Acts.First(a => a.Name == name);
+            var (menu, sub) = Menus.Find(Menus.TextOf(act));
+            await b.OpenMenu(menu);
+            if (sub is not null)
+            {
+                Hand.Click(b.Window, b.Entry(sub));
+                await Until(() => b.Entries.Any(e => ((string)e.Header!).TrimEnd('…') == name), sub);
+            }
             Assert.Equal(KeyGesture.Parse(key), b.Entries.Single(e => ((string)e.Header!).TrimEnd('…') == name).InputGesture);
             b.Key(Key.Escape);
             await Until(() => b.Entries.Length == 0, "the menu to go");

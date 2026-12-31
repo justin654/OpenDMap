@@ -55,7 +55,7 @@ public sealed class CrashJourneyTests : JourneyTestBase
         if (savedBefore)
         {
             first.Pickers.SavePlace = In("work.odmap");
-            first.Press("SaveButton");
+            first.Key(Key.S, Ctrl);
             await first.Ready();
         }
         first.Press("SelectButton");

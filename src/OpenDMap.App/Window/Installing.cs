@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using OpenDMap.Editing;
+using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
@@ -74,17 +75,35 @@ internal sealed class Installing(MainWindow window, MessageBar bar)
     public async Task Export()
     {
         if (window.Open is { } map)
-            await window.Dialogs.Export(window, map.Project, window.Client!.Files, Findings(map));
+        {
+            var (scene, paint, files) = (map.Scene, map.State.Paint, map.Files);
+            await window.Dialogs.Export(window, map.Project, window.Client!.Files, Findings(map), finding =>
+            {
+                if (window.Open == map)
+                    GoTo(map, finding);
+            }, () => MinimapMaker.MakeDds(scene, paint, files));
+        }
     }
 
-    public async Task ExportForServer()
+    public Task ExportForServer() => ExportForServerFrom(window);
+
+    public async Task<string?> ExportForServerFrom(Window owner)
     {
-        if (window.Open is not { } map || await window.Dialogs.PickServerMap(window, map.Project.Info.Name) is not { } file)
-            return;
-        window.Hint("Exporting…", stay: true);
+        if (window.Open is not { } map || await window.Dialogs.PickServerMap(owner, map.Project.Info.Name) is not { } file)
+            return null;
+        if (owner == window)
+            window.Hint("Exporting…", stay: true);
         var state = map.State;
         await Task.Run(() => Exporter.ToServer(map.Project, state, file));
-        window.Hint($"Exported as {Path.GetFileName(file)}");
+        if (owner == window)
+            window.Hint($"Exported as {Path.GetFileName(file)}");
+        return file;
+    }
+
+    public async Task ExportPicture()
+    {
+        if (window.Open is { } map)
+            await window.Dialogs.ExportPicture(window, map, window.View.Window, window.Layers.On);
     }
 
     public async Task Install()
@@ -92,7 +111,12 @@ internal sealed class Installing(MainWindow window, MessageBar bar)
         if (window.Open is not { } map)
             return;
         var client = window.Client!;
-        switch (await window.Dialogs.Install(window, map.Project, client.Files, await window.Clients.Facts(), Findings(map)))
+        var (scene, paint, files) = (map.Scene, map.State.Paint, map.Files);
+        switch (await window.Dialogs.Install(window, map.Project, client.Files, await window.Clients.Facts(), Findings(map), finding =>
+        {
+            if (window.Open == map)
+                GoTo(map, finding);
+        }, () => MinimapMaker.MakeDds(scene, paint, files)))
         {
             case InstallResult.WantsCopy: await window.Projects.Copy(); break;
             case InstallResult.WantsExport: await Export(); break;

@@ -66,11 +66,18 @@ internal sealed class Answers : Pickers
         Task.FromResult(Note("new", OnNewMap(client, facts)));
     public override Task<(string Name, uint Number)?> CopyMap(Window owner, GameClient client, string from) =>
         Task.FromResult(Note("copy", OnCopyMap(from)));
-    public override Task Export(Window owner, MapProject project, GameClient client, Task<IReadOnlyList<Finding>> findings) =>
-        Note("export", Findings = findings);
+    public override Task Export(Window owner, MapProject project, GameClient client, Task<IReadOnlyList<Finding>> findings,
+        Action<Finding>? goTo = null, Func<byte[]>? makeMinimap = null)
+    {
+        GoTo = goTo;
+        return Note("export", Findings = findings);
+    }
     public override Task<InstallResult> Install(Window owner, MapProject project, GameClient client, ClientFacts facts,
-        Task<IReadOnlyList<Finding>> findings) =>
-        Task.Run(() => Note("install", OnInstall(project, client, facts)));
+        Task<IReadOnlyList<Finding>> findings, Action<Finding>? goTo = null, Func<byte[]>? makeMinimap = null)
+    {
+        (Findings, GoTo) = (findings, goTo);
+        return Task.Run(() => Note("install", OnInstall(project, client, facts)));
+    }
     public override Task<bool> Installs(Window owner, GameClient client, MapProject? open) =>
         Task.FromResult(Note("installs", OnInstalls(client, open)));
     public override Task<(LostProject? Which, LostChoice Choice)> BringBack(Window owner, IReadOnlyList<LostProject> lost) =>
@@ -222,10 +229,16 @@ internal sealed class WindowFixture : IDisposable
     /// <summary>An entry of the menu that is open.</summary>
     public MenuItem Entry(string text) => Entries.Single(e => (string)e.Header! == text);
 
-    /// <summary>Something from the bar, in whichever menu it stands.</summary>
+    /// <summary>Something from the bar, in whichever menu or submenu it stands.</summary>
     public async Task Menu(string entry)
     {
-        await OpenMenu(OpenDMap.App.Menus.All.Single(m => m.Entries.Contains(entry)).Name);
+        var (menu, sub) = OpenDMap.App.Menus.Find(entry);
+        await OpenMenu(menu);
+        if (sub is not null)
+        {
+            Hand.Click(Window, Entry(sub));
+            await Until(() => Entries.Any(e => (string)e.Header! == entry), sub);
+        }
         Hand.Click(Window, Entry(entry));
     }
 

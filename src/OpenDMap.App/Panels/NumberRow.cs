@@ -19,8 +19,8 @@ public sealed class NumberRow : StackPanel
     private readonly TextBlock name = new() { Classes = { "dim" } };
     private readonly Border grip = new()
     {
-        Background = Brushes.Transparent, Padding = new(0, 4), Cursor = new(StandardCursorType.SizeWestEast),
-        VerticalAlignment = VerticalAlignment.Center,
+        Classes = { "scrub" }, Background = Brushes.Transparent, Padding = new(0, 4),
+        Cursor = new(StandardCursorType.SizeWestEast), VerticalAlignment = VerticalAlignment.Center,
     };
     private readonly Slider? slider;
     private IPointer? held;

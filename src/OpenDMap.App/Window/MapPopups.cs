@@ -40,20 +40,39 @@ internal sealed class MapPopups
         {
             foreach (var act in acts.ForThings)
                 Add(act.Name, act.Do, act.Keys[0]);
+            menu.Items.Add(new Separator());
+            Add(acts.FlipHorizontal.Name, acts.FlipHorizontal.Do, acts.FlipHorizontal.Keys[0]);
+            Add(acts.Rotate90.Name, acts.Rotate90.Do, acts.Rotate90.Keys[0]);
+            Add("Transform…", acts.Transform.Do, acts.Transform.Keys[0]);
+            menu.Items.Add(new Separator());
             if (map.Tools.Selected().Take(2).ToArray() is [var one] && LibraryItem.Of(one.Thing) is { } item)
+            {
                 Add("More of this", () =>
                 {
                     window.ToolChoice.Place(one.Thing);
                     window.Workspaces.Reveal(PanelKind.Library, open: true);
                     window.Things.Show(item);
                 });
+                menu.Items.Add(new Separator());
+            }
+            Add("Make preset…", acts.MakePreset.Do, acts.MakePreset.Keys[0]);
+            Add("Make scene…", acts.MakeScene.Do, acts.MakeScene.Keys[0]).IsEnabled = acts.MakeScene.WhyNot() is null;
         }
         else
         {
             Add("Paste here", () => window.Edits.Paste(at)).IsEnabled = window.Edits.HasClip;
+            menu.Items.Add(new Separator());
             Add("Paint with this", () => window.Painting.PaintWith(at)).IsEnabled = map.Ground is not null;
             Add("Place an exit here", () => window.Edits.PlaceExit(at));
+            menu.Items.Add(new Separator());
             Add(acts.SelectAll.Name, acts.SelectAll.Do, acts.SelectAll.Keys[0]);
+            var (cellX, cellY) = map.State.Places.CellAt(at.X, at.Y);
+            bool inside = map.State.Places.Contains(cellX, cellY);
+            Add($"Copy cell {cellX}, {cellY}", () => window.Edits.CopyCell(at), acts.CopyCell.Keys[0]).IsEnabled = inside;
+            menu.Items.Add(new Separator());
+            Add("Test jump reach here", () => window.Extras.ToggleJumpReach(at), acts.JumpReach.Keys[0]).IsEnabled = inside;
+            Add("Add server spawn here…", () => window.Commands.Run(() => window.Extras.OpenServerPlanner(at, ServerSpawnKind.Npc)),
+                acts.ServerSpawns.Keys[0]).IsEnabled = inside;
         }
         menu.ShowAt(window.View, true);
 

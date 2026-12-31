@@ -156,6 +156,11 @@ public abstract class Dialog : Window
             {
                 await click();
             }
+            catch (Exception e) when (Problems.ForUser(e))
+            {
+                if (e is not OperationCanceledException)
+                    ShowMessage(e.GetBaseException().Message);
+            }
             finally
             {
                 clicked = false;

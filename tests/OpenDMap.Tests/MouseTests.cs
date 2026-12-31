@@ -59,10 +59,12 @@ public sealed class MouseTests
         b.Press("SelectButton");
         await Until(() => b.Get<LibraryPanel>("Things").Library is not null);
         b.Click(b.At(5, 5, TinyClient.TreeMiddle), MouseButton.Right);
-        await Until(() => b.Entries.Length == 5);
+        await Until(() => b.Entries.Length == 10);
         b.Picture("tiny-menu");
-        Assert.Equal(["Cut", "Copy", "Duplicate", "Delete", "More of this"], b.Entries.Select(e => (string)e.Header!));
-        Click(b.Window, b.Entries[4]);
+        Assert.Equal(["Cut", "Copy", "Duplicate", "Delete", "Flip horizontal", "Rotate 90°", "Transform…",
+            "More of this", "Make preset…", "Make scene…"],
+            b.Entries.Select(e => (string)e.Header!));
+        Click(b.Window, b.Entry("More of this"));
         await Until(() => b.Map.Tools.Kind == ToolKind.Place);
         Assert.Equal("Tree", Assert.IsType<CoverObject>(b.Map.Tools.Place.Thing).Key.Value);
         Assert.True(b.InFront(PanelKind.Library));
@@ -78,7 +80,7 @@ public sealed class MouseTests
         await Task.Delay(50);
         Assert.Empty(b.Entries);
         b.Click(b.At(5, 5, TinyClient.TreeMiddle), MouseButton.Right);
-        await Until(() => b.Entries.Length == 5);
+        await Until(() => b.Entries.Length == 10);
         Click(b.Window, b.Entries[3]);
         await Until(() => b.Editor.UndoName == "Delete Tree");
         Assert.DoesNotContain(b.State.Objects, p => p.Thing is CoverObject { X: 5, Y: 5 });
@@ -87,9 +89,11 @@ public sealed class MouseTests
         b.Editor.Selection = [b.Thing(8, 6).Id];
         b.Key(Key.C, Ctrl);
         b.Click(b.At(3, 13), MouseButton.Right);
-        await Until(() => b.Entries.Length == 4);
+        await Until(() => b.Entries.Length == 7);
         b.Picture("tiny-menu-ground");
-        Assert.Equal(["Paste here", "Paint with this", "Place an exit here", "Select all"], b.Entries.Select(e => (string)e.Header!));
+        Assert.Equal(["Paste here", "Paint with this", "Place an exit here", "Select all", "Copy cell 3, 13",
+            "Test jump reach here", "Add server spawn here…"],
+            b.Entries.Select(e => (string)e.Header!));
         Click(b.Window, b.Entries[0]);
         await Until(() => b.Editor.UndoName == "Paste Tree");
         Assert.Equal([b.Thing(3, 13).Id], b.Editor.Selection);
@@ -99,7 +103,7 @@ public sealed class MouseTests
         b.Key(Key.Escape);
         b.Key(Key.H);
         b.Click(b.At(3, 13, TinyClient.TreeMiddle), MouseButton.Right);
-        await Until(() => b.Entries.Length == 5);
+        await Until(() => b.Entries.Length == 10);
         Assert.Equal([b.Thing(3, 13).Id], b.Editor.Selection);
         b.Key(Key.Escape);
         await Until(() => b.Entries.Length == 0);
@@ -110,7 +114,7 @@ public sealed class MouseTests
         Assert.Empty(b.Entries);
         Assert.NotEqual(middle, b.View.Middle);
         b.Click(b.At(6, 14), MouseButton.Right);
-        await Until(() => b.Entries.Length == 4);
+        await Until(() => b.Entries.Length == 7);
         Click(b.Window, b.Entries[2]);
         await Until(() => b.State.Exits.Length == 2);
         Assert.Equal(new Exit(6, 14, 0), b.State.Exits[^1].Thing);

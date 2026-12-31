@@ -7,6 +7,12 @@
         <app:Icon Data="{x:Static app:Icons.Program}" Side="18" />
         <app:MenuBar x:Name="MenuBar" Margin="4,0,0,0" />
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="5">
+          <Border Classes="segments" Margin="0,0,4,0">
+            <StackPanel Orientation="Horizontal">
+              <ToggleButton Name="AnimateButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Play}" Side="16" /></ToggleButton>
+              <ToggleButton Name="SoundButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Sounds}" Side="16" /></ToggleButton>
+            </StackPanel>
+          </Border>
           <Border Classes="segments" Margin="0,0,8,0">
             <StackPanel Orientation="Horizontal">
               <ToggleButton Name="PaintSpace" Classes="tool" Content="Paint" />
@@ -14,8 +20,6 @@
               <ToggleButton Name="CellsSpace" Classes="tool" Content="Cells" />
             </StackPanel>
           </Border>
-          <Button Name="SaveButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Save}" /></Button>
-          <Button Name="CheckButton" Classes="tool" Content="Check" />
           <Button Name="ExportButton" Classes="tool" Content="Export…" />
           <Button Name="InstallButton" Classes="tool accent" Content="Install…" />
         </StackPanel>
@@ -24,7 +28,7 @@
       </DockPanel>
     </Border>
 
-    <Border Grid.Row="1" Name="Options" Height="40" Padding="12,0" Background="{x:Static app:Colours.Raised}"
+    <Border Grid.Row="1" Name="Options" Height="40" Padding="10,0" Background="{x:Static app:Colours.Raised}"
             BorderBrush="{x:Static app:Colours.Line}" BorderThickness="0,0,0,1">
       <Border.Styles>
         <Style Selector=":is(Control)">
@@ -32,20 +36,34 @@
           <Setter Property="ToolTip.VerticalOffset" Value="4" />
         </Style>
       </Border.Styles>
-      <DockPanel HorizontalSpacing="16">
+      <DockPanel HorizontalSpacing="8">
         <app:Icon x:Name="ToolIcon" Side="20" />
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="2">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <ToggleButton Name="SymmetryButton" Classes="tool icon" Margin="0,0,4,0"><app:Icon Data="{x:Static app:Icons.Symmetry}" Side="18" /></ToggleButton>
           <Button Name="UndoButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Undo}" Side="18" /></Button>
           <Button Name="RedoButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Redo}" Side="18" /></Button>
         </StackPanel>
         <Panel Name="ToolOptions">
-          <Border Name="ViewOptions" Classes="segments" HorizontalAlignment="Left" IsVisible="False">
-            <StackPanel Orientation="Horizontal">
-              <Button Name="MoveWhole" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.WholeMap}" /></Button>
-              <Button Name="MoveTrueSize" Classes="tool icon" Content="1:1" />
-            </StackPanel>
-          </Border>
-          <StackPanel Name="ThingOptions" Orientation="Horizontal" Spacing="16" IsVisible="False">
+          <StackPanel Name="ViewOptions" Orientation="Horizontal" Spacing="12" IsVisible="False">
+            <Border Classes="segments">
+              <StackPanel Orientation="Horizontal">
+                <Button Name="MoveWhole" Classes="tool">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <app:Icon Data="{x:Static app:Icons.WholeMap}" Side="15" />
+                    <TextBlock Text="Whole map" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Button>
+                <Button Name="MoveTrueSize" Classes="tool" Content="1:1 Actual size" />
+              </StackPanel>
+            </Border>
+            <Border Classes="segments">
+              <StackPanel Orientation="Horizontal">
+                <ToggleButton Name="MoveGrid" Classes="tool" Content="Grid" />
+                <ToggleButton Name="MoveJump" Classes="tool" Content="Jump reach" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+          <StackPanel Name="ThingOptions" Orientation="Horizontal" Spacing="10" IsVisible="False">
             <Border Classes="segments">
               <StackPanel Orientation="Horizontal">
                 <Button Name="CutButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Cut}" /></Button>
@@ -58,6 +76,20 @@
             <TextBlock Name="SelectedText" Classes="figures" MinWidth="72" VerticalAlignment="Center" />
             <Border Classes="segments">
               <Button Name="AllButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.SelectAll}" /></Button>
+            </Border>
+            <Border Classes="segments">
+              <StackPanel Orientation="Horizontal">
+                <Button Name="FlipHorizontalButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.FlipHorizontal}" /></Button>
+                <Button Name="FlipVerticalButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.FlipVertical}" /></Button>
+                <Button Name="RotateButton" Classes="tool icon"><app:Icon Data="{x:Static app:Icons.Rotate}" /></Button>
+                <Button Name="TransformButton" Classes="tool" Content="Transform…" />
+              </StackPanel>
+            </Border>
+            <Border Classes="segments">
+              <StackPanel Orientation="Horizontal">
+                <Button Name="MakePresetButton" Classes="tool" Content="Make preset…" />
+                <Button Name="MakeSceneButton" Classes="tool" Content="Make scene…" />
+              </StackPanel>
             </Border>
           </StackPanel>
           <app:PlaceStrip x:Name="PlaceOptions" IsVisible="False" />

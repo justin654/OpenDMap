@@ -19,7 +19,7 @@ public abstract class ToolStrip : StackPanel
     protected ToolStrip()
     {
         Orientation = Orientation.Horizontal;
-        Spacing = 16;
+        Spacing = 10;
     }
 
     public Settings Settings { get; set; } = new();

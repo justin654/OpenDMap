@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
@@ -13,16 +15,106 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
 
     /// <summary>The map's own objects, by the keys of <see cref="KeyOf"/>.</summary>
     private Dictionary<string, (LibraryItem Item, OwnThing Thing)> own = [];
+    /// <summary>User presets (multi-piece prefabs and autotile kits).</summary>
+    private LibraryItem[] presets = [];
+    private Dictionary<string, LibraryItem> presetsByKey = [];
     /// <summary>Those of the client.</summary>
     private Dictionary<string, LibraryItem> known = [];
     /// <summary>How many of each kind there are, without the map's own.</summary>
     private Dictionary<LibraryKind, int> counts = [];
     /// <summary>The keys of what is being placed and of what is selected on the map.</summary>
     private string? inHand, selected;
+    private readonly StackPanel presetsBar;
+    private readonly Button exportPresetsButton;
+    private readonly Button clearPresetsButton;
 
-    public LibraryPanel() : base(full: false) => Fill();
+    public LibraryPanel() : base(full: false)
+    {
+        var autoFind = new Button
+        {
+            Content = "Auto-find kits…",
+            Classes = { "tool" },
+            Focusable = false,
+            [ToolTip.TipProperty] = "Automatically find wall, fence, railing, and floor autotile kits in this client  Ctrl+Alt+K",
+        };
+        autoFind.Click += (_, _) => AutoFindWanted?.Invoke();
+
+        var makeNew = new Button
+        {
+            Content = "Make preset…",
+            Classes = { "tool" },
+            Focusable = false,
+            [ToolTip.TipProperty] = "Open the visual preset & autotile kit builder  Ctrl+Shift+K",
+        };
+        makeNew.Click += (_, _) => MakePresetWanted?.Invoke();
+
+        var importPresets = new Button
+        {
+            Content = "Import…",
+            Classes = { "tool" },
+            Focusable = false,
+            [ToolTip.TipProperty] = "Import a .json preset pack",
+        };
+        importPresets.Click += (_, _) => ImportPresetsWanted?.Invoke();
+
+        exportPresetsButton = new Button
+        {
+            Content = "Export…",
+            Classes = { "tool" },
+            Focusable = false,
+            IsEnabled = false,
+            [ToolTip.TipProperty] = "Export all saved presets to a .json pack",
+        };
+        exportPresetsButton.Click += (_, _) => ExportPresetsWanted?.Invoke();
+
+        clearPresetsButton = new Button
+        {
+            Content = "Clear all…",
+            Classes = { "tool" },
+            Focusable = false,
+            IsEnabled = false,
+            [ToolTip.TipProperty] = "Delete all saved presets",
+        };
+        clearPresetsButton.Click += (_, _) => ClearPresetsWanted?.Invoke();
+
+        presetsBar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Margin = new(12, 8, 12, 0),
+            Children = { autoFind, makeNew, importPresets, exportPresetsButton, clearPresetsButton },
+        };
+        Fill();
+    }
 
     public event Action<LibraryItem>? Chosen;
+    public event Action<Preset>? PresetEditWanted;
+    public event Action<Preset>? PresetDuplicateWanted;
+    public event Action<Preset>? PresetExportWanted;
+    public event Action<Preset>? PresetDeleteWanted;
+    public event Action? AutoFindWanted;
+    public event Action? MakePresetWanted;
+    public event Action? ImportPresetsWanted;
+    public event Action? ExportPresetsWanted;
+    public event Action? ClearPresetsWanted;
+    public event Action<LibraryItem>? AutoMakeWanted;
+    public event Action<LibraryItem, OwnThing?>? ScatterAddWanted;
+    public event Action<LibraryItem, bool>? ScatterFamilyWanted;
+
+    public bool IsPresetsGroup => Group == PresetsGroup;
+    protected override Control? GroupHeader => Group == PresetsGroup ? presetsBar : null;
+
+    public IReadOnlyList<Preset> Presets
+    {
+        set
+        {
+            presets = [.. value.Select(LibraryItem.OfPreset)];
+            presetsByKey = presets.ToDictionary(KeyOf);
+            exportPresetsButton.IsEnabled = presets.Length > 0;
+            clearPresetsButton.IsEnabled = presets.Length > 0;
+            Fill(again: true);
+        }
+    }
 
     /// <summary>Null while the client's maps are looked through.</summary>
     public Library? Library
@@ -31,7 +123,7 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
         set
         {
             field = value;
-            known = (value?.Find("") ?? []).ToDictionary(KeyOf);
+            known = (value?.Find("") ?? []).Where(i => i.Kind != LibraryKind.Exit).ToDictionary(KeyOf);
             Count();
             Fill();
         }
@@ -86,6 +178,7 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
 
     protected override void Renew()
     {
+        Tools.Import.Allow(Map is not null || Group == PresetsGroup);
         base.Renew();
         ShowSelected();
     }
@@ -104,6 +197,20 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
         inHand = KeyOf(item);
         Remember(inHand);
         Mark();
+    }
+
+    public void UsedPreset(Preset preset)
+    {
+        inHand = KeyOf(LibraryItem.OfPreset(preset));
+        Remember(inHand);
+        Mark();
+    }
+
+    public void ShowPreset(Preset preset)
+    {
+        LookFor(PresetsGroup, "");
+        string key = KeyOf(LibraryItem.OfPreset(preset));
+        ScrollToLast(i => KeyOf(i) == key);
     }
 
     /// <summary>Called when placing ends.</summary>
@@ -136,13 +243,19 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
             Word = item.Kind == LibraryKind.Exit ? item.Title : null,
             Sign = item.Kind switch { LibraryKind.Effect => Icons.Effects, LibraryKind.Sound => Icons.Sounds, _ => null },
             Beside = IsRows(Group) || Group == InMap && IsRows(PartOf(item)) ? $"{item.Uses:N0}" : null,
-            Picture = from is null || item.Kind is not (LibraryKind.Picture or LibraryKind.Scene) ? null
-                : (size, stop) => from.Get(item, stop, size),
+            Picture = from is null ? null
+                : item.Kind == LibraryKind.Effect ? (size, stop) => from.GetEffectPreview(item, stop, size)
+                : item.Kind is LibraryKind.Picture or LibraryKind.Scene or LibraryKind.Preset ? (size, stop) => from.Get(item, stop, size)
+                : null,
         };
     }
 
     private string TipFor(LibraryItem item)
     {
+        if (item.Preset is { } preset)
+            return preset.Kind == PresetKind.Kit
+                ? $"{preset.Name}\nAutotile kit (right-click to edit)"
+                : $"{preset.Name}\nPrefab, {preset.Prefab.Pieces.Length} pieces (right-click to edit)";
         if (OwnOf(item) is not null)
             return $"{item.Name}\n{OwnGroup}";
         string kind = item.Kind == LibraryKind.Exit ? "" : $"{item.Kind}, ";
@@ -152,15 +265,54 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
         return string.Join('\n', ((string[])[item.Name, item.Table, kind + uses + lying]).Where(line => line.Length > 0));
     }
 
+    protected override bool ShowCustomMenu(Control at, LibraryItem item)
+    {
+        if (item.Preset is { } preset)
+        {
+            MenuItem edit = new() { Header = "Edit…" }, duplicate = new() { Header = "Duplicate" },
+                export = new() { Header = "Export…" }, delete = new() { Header = "Delete" };
+            edit.Click += (_, _) => PresetEditWanted?.Invoke(preset);
+            duplicate.Click += (_, _) => PresetDuplicateWanted?.Invoke(preset);
+            export.Click += (_, _) => PresetExportWanted?.Invoke(preset);
+            delete.Click += (_, _) => PresetDeleteWanted?.Invoke(preset);
+            new MenuFlyout { Items = { edit, duplicate, export, new Separator(), delete } }.ShowAt(at, true);
+            return true;
+        }
+        if (item.Kind is LibraryKind.Picture or LibraryKind.Scene or LibraryKind.Effect or LibraryKind.Sound && OwnOf(item) is null)
+        {
+            var loadFamily = new MenuItem { Header = "Load family into scatter" };
+            loadFamily.Click += (_, _) => ScatterFamilyWanted?.Invoke(item, true);
+            var addScatter = new MenuItem { Header = "Add to scatter brush" };
+            addScatter.Click += (_, _) => ScatterAddWanted?.Invoke(item, null);
+            var addFamily = new MenuItem { Header = "Add family to scatter brush" };
+            addFamily.Click += (_, _) => ScatterFamilyWanted?.Invoke(item, false);
+            var flyout = new MenuFlyout { Items = { loadFamily, addScatter, addFamily } };
+            if (item.Kind == LibraryKind.Picture)
+            {
+                var autoMake = new MenuItem { Header = "Auto-make kit…" };
+                autoMake.Click += (_, _) => AutoMakeWanted?.Invoke(item);
+                flyout.Items.Add(new Separator());
+                flyout.Items.Add(autoMake);
+            }
+            flyout.ShowAt(at, true);
+            return true;
+        }
+        return false;
+    }
+
     protected override string? NoteFor(int found) =>
-        Library is null && Group != OwnGroup ? Problem ?? (Pictures is null ? null : "Reading all maps…")
+        Group == PresetsGroup && presets.Length == 0 && !IsSearching
+            ? "Click Auto-find kits… above to build wall and fence kits automatically, or right-click any piece in Pictures → Auto-make kit…."
+        : Library is null && Group is not (OwnGroup or PresetsGroup) ? Problem ?? (Pictures is null ? null : "Reading all maps…")
         : found == 0 ? "Nothing found" : null;
 
     private void Count() => counts = known.Where(k => !own.ContainsKey(k.Key)).CountBy(k => k.Value.Kind).ToDictionary();
 
     protected override IReadOnlyList<TileGroup> GroupsNow() =>
-        [new(All, own.Count + counts.Values.Sum()), new(InMap, Map is null || Library is null ? null : OnMap("").Count()),
-            new(OwnGroup, own.Count), new(RecentGroup, UsedLast().Count()), .. kinds.Select(k => new TileGroup(k.Group, CountOf(k.Kind)))];
+        [new(All, presets.Length + own.Count + counts.Values.Sum()),
+            new(InMap, Map is null || Library is null ? null : OnMap("").Count()),
+            new(OwnGroup, own.Count), new(PresetsGroup, presets.Length), new(RecentGroup, UsedLast().Count()),
+            .. kinds.Select(k => new TileGroup(k.Group, CountOf(k.Kind)))];
 
     private int CountOf(LibraryKind kind) => counts.GetValueOrDefault(kind) + (kind == LibraryKind.Picture ? own.Count : 0);
 
@@ -169,20 +321,22 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
 
     private static string PartOf(LibraryItem item) => kinds.FirstOrDefault(k => k.Kind == item.Kind).Group ?? "Exits";
 
-    /// <summary>An effect or a sound has no picture, and many of them side by side would all look the same.</summary>
-    protected override bool IsRows(string part) => part is "Effects" or "Sounds";
+    /// <summary>A sound has no picture, so sounds are listed as compact rows.</summary>
+    protected override bool IsRows(string part) => part == "Sounds";
 
     protected override IEnumerable<(string, IEnumerable<LibraryItem>)> Found()
     {
         if (Group == InMap)
             return OnMap(SearchText).GroupBy(PartOf).Select(p => (p.Key, p.AsEnumerable()));
         var mine = Mine(SearchText);
+        var matchingPresets = presets.Where(i => HasWords(i.Title, SearchText));
         return [(Group, Group switch
         {
-            All when !IsSearching => UsedLast().Concat(mine).Concat(OfClient(SearchText)),
-            All => mine.Concat(OfClient(SearchText)),
+            All when !IsSearching => UsedLast().Concat(matchingPresets).Concat(mine).Concat(OfClient(SearchText)),
+            All => matchingPresets.Concat(mine).Concat(OfClient(SearchText)),
             OwnGroup => mine,
-            RecentGroup => UsedLast().Where(i => HasWords(KeyOf(i))),
+            PresetsGroup => matchingPresets,
+            RecentGroup => UsedLast().Where(i => HasWords(i.Title) || HasWords(KeyOf(i))),
             var group => Of(kinds.First(k => k.Group == group).Kind),
         })];
 
@@ -196,7 +350,7 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
     /// <summary>Another map of the client may have the user's own ones already.</summary>
     private IEnumerable<LibraryItem> OfClient(string text, LibraryKind? kind = null, MapState? onlyOn = null)
     {
-        var found = Library?.Find(text, kind, onlyOn) ?? [];
+        var found = (Library?.Find(text, kind, onlyOn) ?? []).Where(i => i.Kind != LibraryKind.Exit);
         return own.Count == 0 ? found : found.Where(i => !own.ContainsKey(KeyOf(i)));
     }
 
@@ -210,5 +364,6 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
     }
 
     private IEnumerable<LibraryItem> UsedLast() =>
-        Recent.Select(key => own.TryGetValue(key, out var mine) ? mine.Item : known.GetValueOrDefault(key)).OfType<LibraryItem>();
+        Recent.Select(key => presetsByKey.GetValueOrDefault(key)
+            ?? (own.TryGetValue(key, out var mine) ? mine.Item : known.GetValueOrDefault(key))).OfType<LibraryItem>();
 }

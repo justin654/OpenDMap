@@ -15,6 +15,7 @@ internal sealed class ImportPreview : Control
 {
     private const double Rim = 24, Reach = 10;
     private static readonly Pen Dark = new(Brushes.Black, 3), Light = new(Brushes.White);
+    private static readonly IBrush CheckDark = Colours.Canvas, CheckLight = Colours.Panel;
 
     private readonly DispatcherTimer timer = new();
     private readonly List<(Bitmap Picture, double Zoom)> map = [];
@@ -43,14 +44,39 @@ internal sealed class ImportPreview : Control
     }
 
     /// <summary>The foot can be dragged, and is seen.</summary>
-    public bool Movable { get; set; }
+    public bool Movable
+    {
+        get;
+        set
+        {
+            field = value;
+            UpdateTip();
+        }
+    }
+
     /// <summary>A click on the picture picks a colour.</summary>
-    public bool Picks { get; set; }
+    public bool Picks
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            UpdateTip();
+            InvalidateVisual();
+        }
+    }
 
     /// <summary>In pixels of the frames.</summary>
     public event Action<Point>? FootMoved;
+    /// <summary>The foot was double-clicked to bring it back to its usual place.</summary>
+    public event Action? FootReset;
     /// <summary>The pixel of the frames that was clicked.</summary>
     public event Action<int, int>? Picked;
+
+    private void UpdateTip() => ToolTip.SetTip(this, Picks ? "Click a colour to make clear"
+        : Movable ? "Drag the cross to where it touches the ground (double-click to reset)" : null);
 
     /// <summary>Pieces of the map with the cell in their middle, the largest one first.</summary>
     public void SetMap(IEnumerable<(Picture Picture, double Zoom)> pieces)
@@ -97,7 +123,12 @@ internal sealed class ImportPreview : Control
     {
         var all = new Rect(0, 0, Width, Height);
         // also where nothing shows, or the mouse would miss it there
-        context.FillRectangle(part is not null ? Brushes.Transparent : frames.Length > 0 ? Brushes.Black : Colours.Well, all);
+        context.FillRectangle(part is not null ? Brushes.Transparent : frames.Length > 0 ? (Picks ? CheckDark : Brushes.Black) : Colours.Well,
+            all);
+        if (part is null && frames.Length > 0 && Picks)
+            for (int y = 0; y < Height; y += 12)
+                for (int x = (y / 12 % 2) * 12; x < Width; x += 24)
+                    context.FillRectangle(CheckLight, new Rect(x, y, Math.Min(12, Width - x), Math.Min(12, Height - y)));
         if (frames.Length == 0)
             return;
         var picture = frames[frame % frames.Length];
@@ -147,6 +178,12 @@ internal sealed class ImportPreview : Control
         if (!e.Properties.IsLeftButtonPressed || part is not null || frames.Length == 0)
             return;
         var at = e.GetPosition(this);
+        if (e.ClickCount == 2 && IsOnFoot(at))
+        {
+            dragging = false;
+            FootReset?.Invoke();
+            return;
+        }
         dragging = IsOnFoot(at);
         if (!dragging && Picks && ToPixel(at) is var pixel && thing.Seen.ContainsExclusive(pixel))
             Picked?.Invoke((int)pixel.X, (int)pixel.Y);

@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest a mapping tool, workflow improvement, or export format
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What mapping task are you trying to do?
+      description: Describe the workflow or pain point when building or editing maps.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed feature or UI behavior
+      description: How should this work in OpenDMap?
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: Target client / server stack (optional)
+      placeholder: e.g. 5517 client + Comet / Canyon / Redux MySQL server

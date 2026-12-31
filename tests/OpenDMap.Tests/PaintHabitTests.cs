@@ -254,7 +254,7 @@ public sealed class PaintHabitTests
         b.Size(1700);
         b.WideSides();
         b.Size(920, 520);
-        foreach (string name in (string[])["SaveButton", "InstallButton", "MenuBar", "ZoomText", "SavedText"])
+        foreach (string name in (string[])["ExportButton", "InstallButton", "MenuBar", "ZoomText", "SavedText"])
             Assert.True(b.Get<Control>(name).TranslatePoint(new(b.Get<Control>(name).Bounds.Width, 0), b.Window)!.Value.X <= 920, name);
         Assert.True(b.View.Bounds.Width >= 300);
         b.Picture("wide-sides");

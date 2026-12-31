@@ -42,8 +42,17 @@ public sealed class PaintStrip : ToolStrip
         DockPanel.SetDock(box, Dock.Left);
         Swatch.Content = new DockPanel { HorizontalSpacing = 8, Children = { box, word } };
         Swatch.Click += (_, _) => TexturesWanted?.Invoke();
+        var shapeRow = new StackPanel { Orientation = Orientation.Horizontal };
+        shapeRow.Children.AddRange(Shapes.Select(s => s.Button));
+        shapeRow.Children.Add(new Border
+        {
+            Width = 1, Height = 16, Margin = new(3, 0),
+            Background = Colours.Edge, VerticalAlignment = VerticalAlignment.Center,
+        });
+        shapeRow.Children.Add(Erase);
+        var shapePart = new Border { Classes = { "segments" }, Child = shapeRow };
         // the first number stands at the same place with every shape
-        Children.AddRange([Segments(Shapes.Select(s => s.Button)), finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks,
+        Children.AddRange([shapePart, finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks,
             Squares]);
     }
 
@@ -52,6 +61,7 @@ public sealed class PaintStrip : ToolStrip
         (Toggle("PaintBrush", Icons.Paint), PaintShape.Brush), (Toggle("PaintArea", Icons.Area), PaintShape.Area),
         (Toggle("PaintFill", Icons.Fill), PaintShape.Fill), (Toggle("PaintStamp", Icons.Stamp), PaintShape.Stamp),
     ];
+    public ToggleButton Erase { get; } = Toggle("PaintErase", Icons.Erase);
     public ToggleButton Fine { get; } = Toggle("PaintFine", "Fine");
     public CheckBox Ground { get; }
     public CheckBox Cells { get; }
@@ -88,7 +98,10 @@ public sealed class PaintStrip : ToolStrip
     /// <summary>The tool has another texture or stamp now.</summary>
     public void Refresh() => Fill();
 
+    private bool eraseMode;
     private bool Stamps => Settings.PaintShape == PaintShape.Stamp;
+    public bool IsStamp => Stamps;
+    public bool EraseMode => !Stamps && eraseMode;
     private bool IsWater => tool?.Source is { Kind: PaintKind.Water };
     public bool HasBlocks => IsWater && !Stamps;
     public string? WhyNotBlock => Settings.PaintStrength < PaintTool.LeastBlocking ? $"Strength is below {PaintTool.LeastBlocking}" : null;
@@ -104,7 +117,26 @@ public sealed class PaintStrip : ToolStrip
     {
         tool?.Finish();
         Settings.PaintShape = shape;
+        if (shape == PaintShape.Stamp)
+            eraseMode = false;
         RaiseChanged();
+    }
+
+    public void SwitchErase()
+    {
+        if (Stamps)
+            return;
+        tool?.Finish();
+        eraseMode = !eraseMode;
+        RaiseChanged();
+    }
+
+    public void ClearErase()
+    {
+        if (!eraseMode)
+            return;
+        eraseMode = false;
+        Fill();
     }
 
     public void SwitchFine()
@@ -127,6 +159,9 @@ public sealed class PaintStrip : ToolStrip
     /// <summary>What the mouse does.</summary>
     public string Hint => Settings.PaintShape switch
     {
+        PaintShape.Brush when EraseMode => "Left: erase   Right: paint   Shift: line   Alt: take",
+        PaintShape.Area when EraseMode => "Drag: erase   Right: paint   Alt: take",
+        PaintShape.Fill when EraseMode => "Click: erase   Right: paint   Shift: everywhere   Alt: take",
         PaintShape.Brush => $"Left: paint   Right: {OnRight}   Shift: line   Alt: take",
         PaintShape.Area => $"Drag: paint   Right: {OnRight}   Alt: take",
         PaintShape.Fill => $"Click: fill   Right: {OnRight}   Shift: everywhere   Alt: take",
@@ -141,6 +176,8 @@ public sealed class PaintStrip : ToolStrip
         var shape = Settings.PaintShape;
         foreach (var (button, drawn) in Shapes)
             button.IsChecked = drawn == shape;
+        Erase.IsChecked = EraseMode;
+        Erase.IsEnabled = !Stamps;
         size.IsVisible = shape == PaintShape.Brush;
         tolerance.IsVisible = shape == PaintShape.Fill;
         ShowSoft();
@@ -236,5 +273,6 @@ public sealed class PaintStrip : ToolStrip
         tool.WithThings = Settings.StampThings;
         tool.Blocks = Settings.WaterBlocks;
         tool.Squares = Settings.PaintSquares;
+        tool.Erase = EraseMode;
     }
 }

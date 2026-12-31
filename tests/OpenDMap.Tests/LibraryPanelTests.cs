@@ -77,7 +77,8 @@ public sealed class LibraryPanelTests : IDisposable
         s.WithoutStatue();
         s.Choose("All");
         s.Panel.Library = s.Library;
-        Assert.Equal(["statue", "my tree", "Exit"], s.Names.Take(3));
+        Assert.Equal(["statue", "my tree"], s.Names.Take(2));
+        Assert.DoesNotContain("Exit", s.Names);
         s.Panel.Tools.Search.Text = "tree";
         Assert.Equal(["my tree", "Tree"], s.Names);
         s.Panel.Tools.Search.Text = "";
@@ -91,9 +92,10 @@ public sealed class LibraryPanelTests : IDisposable
     {
         s.Panel.Library = s.Library;
         int Of(LibraryKind kind) => s.Library.Find("", kind).Count;
-        int all = s.Library.Find("").Count;
-        Assert.Equal([("All", all + 2), ("In this map", s.Library.Find("", onlyOn: s.Panel.Map).Count), ("Own", 2), ("Recent", 0),
-            ("Pictures", Of(LibraryKind.Picture) + 2), ("Scenes", Of(LibraryKind.Scene)), ("Effects", Of(LibraryKind.Effect)),
+        int all = s.Library.Find("").Count(i => i.Kind != LibraryKind.Exit);
+        int inMapCount = s.Library.Find("", onlyOn: s.Panel.Map).Count(i => i.Kind != LibraryKind.Exit);
+        Assert.Equal([("All", all + 2), ("In this map", inMapCount), ("Own", 2), ("Presets", 0),
+            ("Recent", 0), ("Pictures", Of(LibraryKind.Picture) + 2), ("Scenes", Of(LibraryKind.Scene)), ("Effects", Of(LibraryKind.Effect)),
             ("Sounds", Of(LibraryKind.Sound))], Browser.Counts(s.Panel));
         Assert.Equal(all + 2, s.Names.Length);
         foreach (var (group, kind) in ((string, LibraryKind)[])[("Scenes", LibraryKind.Scene), ("Effects", LibraryKind.Effect),
@@ -102,7 +104,7 @@ public sealed class LibraryPanelTests : IDisposable
             s.Choose(group);
             Assert.NotEmpty(s.Names);
             Assert.Equal(s.Library.Find("", kind).Select(i => i.Title), s.Names);
-            Assert.All(s.Tiles, t => Assert.Equal(kind != LibraryKind.Scene, t.Look!.Beside is not null)); // a line for each
+            Assert.All(s.Tiles, t => Assert.Equal(kind == LibraryKind.Sound, t.Look!.Beside is not null)); // a line for sounds only
         }
         s.Choose("Pictures");
         Assert.Equal(["statue", "my tree", .. s.Library.Find("", LibraryKind.Picture).Select(i => i.Title)], s.Names);
@@ -112,11 +114,10 @@ public sealed class LibraryPanelTests : IDisposable
         s.Choose("In this map");
         Assert.Equal("statue", s.Names[0]);
         Assert.Single(s.Names, "statue");
-        var there = s.Library.Find("", onlyOn: s.Panel.Map);
+        var there = s.Library.Find("", onlyOn: s.Panel.Map).Where(i => i.Kind != LibraryKind.Exit).ToList();
         Assert.Equal(there.Count, s.Names.Length);
-        Assert.Contains(there, i => i.Kind == LibraryKind.Exit);
-        Assert.Equal("Exit", s.Names[^1]);
-        Assert.Equal(["Pictures", "Scenes", "Effects", "Sounds", "Exits"], ["Pictures", .. Browser.Heads(s.Panel)]);
+        Assert.DoesNotContain("Exit", s.Names);
+        Assert.Equal(["Pictures", "Scenes", "Effects", "Sounds"], ["Pictures", .. Browser.Heads(s.Panel)]);
         Headless.Shoot(s.Window, "library-tiny");
         return Task.CompletedTask;
     });
@@ -128,7 +129,6 @@ public sealed class LibraryPanelTests : IDisposable
         Assert.Equal("statue\nOwn", s.Tip("statue"));
         var tree = s.Library.Find("tree", LibraryKind.Picture)[0];
         Assert.Equal($"Tree\n{tree.Table}\nPicture, {tree.Uses} times", s.Tip("Tree"));
-        Assert.Matches("^Exit\n(once|[0-9]+ times)$", s.Tip("Exit"));
         var sound = s.Library.Find("", LibraryKind.Sound)[0];
         Assert.StartsWith($"{sound.Name}\nSound, ", s.Tip(sound.Title));
         return Task.CompletedTask;

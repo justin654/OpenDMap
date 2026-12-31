@@ -22,6 +22,9 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
     /// <summary>The height or ground type to set, or how much to raise or lower.</summary>
     public int Value { get; set; }
     public HeightMode Mode { get; set; }
+    /// <summary>In Blocked and GroundTypes, flips Left-click to free/zero cells and Right-click to block/set.</summary>
+    public bool Erase { get; set; }
+    public SymmetryMode Symmetry { get; set; }
     /// <summary>Alt and a click took this value from the map; <see cref="Value"/> has it already.</summary>
     public event Action<int>? Picked;
 
@@ -51,12 +54,16 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
         ShowPlace(at);
     }
 
-    private CellChange Change(bool right) => Field switch
+    private CellChange Change(bool right)
     {
-        CellField.Blocked => new(Field, right ? 0 : 1),
-        CellField.Height when Mode != HeightMode.Set => new(Field, right == (Mode == HeightMode.Raise) ? -Value : Value, Add: true),
-        _ => new(Field, right ? 0 : Value),
-    };
+        bool inv = Field != CellField.Height && Erase ? !right : right;
+        return Field switch
+        {
+            CellField.Blocked => new(Field, inv ? 0 : 1),
+            CellField.Height when Mode != HeightMode.Set => new(Field, right == (Mode == HeightMode.Raise) ? -Value : Value, Add: true),
+            _ => new(Field, inv ? 0 : Value),
+        };
+    }
 
     /// <summary>What the undo list says.</summary>
     private string Step => change switch
@@ -88,7 +95,12 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
         else if (Shape == CellShape.Fill)
             Editor.Apply(Step, s => CellEdits.Fill(s, start.X, start.Y, change));
         else
-            Editor.Apply(Step, s => CellEdits.Area(s, Between(start, last), change));
+            Editor.Apply(Step, s =>
+            {
+                foreach (var rect in Editing.Symmetry.Areas(Symmetry, s.Places, Between(start, last)))
+                    s = CellEdits.Area(s, rect, change);
+                return s;
+            });
         ShowPlace(at);
     }
 
@@ -138,11 +150,12 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
             var brush = Brush(step);
             for (int y = brush.Top; y <= brush.Bottom; y++)
                 for (int x = brush.Left; x <= brush.Right; x++)
-                    if (!touched[y * width + x])
-                    {
-                        touched[y * width + x] = true;
-                        cells.Add((x, y));
-                    }
+                    foreach (var (mx, my) in Editing.Symmetry.Cells(Symmetry, Editor.State.Places, x, y, clampInside: true))
+                        if (!touched[my * width + mx])
+                        {
+                            touched[my * width + mx] = true;
+                            cells.Add((mx, my));
+                        }
         }
         if (cells.Count > 0)
             stroke!.Apply(s => CellEdits.Set(s, cells, change));

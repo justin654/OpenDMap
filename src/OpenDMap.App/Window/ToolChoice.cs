@@ -41,7 +41,16 @@ internal sealed class ToolChoice
             strip.Entered += () => window.View.Focus();
         }
         window.View.Dropped += () => Choose(ToolKind.Select); // so that it can be moved a little
-        window.PlaceOptions.NumberChanged += number => window.Open?.Tools.Place.Thing = new Exit(0, 0, number);
+        window.PlaceOptions.NumberChanged += number =>
+        {
+            window.Open?.Tools.Place.Thing = new Exit(0, 0, number);
+            window.View.UpdateCursor();
+        };
+        window.PlaceOptions.Changed += () =>
+        {
+            Show();
+            window.View.MoveTool(KeyModifiers.None);
+        };
         window.PlaceOptions.Entered += () => window.View.Focus();
     }
 
@@ -82,6 +91,14 @@ internal sealed class ToolChoice
         Taken();
     }
 
+    public void PlaceItem(LibraryItem item)
+    {
+        if (item.Preset is { } preset)
+            PlacePreset(preset);
+        else
+            Place(item.Example);
+    }
+
     public void Place(MapThing thing)
     {
         if (window.Open is not { } map)
@@ -95,6 +112,25 @@ internal sealed class ToolChoice
         FollowTool(ToolKind.Place);
         window.Things.Used(thing);
         window.Layers.Show(thing);
+        Taken();
+    }
+
+    public void PlacePreset(Preset preset)
+    {
+        if (window.Open is not { } map)
+        {
+            window.Hint(ActList.NoMap);
+            return;
+        }
+        preset = AutoKitFinder.EnrichPreset(preset, map.Files);
+        Remember(ToolKind.Place);
+        window.Finish();
+        map.Tools.HoldPreset(preset);
+        map.Tools.Place.Shape = window.PlaceOptions.Settings.KitShape;
+        FollowTool(ToolKind.Place);
+        window.Things.UsedPreset(preset);
+        foreach (var obj in preset.AllObjects())
+            window.Layers.Show(obj);
         Taken();
     }
 
@@ -149,6 +185,11 @@ internal sealed class ToolChoice
     {
         if (window.Open?.Tools is not { } tools)
             return MapLayers.None;
+        if (tools.Place.Preset is { } preset)
+        {
+            var presetLayers = preset.AllObjects().Select(ShownLayers.LayerOf).Distinct().Take(2).ToArray();
+            return presetLayers is [var single] ? single : MapLayers.Standing;
+        }
         if (tools.Place.Thing is { } thing)
             return ShownLayers.LayerOf(thing);
         if (tools.Kind is not (ToolKind.Select or ToolKind.Place))
@@ -168,6 +209,7 @@ internal sealed class ToolChoice
         var tools = window.Open?.Tools;
         var kind = tools?.Kind ?? ToolKind.View;
         var thing = tools?.Place.Thing;
+        var preset = tools?.Place.Preset;
         window.ExitButton.IsChecked = thing is Exit;
         window.ToolIcon.Data = thing is Exit ? Icons.Exit : null;
         foreach (var (button, icon, _, tool, _) in All)
@@ -183,18 +225,31 @@ internal sealed class ToolChoice
         if (kind >= ToolKind.Blocked)
             window.CellOptions.Show(tools!.Cells, kind);
         window.ThingOptions.IsVisible = kind == ToolKind.Select;
-        window.PlaceOptions.IsVisible = thing is not null;
-        if (thing is not null)
-            window.PlaceOptions.Show(thing, window.Open!.Thumbnails);
+        bool showPlaceStrip = thing is not null || preset is not null || tools?.Place.IsScattering == true;
+        window.PlaceOptions.IsVisible = showPlaceStrip;
+        if (showPlaceStrip)
+            window.PlaceOptions.Show(tools!.Place, window.Open!.Thumbnails);
         window.Status.Tool = tools is null ? "" : kind switch
         {
             ToolKind.View => "Drag: move the view   Wheel: zoom",
             ToolKind.Select => "Drag: move   Ctrl+drag: copy   Shift: add",
+            ToolKind.Place when preset is { Kind: PresetKind.Kit } => tools.Place.Shape switch
+            {
+                KitShape.Line => "Drag: build wall / fence   Shift: flip bend   Right: stop",
+                KitShape.Path => tools.Place.HasPathInProgress
+                    ? "Click: add corner   Enter or Right: finish   Esc: cancel"
+                    : "Click: start wall path   Right: stop",
+                _ => "Drag: build room / floor   Right: stop",
+            },
+            ToolKind.Place when preset is not null => $"Click: place {preset.Name}   Right: stop",
+            ToolKind.Place when tools.Place.IsScattering => "Drag: scatter props   [ / ]: size   Right: stop",
             ToolKind.Place => thing is null ? "Pick something in the library" : $"Click: place {StepName.NameOf(thing)}   Right: stop",
             ToolKind.Paint => window.PaintOptions.Hint,
             _ => window.CellOptions.Hint,
         };
         ShowLayer();
+        window.View.IsWater = window.Painting.IsWater;
+        window.View.UpdateCursor();
         window.UpdateActs();
     }
 }

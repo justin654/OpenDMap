@@ -4,10 +4,12 @@
 
 | Files | What |
 |---|---|
-| `data/map/puzzle/odm/<hash>.dds` | Pictures |
+| `data/map/puzzle/odm/<hash>.dds` | Pictures (imported or baked by flip, rotate and scale transforms) |
 | `ani/odm-<hash>.json` or `.ani` | [Tables](tables.md), in the form the client has |
+| `map/scene/odm-<hash>.scene` | Walkable [scenes](scene.md) compiled or transformed in the editor |
 | `map/puzzle/odm-<hash>.pul` | Ground of pieces, and backgrounds |
 | `map/puzzlesave/odm-<hash>.pux` | Blended ground |
+| `data/minimap/<id>.dds` | Optional in-game radar texture registered in `ani/MiniMap` |
 | `OpenDMap/installs/` | The files that installs replaced |
 
 The hash is the first 16 digits of the SHA-256 of the content. So the same picture is there only once, and none of these files
@@ -31,6 +33,7 @@ A `.odmap` file is a ZIP.
 | `original.dmap`, `original.otherdata` | As it was in the client |
 | `paint/` | What was painted: `paint.json`, `tiles.bin` for pixels, `corners.bin` for blended ground |
 | `water/` | Painted water, in the same way; `cells.bin` has a bit for each cell, set if the water blocked it |
+| `server.json` | Optional server NPCs, monster generator zones, portal targets and revive points planned on the map |
 | `files/` | The files above that the map needs, under their paths in the client |
 
 Pictures of the client itself are not in it. A project needs the same client again.

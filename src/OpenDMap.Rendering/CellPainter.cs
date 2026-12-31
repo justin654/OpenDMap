@@ -45,6 +45,8 @@ internal sealed class CellPainter : IDisposable
         foreach (var kind in (ReadOnlySpan<MapLayers>)[MapLayers.Heights, MapLayers.GroundTypes, MapLayers.Blocked])
             if (layers.HasFlag(kind))
                 more |= Draw(canvas, window, places, kind, ref left);
+        if (window.Zoom >= 1.5 && (layers & (MapLayers.Heights | MapLayers.GroundTypes)) != 0)
+            DrawNumbers(canvas, window, places, layers);
         return more;
     }
 
@@ -55,8 +57,12 @@ internal sealed class CellPainter : IDisposable
         var own = new CellChunk[CellImage.Chunks * CellImage.Chunks];
         var over = new SceneChunk?[own.Length];
         bool more = false;
+        bool hatch = kind == MapLayers.Blocked && window.Zoom >= 0.75;
         using var paint = new SKPaint();
-        canvas.Save();
+        if (hatch)
+            canvas.SaveLayer();
+        else
+            canvas.Save();
         canvas.Concat(window.CellMatrix(places));
         for (int row = 0; row * size < cells.Height; row++)
             for (int column = 0; column * size < cells.Width; column++)
@@ -85,8 +91,71 @@ internal sealed class CellPainter : IDisposable
                 if (image is not null)
                     canvas.DrawImage(image.Image, x, y, window.Zoom < 0.05 ? Images.Smooth : Images.Sharp, paint);
             }
+        if (hatch)
+            DrawHatch(canvas, window);
         canvas.Restore();
         return more;
+    }
+
+    /// <summary>Diagonal stripes inside blocked cells so they stand out on red or dark ground too.</summary>
+    private static void DrawHatch(SKCanvas canvas, MapWindow window)
+    {
+        const float step = 10f;
+        canvas.ResetMatrix();
+        using var stripes = new SKPath();
+        float span = window.Width + window.Height;
+        for (float at = -window.Height; at < span; at += step)
+        {
+            stripes.MoveTo(at, 0);
+            stripes.LineTo(at + window.Height, window.Height);
+        }
+        using var paint = new SKPaint
+        {
+            Style = SKPaintStyle.Stroke, StrokeWidth = 1.5f, Color = new(255, 180, 180, 90), IsAntialias = true,
+            BlendMode = SKBlendMode.SrcATop,
+        };
+        canvas.DrawPath(stripes, paint);
+    }
+
+    private void DrawNumbers(SKCanvas canvas, MapWindow window, MapGeometry places, MapLayers layers)
+    {
+        ReadOnlySpan<(double X, double Y)> corners =
+            [window.MapAt(0, 0), window.MapAt(window.Width, 0), window.MapAt(0, window.Height), window.MapAt(window.Width, window.Height)];
+        int minX = cells.Width - 1, maxX = 0, minY = cells.Height - 1, maxY = 0;
+        foreach (var (mx, my) in corners)
+        {
+            var (cx, cy) = places.CellAt(mx, my);
+            minX = Math.Min(minX, cx);
+            maxX = Math.Max(maxX, cx);
+            minY = Math.Min(minY, cy);
+            maxY = Math.Max(maxY, cy);
+        }
+        minX = Math.Clamp(minX - 1, 0, cells.Width - 1);
+        maxX = Math.Clamp(maxX + 1, 0, cells.Width - 1);
+        minY = Math.Clamp(minY - 1, 0, cells.Height - 1);
+        maxY = Math.Clamp(maxY + 1, 0, cells.Height - 1);
+
+        bool both = layers.HasFlag(MapLayers.Heights) && layers.HasFlag(MapLayers.GroundTypes);
+        bool heights = layers.HasFlag(MapLayers.Heights);
+        using var font = new SKFont(SKTypeface.Default, 11);
+        using var shadow = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+        using var light = new SKPaint { Color = SKColors.White, IsAntialias = true };
+        for (int y = minY; y <= maxY; y++)
+            for (int x = minX; x <= maxX; x++)
+            {
+                var seen = SceneGrid.Seen(cells, scenes, x, y).Cell;
+                string? text = both ? ((seen.Height, seen.GroundType) is (0, 0) ? null : $"{seen.Height}/{seen.GroundType}")
+                    : heights ? (seen.Height == 0 ? null : $"{seen.Height}")
+                    : (seen.GroundType == 0 ? null : $"{seen.GroundType}");
+                if (text is null)
+                    continue;
+                var (mx, my) = places.CellMiddle(x, y);
+                float sx = window.ScreenX(mx), sy = window.ScreenY(my) + 4;
+                if (sx < -40 || sy < -20 || sx > window.Width + 40 || sy > window.Height + 20)
+                    continue;
+                canvas.DrawText(text, sx + 1, sy + 1, SKTextAlign.Center, font, shadow);
+                canvas.DrawText(text, sx, sy, SKTextAlign.Center, font, light);
+            }
     }
 
     /// <summary>

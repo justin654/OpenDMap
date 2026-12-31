@@ -12,6 +12,9 @@ public sealed partial class MapProject
         return Read(path, sortsLying, saved: true, hash => new(path, hash), stop);
     }
 
+    /// <summary>What map an .odmap file is for, without reading its pictures or cells. Null if it can't be read.</summary>
+    public static ProjectInfo? TryInfo(string path) => ProjectFile.TryInfo(path);
+
     /// <summary>A project from an autosave: at home where the user had saved it, and unsaved until it is saved there.</summary>
     public static MapProject BringBack(LostProject lost, Func<bool> sortsLying, CancellationToken stop = default) =>
         Read(lost.File, sortsLying, saved: false, _ => lost.RealPath is { } real ? new(real, lost.RealHash ?? "") : null, stop);
@@ -31,7 +34,7 @@ public sealed partial class MapProject
         var file = ProjectFile.Unpack(data, name, stop);
         var state = StateOf(file.Map, file.OtherData, name,
             sortsLying) with { Files = file.Files.Where(f => ProjectFile.IsGround(f.Key, file.Info)).ToImmutableDictionary(),
-            Paint = file.Paint, Own = file.Own };
+            Paint = file.Paint, Own = file.Own, Spawns = file.Spawns };
         if (state.Paint is { } paint && GameText.PathKey(paint.Under.Path) != GameText.PathKey(state.Ground.Value))
             throw new GameFileException($"{name} can't be opened: its paint belongs to another ground.");
         if (file.Flooded is { } bits)
@@ -93,7 +96,7 @@ public sealed partial class MapProject
         var ours = needed.RemoveRange(state.Files.Keys.Select(GameText.PathKey));
         var file = new ProjectFile(Info, map, state.OtherData(null), original, originalOtherData, ours.AddRange(state.Files))
         {
-            Paint = paint, Own = state.Own,
+            Paint = paint, Own = state.Own, Spawns = state.Spawns,
             Flooded = paint?.Water is not null && state.Flooded is { } flooded ? WaterCells.Pack(flooded) : null,
             UnknownEntries = unknownEntries, UnknownFields = unknownFields,
         };
@@ -106,6 +109,7 @@ public sealed partial class MapProject
                 || again.Files.Count != file.Files.Count || again.Files.Any(f => !Same(f.Value, file.Files.GetValueOrDefault(f.Key)))
                 || !PaintFile.Same(again.Paint, paint) || !Same(again.Flooded, file.Flooded)
                 || !again.Own.SequenceEqual(file.Own, SameThing)
+                || !again.Spawns.SequenceEqual(file.Spawns)
                 || !Same(MapBytes(MapState.From(DMapFile.Read(map))), map))
                 throw new InvalidOperationException("it would not come back the same, which is a mistake in OpenDMap");
         }

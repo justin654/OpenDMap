@@ -58,6 +58,7 @@ public sealed class PropertyPanel : UserControl
 
     /// <summary>Enter finished a line: the keys are for the map again, or Ctrl+Z would only undo letters.</summary>
     public event Action? Entered;
+    internal event Action<SoundObject>? SoundPreviewWanted;
 
     /// <summary>Always as high as the lines of a picture, so that nothing below it jumps with the selection.</summary>
     protected override Size MeasureOverride(Size available)
@@ -169,7 +170,7 @@ public sealed class PropertyPanel : UserControl
         if (LibraryItem.Of(thing) is not { } item)
             return;
         string? tip = item.Table.Length > 0 ? item.Table : item.Title != item.Name ? item.Name : null;
-        if (thing is CoverObject or SceneObject)
+        if (thing is CoverObject or SceneObject or EffectObject)
         {
             ThumbnailBox picture = new(LineHeight), large = new(160);
             picture.Show(Pictures, item);
@@ -177,18 +178,35 @@ public sealed class PropertyPanel : UserControl
             ToolTip.SetTip(picture, new StackPanel { Spacing = 6, Children = { large, new TextBlock { Text = tip ?? item.Name } } });
             AddHead(picture, item.Title, tip);
         }
+        else if (thing is SoundObject sound)
+        {
+            var play = new Button
+            {
+                Content = "Play", Classes = { "tool" }, Height = 22, Padding = new(8, 0), Focusable = false,
+                VerticalAlignment = VerticalAlignment.Center, [ToolTip.TipProperty] = "Play sound once",
+            };
+            play.Click += (_, _) => SoundPreviewWanted?.Invoke(sound);
+            AddHead(new Icon { Data = Icons.Sounds }, item.Title, tip, play);
+        }
         else
             AddHead(new Icon { Data = thing switch { Exit => Icons.Exit, EffectObject => Icons.Effects, _ => Icons.Sounds } },
                 item.Title, tip);
     }
 
-    private void AddHead(Control sign, string text, string? tip)
+    private void AddHead(Control sign, string text, string? tip, Control? right = null)
     {
         var name = new SelectableTextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(name, tip);
         DockPanel.SetDock(sign, Dock.Left);
-        rows.Children.Add(new DockPanel { Height = LineHeight, HorizontalSpacing = 8, Children = { sign, name } });
+        var dock = new DockPanel { Height = LineHeight, HorizontalSpacing = 8, Children = { sign } };
+        if (right is not null)
+        {
+            DockPanel.SetDock(right, Dock.Right);
+            dock.Children.Add(right);
+        }
+        dock.Children.Add(name);
+        rows.Children.Add(dock);
     }
 
     /// <summary>The name at the left, and what belongs to it side by side. In a narrow panel the name gives way.</summary>

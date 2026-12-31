@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: dotnet build OpenDMap.slnx -c Release --nologo
+      - name: Test
+        run: dotnet test tests/OpenDMap.Tests -c Release --no-build --nologo
+
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Package releases
+        run: sh scripts/release.sh win-x64 linux-x64 osx-arm64 osx-x64
+      - name: Upload release archives
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/release/*.zip

@@ -44,6 +44,11 @@ internal sealed class Clients(MainWindow window, Settings settings)
             await window.Installing.ShowInstalls();
         if (!window.Commands.Closing)
             await window.Projects.OfferLost(again: false);
+        if (!window.Commands.Closing && window.Open is null && window.Projects.Pending is { } pending)
+        {
+            window.Projects.Pending = null;
+            await window.Projects.OpenPath(pending);
+        }
     }
 
     private void Show(OpenClient opened)

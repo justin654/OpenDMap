@@ -33,8 +33,8 @@ internal sealed class WaterNumbers : Border
     private const int LeastOpacity = 5;
 
     private readonly ColourPicker picker = new();
-    private readonly Border chip = new() { Width = 28, Height = 18, CornerRadius = new(3) };
-    private readonly ThumbnailBox picture = new(28, full: true) { Height = 18 };
+    private readonly Border chip = new() { Width = 28, Height = 16, CornerRadius = new(3) };
+    private readonly ThumbnailBox picture = new(28, full: true) { Height = 16 };
     private readonly WrapPanel looks = new();
     private readonly NumberRow opacity;
     private readonly NumberPairs pairs = new();
@@ -56,6 +56,8 @@ internal sealed class WaterNumbers : Border
         drift.Children.Add(still);
         Colour = Button("WaterColour", "Colour", chip);
         Picture = Button("WaterPicture", "Picture", picture);
+        Colour.Classes.Add("small");
+        Picture.Classes.Add("small");
         Colour.Flyout = new Flyout { Content = picker, Placement = PlacementMode.LeftEdgeAlignedTop };
         Colour.Flyout.Opened += (_, _) => picker.Show(shown!.Colour & 0xFFFFFF, shown.Usual & 0xFFFFFF);
         Colour.Flyout.Closed += (_, _) => Done?.Invoke();
@@ -68,7 +70,7 @@ internal sealed class WaterNumbers : Border
         Classes.Add("foot");
         Child = new StackPanel
         {
-            Spacing = 4,
+            Spacing = 2,
             Children =
             {
                 looks,
@@ -85,7 +87,8 @@ internal sealed class WaterNumbers : Border
     /// <summary>Opens the list of pictures.</summary>
     public Button Picture { get; }
     /// <summary>Hidden if the map has none.</summary>
-    public Button Take { get; } = new() { Name = "TakeWater", Content = "Take map's water", Focusable = false, IsVisible = false };
+    public Button Take { get; } = new() { Name = "TakeWater", Content = "Take map's water", Height = 24, Padding = new(10, 1),
+        Focusable = false, IsVisible = false };
 
     /// <summary>The name of the step, and the look. It comes many times in a drag, and then <see cref="Done"/>.</summary>
     public event Action<string, PaintSource>? LookChanged;

@@ -49,7 +49,7 @@ public sealed class SceneFile
         return scene;
     }
 
-    internal byte[] Write()
+    public byte[] Write()
     {
         var w = new ByteWriter();
         w.I32(Parts.Count);

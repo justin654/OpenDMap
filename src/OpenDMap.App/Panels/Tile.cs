@@ -40,6 +40,7 @@ internal sealed class Tile : Panel
     public Tile(bool full)
     {
         picture = new(full: full);
+        picture.Changed += LayOut;
         Background = Brushes.Transparent; // so that a click on the name counts too
         Children.AddRange([picture, word, sign, name, beside, frame]);
     }
@@ -99,9 +100,13 @@ internal sealed class Tile : Panel
         name.Margin = row ? new(28, 0, 40, 0) : default;
         picture.Margin = word.Margin = new(0, 0, 0, below);
         picture.IsVisible = !row;
-        sign.Side = row ? 16 : 28;
-        sign.HorizontalAlignment = row ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-        sign.Margin = new(row ? 6 : 0, 0, 0, below);
+
+        bool cornerBadge = !row && picture.HasPicture && Look?.Sign is not null;
+        sign.Side = row ? 16 : cornerBadge ? 13 : 28;
+        sign.Opacity = cornerBadge ? 0.68 : 1.0;
+        sign.HorizontalAlignment = row ? HorizontalAlignment.Left : cornerBadge ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+        sign.VerticalAlignment = cornerBadge ? VerticalAlignment.Top : VerticalAlignment.Center;
+        sign.Margin = row ? new(6, 0, 0, below) : cornerBadge ? new(0, 4, 4, 0) : new(0, 0, 0, below);
         frame.Margin = row ? default : new(-3, -3, -3, below - 3);
     }
 }

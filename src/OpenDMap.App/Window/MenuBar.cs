@@ -19,7 +19,7 @@ internal sealed class MenuBar : Menu
         }, RoutingStrategies.Tunnel);
         AddHandler(MenuItem.ClickEvent, (_, e) =>
         {
-            if (e.Source is not Entry entry)
+            if (e.Source is not Entry entry || entry.Act.Inside is not null)
                 return;
             Home?.Focus(); // first, for some acts give the keys to a field
             Used?.Invoke(entry.Act);
@@ -40,18 +40,40 @@ internal sealed class MenuBar : Menu
         foreach (var (name, entries) in Menus.All)
         {
             var menu = new MenuItem { Header = "_" + name };
-            foreach (string text in entries)
-                if (text == "-")
-                    menu.Items.Add(new Separator());
-                else
-                    foreach (var act in acts[(name, text.TrimEnd('…'))])
-                        menu.Items.Add(new Entry(act, text));
+            PopulateItems(menu, name, entries, acts);
             menu.SubmenuOpened += (_, e) =>
             {
                 if (e.Source == menu)
                     Update(menu);
             };
             Items.Add(menu);
+        }
+    }
+
+    private static void PopulateItems(MenuItem parent, string menuName, IEnumerable<string> entries, ILookup<(string Menu, string Name), Act> acts)
+    {
+        foreach (string text in entries)
+        {
+            if (text == "-")
+            {
+                parent.Items.Add(new Separator());
+            }
+            else if (Menus.Submenus.TryGetValue((menuName, text), out var subEntries))
+            {
+                var sub = new SubMenu(text);
+                PopulateItems(sub, menuName, subEntries, acts);
+                sub.SubmenuOpened += (_, e) =>
+                {
+                    if (e.Source == sub)
+                        Update(sub);
+                };
+                parent.Items.Add(sub);
+            }
+            else
+            {
+                foreach (var act in acts[(menuName, text.TrimEnd('…'))])
+                    parent.Items.Add(new Entry(act, text));
+            }
         }
     }
 
@@ -81,6 +103,16 @@ internal sealed class MenuBar : Menu
                 next.IsVisible = false;
                 line = any ? next : null;
             }
+            else if (item is SubMenu sub)
+            {
+                Update(sub);
+                sub.IsVisible = sub.Items.OfType<Control>().Any(c => c.IsVisible && c is not Separator);
+                if (!sub.IsVisible)
+                    continue;
+                line?.IsVisible = true;
+                line = null;
+                any = true;
+            }
             else if (item is Entry entry)
             {
                 entry.Update();
@@ -90,6 +122,18 @@ internal sealed class MenuBar : Menu
                 line = null;
                 any = true;
             }
+    }
+
+    private sealed class SubMenu : MenuItem
+    {
+        public SubMenu(string title)
+        {
+            Title = title;
+            Header = title.Replace("_", "__");
+        }
+
+        public string Title { get; }
+        protected override Type StyleKeyOverride => typeof(MenuItem);
     }
 
     private sealed class Entry : MenuItem

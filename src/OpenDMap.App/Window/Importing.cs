@@ -17,18 +17,46 @@ internal sealed class Importing
     {
         this.window = window;
         DragDrop.SetAllowDrop(window, true);
-        window.AddHandler(DragDrop.DragOverEvent, (_, e) =>
-            e.DragEffects = e.DataTransfer.Formats.Contains(DataFormat.File) && window.Open is not null
-                ? DragDropEffects.Copy : DragDropEffects.None);
+        window.AddHandler(DragDrop.DragOverEvent, (_, e) => e.DragEffects = CanDrop(e) ? DragDropEffects.Copy : DragDropEffects.None);
         window.AddHandler(DragDrop.DropEvent, (_, e) =>
         {
-            string[] files = [.. (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().Where(File.Exists)];
+            string[] paths = [.. (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>()];
+            if (paths is [var folder] && Directory.Exists(folder))
+            {
+                window.Commands.Run(() => window.Clients.OpenFolder(folder), evenLoading: true);
+                return;
+            }
+            if (paths is [var project] && IsProject(project) && File.Exists(project))
+            {
+                if (window.Client is null)
+                    window.Hint("No client folder open");
+                else
+                    window.Commands.Run(() => window.Projects.OpenPath(project));
+                return;
+            }
+            string[] files = [.. paths.Where(File.Exists)];
             if (files.Length == 0)
                 return;
             var (kind, cell) = (KindAt(e.Source), CellAt(e));
             window.Commands.Run(() => Import(kind, files, cell));
         });
     }
+
+    private bool CanDrop(DragEventArgs e)
+    {
+        if (!e.DataTransfer.Formats.Contains(DataFormat.File))
+            return false;
+        string[] paths = [.. (e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>()];
+        if (paths.Length == 0)
+            return window.Open is not null || window.Client is null;
+        if (paths is [var one] && Directory.Exists(one))
+            return true;
+        if (paths is [var project] && IsProject(project))
+            return window.Client is not null;
+        return window.Open is not null && paths.Any(File.Exists);
+    }
+
+    private static bool IsProject(string path) => path.EndsWith(".odmap", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Asks for the pictures first. Without a kind it takes what fits the panel in front.</summary>
     public async Task Pick(ImportKind? kind = null)

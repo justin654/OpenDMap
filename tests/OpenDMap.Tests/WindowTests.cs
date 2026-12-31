@@ -120,7 +120,7 @@ public sealed class WindowTests
         b.Key(Key.O, Ctrl);
         Assert.Equal("No client folder open", b.Get<TextBlock>("HintText").Text);
         Assert.Empty(b.Answers.Asked);
-        Assert.Equal("No map open", ToolTip.GetTip(b.Get<Button>("SaveButton")));
+        Assert.Equal("No map open", ToolTip.GetTip(b.Get<Button>("ExportButton")));
         b.Answers.Client = b.Folder; // not a client
         b.Press("OpenButton");
         await b.Ready();

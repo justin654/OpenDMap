@@ -28,6 +28,7 @@ public sealed partial class MapScene
     public ImmutableArray<Background> Backgrounds { get; }
     public ImmutableArray<Sprite> Lying { get; }
     public ImmutableArray<Sprite> Standing { get; }
+    public ImmutableArray<PlacedEffect> Effects { get; }
     public ImmutableArray<Marker> Markers { get; }
     public SceneGrid SceneCells { get; }
     /// <summary>What can't be shown, in words for the user, with how often.</summary>
@@ -66,20 +67,21 @@ public sealed partial class MapScene
         }
 
         List<Sprite> lying = [], standing = [];
+        var effects = new List<PlacedEffect>();
         var markers = new List<Marker>();
         var backgrounds = new List<Background>();
         foreach (var item in state.Lying)
             if (item.Thing is CoverObject)
                 lying.AddRange(SpritesOf(item, MapLayers.Lying, previous, markers));
             else
-                AddMarker(item, markers);
+                AddMarker(item, markers, effects);
         foreach (var item in state.Objects)
             if (item.Thing is CoverObject { OnGround: true })
                 lying.AddRange(SpritesOf(item, MapLayers.Lying, previous, markers));
             else if (item.Thing is CoverObject or SceneObject)
                 standing.AddRange(SpritesOf(item, MapLayers.Standing, previous, markers));
             else
-                AddMarker(item, markers);
+                AddMarker(item, markers, effects);
         var over = BackgroundPlace.BelowGround;
         foreach (int layer in LayerOrder.Of([.. state.Layers.Select(l => l.Info.Index)]))
             if (layer < 0)
@@ -89,11 +91,12 @@ public sealed partial class MapScene
                     if (item.Thing is BackgroundObject back)
                         AddBackground(item.Id, back, state.Layers[layer].Info, over, backgrounds);
                     else
-                        AddMarker(item, markers);
+                        AddMarker(item, markers, effects);
 
         SceneCells = SceneGrid.Build(state, path => known.Scenes.GetValueOrDefault(GameText.PathKey(path)), previous?.SceneCells);
         Lying = LyingInOrder(lying);
         Standing = InOrder(standing, false);
+        Effects = [.. effects];
         Markers = [.. markers];
         Backgrounds = [.. backgrounds];
     }
@@ -116,10 +119,14 @@ public sealed partial class MapScene
         return made[item] = sprites;
     }
 
-    private void AddMarker(Placed item, List<Marker> markers)
+    private void AddMarker(Placed item, List<Marker> markers, List<PlacedEffect> effects)
     {
         if (item.Thing is EffectObject effect)
+        {
             markers.Add(new(item.Id, MapLayers.Effects, effect.X, effect.Y, effect.Name.Value));
+            if (ResolveEffect(effect.Name.Value) is { } model)
+                effects.Add(new(item.Id, effect, model, EffectPainter.BoundsOf(effect, model)));
+        }
         else if (item.Thing is SoundObject sound)
             markers.Add(new(item.Id, MapLayers.Sounds, sound.X, sound.Y, NameOf(sound.File.Value)));
         else
@@ -130,7 +137,8 @@ public sealed partial class MapScene
     public bool FitsObjectsOf(MapState state) => SameObjects(State, state);
 
     internal static bool SameObjects(MapState one, MapState other) =>
-        other.SameAs(one with { Cells = other.Cells, Exits = other.Exits, Paint = other.Paint, Flooded = other.Flooded, Own = other.Own });
+        other.SameAs(one with { Cells = other.Cells, Exits = other.Exits, Paint = other.Paint, Flooded = other.Flooded, Own = other.Own,
+            Spawns = other.Spawns });
 
     /// <summary>
     /// In drawing order, for things that aren't on the map (yet). The Id of each is the place of its thing among <paramref name="things"/>.
@@ -143,6 +151,19 @@ public sealed partial class MapScene
         foreach (var thing in things)
             (thing is CoverObject { OnGround: true } ? lying : standing).AddRange(SpritesOf(id++, thing, null));
         return [.. LyingInOrder(lying), .. InOrder(standing, false)];
+    }
+
+    public ImmutableArray<PlacedEffect> EffectsFor(IEnumerable<MapThing> things)
+    {
+        var list = ImmutableArray.CreateBuilder<PlacedEffect>();
+        int id = 0;
+        foreach (var thing in things)
+        {
+            if (thing is EffectObject effect && ResolveEffect(effect.Name.Value) is { } model)
+                list.Add(new(id, effect, model, EffectPainter.BoundsOf(effect, model)));
+            id++;
+        }
+        return list.ToImmutable();
     }
 
     private ImmutableArray<Sprite> LyingInOrder(List<Sprite> lying) => State.SortsLying ? InOrder(lying, true) : [.. lying];

@@ -290,6 +290,7 @@ internal sealed class Painting
 
     private void UseSource(PaintSource? wanted)
     {
+        strip.ClearErase();
         IsWater = wanted is { Kind: PaintKind.Water };
         if (IsWater)
         {

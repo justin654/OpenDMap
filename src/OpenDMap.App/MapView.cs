@@ -42,7 +42,8 @@ public sealed class MapView : Control
     /// <summary>The Shift, Ctrl and Alt the tool knows of.</summary>
     private KeyModifiers held;
     private int asked;
-    private bool moving = true, spaceHeld;
+    private bool moving, spaceHeld, isWater;
+    private CursorSpec currentCursorSpec;
 
     /// <summary>The middle in screen pixels, as it would be without a border of the map and between two pixels too.</summary>
     private (double X, double Y) wanted;
@@ -137,12 +138,30 @@ public sealed class MapView : Control
         }
     }
 
-    public void UpdateCursor() => Cursor = map is null || spaceHeld ? Hand
-        : map.Tools.Kind switch { ToolKind.View => Hand, _ when map.Tools.Wait() => Busy, ToolKind.Select => Arrow, _ => Cross };
+    /// <summary>True while the Water tool (rather than land Paint) owns the PaintTool.</summary>
+    internal bool IsWater
+    {
+        get => isWater;
+        set
+        {
+            if (isWater == value)
+                return;
+            isWater = value;
+            UpdateCursor();
+        }
+    }
+
+    internal CursorSpec CursorSpec => currentCursorSpec;
+
+    public void UpdateCursor()
+    {
+        currentCursorSpec = ToolCursors.Describe(map, spaceHeld, isWater, held);
+        Cursor = ToolCursors.For(currentCursorSpec, Scale);
+    }
 
     private void OnFrame()
     {
-        frames.IsEnabled = moving && map?.Moves == true;
+        frames.IsEnabled = moving && (map?.Moves == true || map?.Frame.GhostEffects.IsDefaultOrEmpty == false);
         InvalidateVisual();
     }
 
@@ -357,7 +376,11 @@ public sealed class MapView : Control
     /// <summary>Tells the tool again where the mouse is: after a change of the tool, or of Ctrl during a drag.</summary>
     public void MoveTool(KeyModifiers keys)
     {
-        held = keys;
+        if (held != keys)
+        {
+            held = keys;
+            UpdateCursor();
+        }
         if (map?.Tools.Current is not { } tool || pointer is not { } at || drag is not null)
             return;
         if (press is { Dragged: false } pressed)
@@ -390,6 +413,11 @@ public sealed class MapView : Control
     protected override void OnPointerEntered(PointerEventArgs e)
     {
         base.OnPointerEntered(e);
+        if (held != e.KeyModifiers)
+        {
+            held = e.KeyModifiers;
+            UpdateCursor();
+        }
         // the keys are for the map now, unless the user is typing
         if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not TextBox)
             Focus();

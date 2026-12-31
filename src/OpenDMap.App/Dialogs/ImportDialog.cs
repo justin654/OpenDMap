@@ -4,6 +4,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Media;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
 using OpenDMap.Rendering;
@@ -23,11 +24,13 @@ public sealed class ImportDialog : Dialog
     private readonly RadioButton standing = Choice("Standing"), lying = Choice("Lying");
     private readonly RadioButton stretch = Choice("Stretch"), keep = Choice("Keep shape");
     private readonly TextBox name = new() { Name = "NameBox" };
-    private readonly NumberBox size = Number("SizeBox", 100, 5, 1000), tolerance = Number("ToleranceBox", 20, 0, 100);
+    private readonly NumberBox size = Number("SizeBox", 100, 5, 1000), tolerance = new("ToleranceBox", 68) { Value = 20, Minimum = 0, Maximum = 100 };
     private readonly NumberBox time = Number("TimeBox", 100, PictureImport.MinTime, 10000);
     private readonly NumberBox across = Number("DriftAcross", 0, -500, 500), down = Number("DriftDown", 0, -500, 500);
     private readonly ComboBox side = new() { Name = "SideBox", Width = 110, ItemsSource = (int[])[128, 256, 512, 1024], SelectedIndex = 1 };
-    private readonly ComboBox through = new() { Name = "ThroughBox", Width = 80, ItemsSource = (string[])["none", "pick"] };
+    private readonly ComboBox through = new() { Name = "ThroughBox", Width = 80, ItemsSource = (string[])["None", "Pick"] };
+    private readonly Border pickedColour = new() { Name = "PickedColour", Width = 22, Height = 22, CornerRadius = new(3),
+        BorderBrush = Colours.Track, BorderThickness = new(1), VerticalAlignment = VerticalAlignment.Center };
     private readonly CheckBox repeat = new() { Name = "RepeatBox", Content = "Repeat", IsChecked = true };
     private readonly TextBlock about = new() { Classes = { "dim" }, Margin = new(0, 6, 0, 0) };
     private readonly ImportPreview preview = new();
@@ -111,7 +114,9 @@ public sealed class ImportDialog : Dialog
         Add("Name", name, () => One && Kind != ImportKind.GroundPicture);
         Add("Size", WithUnit(size, "%"), () => Kind == ImportKind.Object);
         Add("Size", side, () => Kind == ImportKind.Texture);
-        Add("See-through", Beside(through, toleranceText, tolerance), () => Kind == ImportKind.Object);
+        var seeRow = Beside(through, pickedColour, toleranceText, tolerance);
+        seeRow.Spacing = 10;
+        Add("See-through", seeRow, () => Kind == ImportKind.Object);
         Add("Time", WithUnit(time, "ms"), () => One && Kind == ImportKind.Object && source?.Picture.Frames.Length > 1);
         Add("", Beside(standing, lying), () => Kind == ImportKind.Object);
         Add("", repeat, () => Kind == ImportKind.Background);
@@ -120,7 +125,8 @@ public sealed class ImportDialog : Dialog
         Add("Ground", new TextBlock { Text = SizeText(GroundSize), Margin = new(0, 5, 0, 0) }, () => Kind == ImportKind.GroundPicture);
         Add("", Beside(stretch, keep), () => Kind == ImportKind.GroundPicture);
         AutomationProperties.SetName(tolerance, "Tolerance");
-        rows.AddRange([(toleranceText, () => through.SelectedIndex == 1), (tolerance, () => through.SelectedIndex == 1)]);
+        rows.AddRange([(pickedColour, () => through.SelectedIndex == 1), (toleranceText, () => through.SelectedIndex == 1),
+            (tolerance, () => through.SelectedIndex == 1)]);
 
         var left = new StackPanel { Children = { preview, about }, [Grid.RowProperty] = 1 };
         return new() { ColumnDefinitions = new("Auto,*"), RowDefinitions = new("Auto,*"), Children = { kindRow, left, fields } };
@@ -165,6 +171,11 @@ public sealed class ImportDialog : Dialog
             ClearColour();
         };
         preview.FootMoved += to => foot = to;
+        preview.FootReset += () =>
+        {
+            foot = null;
+            Update();
+        };
         name.TextChanged += (_, _) => Mark(name, NameProblem);
     }
 
@@ -267,6 +278,8 @@ public sealed class ImportDialog : Dialog
     {
         foreach (var (row, when) in rows)
             row.IsVisible = when();
+        pickedColour.Background = colour is var (b, g, r) ? new SolidColorBrush(Color.FromRgb(r, g, b)) : Colours.Well;
+        ToolTip.SetTip(pickedColour, colour is var (b2, g2, r2) ? $"#{r2:X2}{g2:X2}{b2:X2}" : "Click a colour in the picture");
         about.Text = null;
         if (source is null)
             return;
@@ -275,7 +288,11 @@ public sealed class ImportDialog : Dialog
         preview.Picks = Kind == ImportKind.Object && through.SelectedIndex == 1;
         about.Text = SizeText((width, height));
         if (Kind == ImportKind.Object)
+        {
             ShowObject();
+            if (through.SelectedIndex == 1 && colour is null && about.Text is { } text && !text.Contains("empty"))
+                about.Text = text + "  ·  Click a colour in the picture";
+        }
         else if (Kind == ImportKind.Stamp)
             preview.Stand(new(0, 0, shown!.Width, shown.Height), source.Ratio, new(shown.Width / 2.0, shown.Height / 2.0));
         else if (Kind == ImportKind.Texture)

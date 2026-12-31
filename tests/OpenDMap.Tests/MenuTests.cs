@@ -22,24 +22,42 @@ public sealed class MenuTests
     public Task Every_act_stands_in_one_menu_with_its_key() => WindowFixture.On("plain", async (b, _) =>
     {
         foreach (var act in b.Window.Acts)
-            Assert.Single(Menus.All.SelectMany(m => m.Entries.Where(e => m.Name == act.Menu && e.TrimEnd('…') == act.Name)));
+            Assert.Single(Menus.All.SelectMany(m => Menus.LeafEntries(m.Name).Where(e => m.Name == act.Menu && e.TrimEnd('…') == act.Name)));
         b.Size(b.Window.MinWidth, b.Window.MinHeight);
         b.Key(Key.T);
-        foreach (var (name, _) in Menus.All)
+        foreach (var (name, topEntries) in Menus.All)
         {
             await b.OpenMenu(name);
             b.Picture("menu-" + name);
-            var entries = b.Entries;
-            Assert.All(entries, e => Assert.True(new Rect(b.Window.ClientSize).Contains(e.Bounds.TransformToAABB(
-                ((Visual)e.GetVisualParent()!).TransformToVisual(b.Window)!.Value)), $"{e.Header} can't be reached"));
+            var seen = new Dictionary<KeyGesture, (string Header, object? Tip, bool Enabled)>();
+            CheckOpenEntries(b.Entries);
+
+            foreach (string subName in topEntries.Where(e => Menus.Submenus.ContainsKey((name, e))))
+            {
+                Hand.Click(b.Window, b.Entry(subName));
+                var expectedSub = Menus.Submenus[(name, subName)].Where(s => s != "-").ToHashSet();
+                await Until(() => b.Entries.Any(e => expectedSub.Contains((string)e.Header!)), $"submenu {subName}");
+                b.Picture($"menu-{name}-{subName.Replace(' ', '-')}");
+                CheckOpenEntries(b.Entries);
+            }
+
             foreach (var act in b.Window.Acts.Where(a => a.Menu == name && a.WhyNot() != ""))
             {
-                var entry = Assert.Single(entries, e => e.InputGesture == act.Keys[0]);
-                Assert.Equal((act.Text, act.WhyNot()), (((string)entry.Header!).TrimEnd('…'), ToolTip.GetTip(entry)));
-                Assert.Equal(act.WhyNot() is null, entry.IsEffectivelyEnabled);
+                Assert.True(seen.TryGetValue(act.Keys[0], out var info), $"Missing key {act.Keys[0]} in menu {name}");
+                Assert.Equal((act.Text, act.WhyNot()), (info.Header.TrimEnd('…'), info.Tip));
+                Assert.Equal(act.WhyNot() is null, info.Enabled);
             }
             b.Key(Key.Escape);
             await Gone(b);
+
+            void CheckOpenEntries(MenuItem[] entries)
+            {
+                Assert.All(entries, e => Assert.True(new Rect(b.Window.ClientSize).Contains(e.Bounds.TransformToAABB(
+                    ((Visual)e.GetVisualParent()!).TransformToVisual(b.Window)!.Value)), $"{e.Header} can't be reached"));
+                foreach (var e in entries)
+                    if (e.InputGesture is { } gesture)
+                        seen[gesture] = ((string)e.Header!, ToolTip.GetTip(e), e.IsEffectivelyEnabled);
+            }
         }
     });
 
@@ -172,6 +190,8 @@ public sealed class MenuTests
         b.Editor.Apply("Add background", s => LayerEdits.Add(s, "map/puzzle/mud.pul"));
         var before = b.State;
         await b.OpenMenu("Map");
+        Hand.Click(b.Window, b.Entry("Backgrounds"));
+        await Until(() => Texts(b).Contains("Move background up"), "the Backgrounds submenu");
         Assert.True(b.Entry("Move background up").IsEnabled);
         b.Key(Key.Escape);
         await Gone(b);
@@ -183,6 +203,8 @@ public sealed class MenuTests
             return CellEdits.Set(s, [(2, 2)], new(CellField.Blocked, 1));
         });
         await b.OpenMenu("Map");
+        Hand.Click(b.Window, b.Entry("Backgrounds"));
+        await Until(() => Texts(b).Contains("Move background up"), "the Backgrounds submenu");
         foreach (string text in (string[])["Move background up", "Delete background"])
             Assert.Equal((false, "Still busy"), (b.Entry(text).IsEnabled, ToolTip.GetTip(b.Entry(text))));
         b.Key(Key.Escape);
@@ -271,7 +293,7 @@ public sealed class MenuTests
         b.Move(b.At(10, 10));
         b.Picture("not-saved");
         b.Answers.SavePlace = Path.Combine(b.Folder, "plain.odmap");
-        b.Press("SaveButton");
+        await b.Menu("Save");
         await b.Ready();
         Assert.Equal(($"plain - {folder}", "Saved"), Said());
         Assert.Equal($"{b.State.Cells.Width} × {b.State.Cells.Height}", b.Get<Button>("SizeButton").Content);

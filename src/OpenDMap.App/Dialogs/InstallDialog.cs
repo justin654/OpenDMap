@@ -14,31 +14,54 @@ public sealed class InstallDialog : Dialog
     private readonly MapProject project;
     private readonly GameClient client;
     private readonly ClientFacts facts;
+    private readonly Func<byte[]>? makeMinimap;
     /// <summary>The map as it was when the dialog opened, so that what is shown is what is installed.</summary>
     private readonly MapState state;
     private readonly Button install, again, copy, export;
+    private readonly CheckBox minimapBox;
     private readonly StackPanel shown = new();
     private readonly FindingsView check;
     private CheckBox[] ticks = [];
     private FilePlan? plan;
+    private byte[]? cachedMinimap;
 
     /// <summary>Tests put one here that fails.</summary>
     internal Installer Installer { get; set; }
 
-    public InstallDialog(MapProject project, GameClient client, ClientFacts facts, Task<IReadOnlyList<Finding>> findings)
+    public InstallDialog(MapProject project, GameClient client, ClientFacts facts, Task<IReadOnlyList<Finding>> findings,
+        Action<Finding>? goTo = null, Func<byte[]>? makeMinimap = null)
         : base($"Install {project.Info.Name}", "Cancel", client.Root)
     {
         this.project = project;
         this.client = client;
         this.facts = facts;
+        this.makeMinimap = makeMinimap;
         state = project.Editor.State;
         Installer = new(client);
         Width = 640;
         Height = 600;
         MinWidth = 520;
         MinHeight = 340;
-        check = new(findings, 170);
-        Page = new ScrollViewer { Content = new StackPanel { Children = { shown, Heading("Check"), check } } };
+        uint[] mapIds = MinimapPlan.MapIdsFor(project, client);
+        minimapBox = new CheckBox
+        {
+            Name = "MinimapCheck",
+            Content = $"Include in-game minimap radar (ani/MiniMap + {mapIds.FirstOrDefault()}.dds)",
+            IsVisible = makeMinimap is not null && mapIds.Length > 0,
+            IsChecked = makeMinimap is not null && mapIds.Length > 0 && project.Info.Kind != ProjectKind.Change,
+            Margin = new(0, 0, 0, 10),
+        };
+        minimapBox.IsCheckedChanged += async (_, _) => await MakePlan();
+        check = new(findings);
+        if (goTo is not null)
+            check.Picked += goTo;
+        var content = new StackPanel();
+        if (minimapBox.IsVisible)
+            content.Children.Add(minimapBox);
+        content.Children.Add(shown);
+        content.Children.Add(Heading("Check"));
+        content.Children.Add(check);
+        Page = new ScrollViewer { Content = content };
         install = Action("Install", Install, enter: true);
         again = Action("Look again", () => MakePlan());
         copy = Action("Make a copy", () => Finish(InstallResult.WantsCopy));
@@ -50,6 +73,7 @@ public sealed class InstallDialog : Dialog
     /// <summary>Works out what an install would change. <paramref name="wrong"/> is what went wrong before; it stays to be read.</summary>
     private async Task MakePlan(string? wrong = null)
     {
+        bool withMinimap = minimapBox.IsVisible && minimapBox.IsChecked == true;
         var preview = await Run(state.Paint is null ? "Looking…" : "Making the pictures…", (part, stop) =>
         {
             if (Installer.NoAccess() is { } reason)
@@ -57,6 +81,18 @@ public sealed class InstallDialog : Dialog
             if (Installer.Unfinished() is not null) // the planner would take its files for someone else's
                 return new(null, ["The last install did not finish. Settle that first, under Installs."]);
             var found = Planner.ForInstall(project, state, client, facts, Installer.History(), part, stop);
+            if (withMinimap && makeMinimap is not null)
+            {
+                try
+                {
+                    cachedMinimap ??= makeMinimap();
+                }
+                catch (Exception e) when (OpenDMap.Formats.FileProblems.Is(e))
+                {
+                    cachedMinimap = [];
+                }
+                found = MinimapPlan.AddToPlan(found, project, client, cachedMinimap, intoClient: true);
+            }
             return new(found, found.Blockers.IsEmpty ? Installer.Blockers(found) : found.Blockers);
         });
         if (wrong is not null)

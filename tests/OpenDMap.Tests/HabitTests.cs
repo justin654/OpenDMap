@@ -76,7 +76,7 @@ public sealed class HabitTests
     public Task A_right_click_keeps_the_tool() => WindowFixture.On("plain", async (b, _) =>
     {
         b.Click(b.At(5, 5, TinyClient.TreeMiddle), MouseButton.Right);
-        await Until(() => b.Entries.Length == 5, "the menu");
+        await Until(() => b.Entries.Length == 10, "the menu");
         Assert.Equal(ToolKind.View, b.Map.Tools.Kind);
         Hand.Click(b.Window, b.Entries[3]);
         await Until(() => b.Editor.UndoName == "Delete Tree", "the tree to go");
@@ -84,7 +84,7 @@ public sealed class HabitTests
         await Until(() => b.Entries.Length == 0, "the menu to go");
         await b.Settled();
         b.Click(b.At(8, 6, TinyClient.TreeMiddle), MouseButton.Right);
-        await Until(() => b.Entries.Length == 5, "the menu");
+        await Until(() => b.Entries.Length == 10, "the menu");
         Hand.Click(b.Window, b.Entries[2]);
         await Until(() => b.Editor.UndoName == "Duplicate Tree", "the copy");
         Assert.Equal(ToolKind.Select, b.Map.Tools.Kind); // to put it right
@@ -279,9 +279,9 @@ public sealed class HabitTests
     {
         b.Size(b.Window.MinWidth, b.Window.MinHeight);
         Assert.Equal(920, b.Window.ClientSize.Width);
-        Assert.All((string[])["MenuBar", "TitleText", "SaveButton", "CheckButton", "ExportButton", "InstallButton"],
+        Assert.All((string[])["MenuBar", "TitleText", "ExportButton", "InstallButton"],
             n => Assert.True(Within(b, n, "Toolbar"), n));
-        Assert.All((string[])["UndoButton", "RedoButton"], n => Assert.True(Within(b, n, "Options"), n));
+        Assert.All((string[])["SymmetryButton", "UndoButton", "RedoButton"], n => Assert.True(Within(b, n, "Options"), n));
         var rail = b.Get<Border>("Rail");
         var last = b.Get<Control>("ExitButton");
         Assert.True(last.TranslatePoint(new(0, last.Bounds.Height), rail)!.Value.Y <= rail.Bounds.Height, "the last tool is cut off");

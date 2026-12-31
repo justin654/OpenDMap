@@ -56,6 +56,8 @@ public sealed class OpenMap : IDisposable
     public MapFrame Frame => frame;
     /// <summary>Something on it moves by itself.</summary>
     public bool Moves { get; private set; }
+    public SymmetryMode Symmetry { get; set; }
+    public JumpReachResult? JumpReach { get; set; }
 
     /// <summary>There is a new <see cref="Frame"/>.</summary>
     public event Action? FrameChanged;
@@ -123,7 +125,7 @@ public sealed class OpenMap : IDisposable
     }
 
     private static bool AnyMoves(MapScene scene) => scene.Backgrounds.Any(b => b.Ground.RollX != 0 || b.Ground.RollY != 0)
-        || scene.Standing.Any(s => s.Frames.Length > 1) || scene.Lying.Any(s => s.Frames.Length > 1);
+        || scene.Standing.Any(s => s.Frames.Length > 1) || scene.Lying.Any(s => s.Frames.Length > 1) || !scene.Effects.IsEmpty;
 
     private void OnEdited()
     {
@@ -142,10 +144,13 @@ public sealed class OpenMap : IDisposable
             updater.Show(State);
     }
 
+    public void RefreshOverlay() => MakeFrame();
+
     private void MakeFrame()
     {
         // the frame around a selected thing would only be in the way of painting
-        frame = maker.Make(State, Tools.Kind >= ToolKind.Paint ? [] : Editor.Selection, Tools.Preview);
+        frame = maker.Make(State, Tools.Kind >= ToolKind.Paint ? [] : Editor.Selection, Tools.Preview)
+            with { Symmetry = Symmetry, JumpReach = JumpReach };
         Hits.Frame = frame;
         Hits.State = State;
         FrameChanged?.Invoke();

@@ -15,7 +15,7 @@ public sealed class SavingTests
         string file = Path.Combine(b.Folder, "work.odmap");
         b.Answers.SavePlace = file;
         b.Block(1);
-        b.Press("SaveButton");
+        await b.Menu("Save");
         await b.Ready();
         Assert.Equal("plain - OpenDMap", b.Window.Title);
         Assert.Equal(["save as plain"], b.Answers.Asked);
@@ -89,7 +89,7 @@ public sealed class SavingTests
         b.Window.Close(); // impatient
         await Task.Delay(100);
         Assert.True(b.Window.IsVisible);
-        Assert.False(b.Get<Button>("SaveButton").IsEnabled);
+        Assert.False(b.Get<Button>("ExportButton").IsEnabled);
         go.Set();
         await Until(() => !b.Window.IsVisible);
         Assert.Equal(["install"], b.Answers.Asked);

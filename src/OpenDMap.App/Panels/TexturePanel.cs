@@ -188,7 +188,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
 
     protected override string? NoteFor(int found) =>
         Textures is null && Group != OwnGroup ? Problem ?? (Pictures is null ? null : "Looking through the client's maps…")
-        : found == always.Length ? "Nothing found" : null;
+        : found == always.Length && IsSearching ? "Nothing found" : null;
 
     protected override IReadOnlyList<TileGroup> GroupsNow() =>
         [new(All, all.Length + own.Length), new(InMap, Map is null ? null : OnMap().Count()), new(OwnGroup, own.Length),

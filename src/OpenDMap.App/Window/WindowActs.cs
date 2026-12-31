@@ -25,8 +25,8 @@ internal sealed class WindowActs
         acts.Add(window.RedoButton, "Edit", "Redo", () => NoEdit() ?? (Editor.RedoName is null ? "Nothing to redo" : null),
             window.Edits.Redo, "Ctrl+Y Ctrl+Shift+Z", now: () => window.Open?.Editor.RedoName is { } step ? $"Redo {step}" : null);
         (ForThings, SelectAll) = AddEdits();
-        AddFiles();
-        AddView();
+        MakePreset = AddFiles();
+        CopyCell = AddView();
         history = AddHistory();
         AddWorkspaces();
         window.MenuBar.Home = window.View;
@@ -37,6 +37,15 @@ internal sealed class WindowActs
     /// <summary>Cut, Copy, Duplicate and Delete.</summary>
     public Act[] ForThings { get; }
     public Act SelectAll { get; }
+    public Act CopyCell { get; }
+    public Act MakePreset { get; }
+    public Act MakeScene { get; private set; } = null!;
+    public Act Transform { get; private set; } = null!;
+    public Act FlipHorizontal { get; private set; } = null!;
+    public Act FlipVertical { get; private set; } = null!;
+    public Act Rotate90 { get; private set; } = null!;
+    public Act JumpReach { get; private set; } = null!;
+    public Act ServerSpawns { get; private set; } = null!;
 
     private MapEditor Editor => window.Open!.Editor;
 
@@ -57,6 +66,8 @@ internal sealed class WindowActs
         foreach (var (button, icon, name, kind, key) in window.ToolChoice.All)
             Tool(button, icon, name, () => window.ToolChoice.TakeByHand(kind, button == window.WaterButton), key);
         Tool(window.ExitButton, Icons.Exit, "Place an exit", window.ToolChoice.PlaceExits, "X");
+        acts.Add(window.SymmetryButton, "Tools", "Symmetry", NoEdit, window.Extras.CycleSymmetry, "Ctrl+Shift+Y",
+            isOn: () => window.Extras.Symmetry != SymmetryMode.Off);
 
         void Tool(ToggleButton button, Geometry icon, string name, Action take, string key)
         {
@@ -68,13 +79,21 @@ internal sealed class WindowActs
     /// <summary>The number keys mean something else with each tool.</summary>
     private void AddStrips()
     {
-        var (cells, paint) = (window.CellOptions, window.PaintOptions);
+        var (cells, paint, place) = (window.CellOptions, window.PaintOptions, window.PlaceOptions);
         foreach (var (button, shape) in cells.Shapes)
             Number(button, $"{shape}", () => window.Open?.Tools.Kind >= ToolKind.Blocked, () => cells.Choose(shape), 1 + (int)shape);
+        Number(cells.Erase, "Erase", () => window.Open?.Tools.Kind is ToolKind.Blocked or ToolKind.GroundTypes, cells.SwitchErase, 4,
+            () => cells.EraseMode);
         foreach (var (button, mode) in cells.Modes)
             Number(button, $"{mode}", () => window.Open?.Tools.Kind == ToolKind.Heights, () => cells.Choose(mode), 4 + (int)mode);
         foreach (var (button, shape) in paint.Shapes)
             Number(button, $"{shape}", Paints, () => paint.Choose(shape), 1 + (int)shape);
+        Number(paint.Erase, "Erase", () => Paints() && !paint.IsStamp, paint.SwitchErase, 7, () => paint.EraseMode);
+        foreach (var (button, shape) in place.Shapes)
+            Number(button, $"{shape}", PlacesKit, () => place.Choose(shape), 1 + (int)shape);
+        Number(place.Scatter, "Scatter", CanScatter, place.ToggleScatter, 4, () => place.Scatter.IsChecked == true);
+        Number(place.Blocks, "Block", PlacesBlockable, () => place.Blocks.IsChecked = place.Blocks.IsChecked != true, 5,
+            () => place.Blocks.IsChecked == true);
         Number(paint.Fine, "Fine", () => Paints() && paint.HasFine, paint.SwitchFine, 5, () => paint.Fine.IsChecked == true);
         Tick(paint.Ground, 5);
         Tick(paint.Cells, 6);
@@ -86,6 +105,9 @@ internal sealed class WindowActs
             () => paint.Squares.IsChecked == true, () => paint.WhyNotSquares);
 
         bool Paints() => window.Open?.Tools.Kind == ToolKind.Paint;
+        bool CanScatter() => window.Open?.Tools is { Kind: ToolKind.Place, Place.CanScatter: true };
+        bool PlacesBlockable() => window.Open?.Tools is { Kind: ToolKind.Place } t && (t.Place.Preset is not null || t.Place.IsScattering);
+        bool PlacesKit() => window.Open?.Tools is { Kind: ToolKind.Place, Place.IsKit: true };
         void Tick(CheckBox box, int key) =>
             Number(box, (string)box.Content!, () => Paints() && paint.HasTicks, () => box.IsChecked = box.IsChecked != true, key,
                 () => box.IsChecked == true);
@@ -105,10 +127,18 @@ internal sealed class WindowActs
         var delete = acts.Add(window.DeleteButton, "Edit", "Delete", NoThings, () => window.Open!.Tools.Delete(), "Delete",
             notInLists: true);
         var all = acts.Add(window.AllButton, "Edit", "Select all", NoEdit, edits.SelectAll, "Ctrl+A");
+        Transform = acts.Add(window.TransformButton, "Edit", "Transform", window.Extras.WhyNotTransform,
+            () => window.Commands.Run(window.Extras.OpenTransformDialog), "Ctrl+T", inText: true);
+        FlipHorizontal = acts.Add(window.FlipHorizontalButton, "Edit", "Flip horizontal", window.Extras.WhyNotTransform,
+            () => window.Commands.Run(window.Extras.FlipHorizontal), "Ctrl+Shift+H", inText: true);
+        FlipVertical = acts.Add(window.FlipVerticalButton, "Edit", "Flip vertical", window.Extras.WhyNotTransform,
+            () => window.Commands.Run(window.Extras.FlipVertical), "Ctrl+Shift+V", inText: true);
+        Rotate90 = acts.Add(window.RotateButton, "Edit", "Rotate 90°", window.Extras.WhyNotTransform,
+            () => window.Commands.Run(window.Extras.RotateClockwise), "Ctrl+R", inText: true);
         return ([cut, copy, duplicate, delete], all);
     }
 
-    private void AddFiles()
+    private Act AddFiles()
     {
         var (projects, installing) = (window.Projects, window.Installing);
         Command(null, "File", "New map", NoClient, projects.New, "Ctrl+N");
@@ -117,18 +147,30 @@ internal sealed class WindowActs
         Command(null, "File", "Open project", NoClient, projects.OpenFile, "Ctrl+O");
         Command(null, "File", "Bring back unsaved work", () => NoClient() ?? (projects.AnyLost ? null : "Nothing to bring back"),
             () => projects.OfferLost(again: true), "Ctrl+Shift+B");
-        Command(window.SaveButton, "File", "Save", NoOpenMap, () => projects.Save(elsewhere: false), "Ctrl+S");
+        Command(null, "File", "Save", NoOpenMap, () => projects.Save(elsewhere: false), "Ctrl+S");
         Command(null, "File", "Save as", NoOpenMap, () => projects.Save(elsewhere: true), "Ctrl+Shift+S");
         Command(null, "File", "Import pictures", NoOpenMap, () => window.Importing.Pick(), "Ctrl+P");
         Command(window.ExportButton, "File", "Export", NoOpenMap, installing.Export, "Ctrl+E");
         Command(null, "File", "Export for a server", NoOpenMap, installing.ExportForServer, "Ctrl+Shift+E");
+        Command(null, "File", "Export picture", NoOpenMap, installing.ExportPicture, "Ctrl+Shift+P");
         Command(window.InstallButton, "File", "Install", NoOpenMap, installing.Install, "Ctrl+I");
         Command(null, "File", "Installs", NoClient, installing.ShowInstalls, "Ctrl+Shift+I");
-        Command(window.CheckButton, "Map", "Check", NoOpenMap, installing.Check, "F8");
+        Command(null, "Map", "Check", NoOpenMap, installing.Check, "F8");
         Command(null, "Map", "Add background", NoOpenMap, window.Backgrounds.Add, "Ctrl+B"); // the panel has the button
         Command(null, "Map", "Block where there is no ground", NoOpenMap, window.Edits.BlockHoles, "Ctrl+K");
+        var makePreset = acts.Add(window.MakePresetButton, "Map", "Make preset", NoClient,
+            () => window.Commands.Run(window.Presets.Make), "Ctrl+Shift+K", inText: true);
+        acts.Add(null, "Map", "Auto-find kits", NoClient, () => window.Commands.Run(window.Presets.AutoFind),
+            "Ctrl+Alt+K", inText: true);
+        MakeScene = acts.Add(window.MakeSceneButton, "Map", "Make scene", window.Extras.WhyNotMakeScene,
+            () => window.Commands.Run(window.Extras.MakeScene), "Ctrl+Shift+L", inText: true);
+        ServerSpawns = acts.Add(null, "Map", "Server spawns", NoOpenMap,
+            () => window.Commands.Run(() => window.Extras.OpenServerPlanner()), "Ctrl+Shift+M", inText: true);
+        JumpReach = acts.Add(window.MoveJump, "View", "Jump reachability", NoMap, () => window.Extras.ToggleJumpReach(), "Ctrl+J",
+            inText: true, isOn: () => window.Extras.HasJumpOverlay);
         acts.Add(null, "Help", "Guide", () => null, () => window.Hint(GuidePage.Open()), "F1", inText: true);
         Command(null, "Help", "About", Busy, () => new AboutDialog().ShowDialog(window), "Shift+F1");
+        return makePreset;
     }
 
     /// <summary>Its entry in the menu opens and closes the panel like those of the others; the key goes into it.</summary>
@@ -190,6 +232,7 @@ internal sealed class WindowActs
     private IEnumerable<Act> OnlyInMenus() =>
     [
         new("File", "Recent clients", () => Recent().Any() ? null : "", () => { }, []) { Inside = Recent },
+        new("File", "Recent projects", () => RecentProjects().Any() ? NoClient() : "", () => { }, []) { Inside = RecentProjects },
         new("File", "Exit", () => null, window.Close, []),
         new("Window", "Reset workspace", () => null, () =>
         {
@@ -203,12 +246,18 @@ internal sealed class WindowActs
         }),
         .. window.LayerPanel.Acts().Select(a => a with { WhyNot = () => NoOpenMap() ?? a.WhyNot() }),
         new("Map", "Take map's water", () => NoOpenMap() ?? window.Waters.WhyNotTake(), () => window.Commands.Run(window.Waters.Take), []),
+        new("Map", "Import presets", Busy, () => window.Commands.Run(window.Presets.Import), []),
+        new("Map", "Export presets", () => Busy() ?? (window.Presets.All.Count > 0 ? null : "No presets yet"),
+            () => window.Commands.Run(() => window.Presets.Export()), []),
     ];
 
     private IEnumerable<Act> Recent() => window.Clients.Before.Select(folder => new Act("File", folder, NoOther,
         () => window.Commands.Run(() => window.Clients.OpenFolder(folder), evenLoading: true), []));
 
-    private void AddView()
+    private IEnumerable<Act> RecentProjects() => window.Projects.Before.Select(file => new Act("File", file, NoClient,
+        () => window.Commands.Run(() => window.Projects.OpenPath(file)), []));
+
+    private Act AddView()
     {
         var view = window.View;
         acts.Tie(window.MoveWhole, Zooming(window.WholeButton, "Whole map", view.ShowWhole, "Home"));
@@ -216,11 +265,13 @@ internal sealed class WindowActs
             () => view.CenterOn(view.Middle.X, view.Middle.Y, 1), "Ctrl+D0 Ctrl+NumPad0"));
         Zooming(window.Zooms.Out, "Zoom out", () => view.ZoomAtMiddle(0.8), "OemMinus Subtract Ctrl+OemMinus Ctrl+Subtract Shift+OemMinus");
         Zooming(window.Zooms.In, "Zoom in", () => view.ZoomAtMiddle(1.25), "OemPlus Add Ctrl+OemPlus Ctrl+Add Shift+OemPlus");
-        acts.Add(window.GoBox, "Map", "Go to a cell", NoMap, () =>
+        acts.Add(window.GoBox, "View", "Go to a cell", NoMap, () =>
         {
             window.GoBox.Focus();
             window.GoBox.SelectAll();
         }, "Ctrl+G", inText: true);
+        var copyCell = acts.Add(null, "Edit", "Copy cell", NoMap,
+            () => window.Edits.CopyCell(window.View.Mouse ?? window.View.Middle), "Ctrl+Shift+C");
         acts.Add(window.Maps.Search, "Edit", "Find", () => window.Client is null ? "No client folder open" : null, () =>
         {
             var panel = window.Workspaces.ToFindIn(window.Open?.Tools.Kind);
@@ -243,15 +294,31 @@ internal sealed class WindowActs
             [MapLayers.Exits] = "D6", [MapLayers.Effects] = "D7", [MapLayers.Sounds] = "D8",
         };
         foreach (var (eye, layer) in window.LayerPanel.Eyes)
-            Layer(eye, (string)eye.Content!, layer, keys[layer]);
+        {
+            var act = Layer(eye, (string)eye.Content!, layer, keys[layer]);
+            if (layer == MapLayers.Grid)
+                acts.Tie(window.MoveGrid, act);
+        }
         Layer(null, "Backgrounds", MapLayers.Backgrounds, "D1");
-        Switch(null, "Animate", () => view.Moving = !view.Moving, "D5", () => view.Moving);
+        Switch(window.AnimateButton, "Animate", () =>
+        {
+            view.Moving = !view.Moving;
+            if (view.Moving && window.Open?.State.Objects.Any(p => p.Thing is EffectObject) == true)
+                window.Layers.Show(MapLayers.Effects);
+            window.UpdateActs();
+        }, "D5", () => view.Moving);
+        Switch(window.SoundButton, "Play sounds", window.Sounds.Toggle, "D9", () => window.Sounds.Playing);
+        return copyCell;
 
         Act Zooming(Control control, string name, Action action, string keys) =>
             acts.Add(control, "View", name, NoMap, action, keys, inDrag: true, notInLists: true);
-        void Layer(CheckBox? eye, string name, MapLayers layer, string key) =>
-            Switch(eye, name, () => window.Layers.Switch(layer), key, () => window.Layers.On.HasFlag(layer));
-        void Switch(CheckBox? eye, string name, Action action, string key, Func<bool> isOn) =>
-            acts.Add(eye, "View", name, () => null, action, "Shift+" + key, isOn: isOn);
+        Act Layer(CheckBox? eye, string name, MapLayers layer, string key) =>
+            Switch(eye, name, () =>
+            {
+                window.Layers.Switch(layer);
+                window.UpdateActs();
+            }, key, () => window.Layers.On.HasFlag(layer));
+        Act Switch(Control? control, string name, Action action, string key, Func<bool> isOn) =>
+            acts.Add(control, "View", name, () => null, action, "Shift+" + key, isOn: isOn);
     }
 }

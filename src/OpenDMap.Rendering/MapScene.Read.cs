@@ -14,6 +14,9 @@ public sealed partial class MapScene
     {
         public readonly ConcurrentDictionary<string, SceneFile> Scenes = new();
         public readonly ConcurrentDictionary<string, Look> Grounds = new();
+        public readonly ConcurrentDictionary<string, C3File?> C3s = new();
+        public readonly ConcurrentDictionary<string, ResolvedEffect?> Effects = new(StringComparer.OrdinalIgnoreCase);
+        public EffectTable? EffectTable;
         public GroundPixels? Pixels;
     }
 
@@ -164,5 +167,36 @@ public sealed partial class MapScene
         }
         lost?.Invoke(problem, scene.X, scene.Y, NameOf(path));
         return null;
+    }
+
+    public ResolvedEffect? ResolveEffect(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+        string trimmed = name.Trim();
+        if (known.Effects.TryGetValue(trimmed, out var cached))
+            return cached;
+        var table = known.EffectTable ??= EffectTable.Read(ReadSafe);
+        var resolved = EffectPainter.Resolve(trimmed, table, files, ReadC3);
+        known.Effects[trimmed] = resolved;
+        return resolved;
+
+        byte[]? ReadSafe(string path)
+        {
+            try
+            {
+                return files.Read(path);
+            }
+            catch (Exception e) when (FileProblems.Is(e))
+            {
+                return null;
+            }
+        }
+
+        C3File? ReadC3(string path) => known.C3s.GetOrAdd(GameText.PathKey(path), _ =>
+        {
+            byte[]? bytes = ReadSafe(path);
+            return bytes is null ? null : C3File.TryRead(bytes, Path.GetFileName(path));
+        });
     }
 }

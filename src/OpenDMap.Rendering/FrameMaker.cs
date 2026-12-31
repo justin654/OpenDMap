@@ -10,7 +10,8 @@ namespace OpenDMap.Rendering;
 /// </summary>
 public sealed record MapFrame(MapScene Scene, CellGrid Cells, ImmutableArray<Placed> Exits, GroundPaint? Paint,
     ImmutableHashSet<int> Selection, ToolPreview Preview,
-    ImmutableArray<Sprite> Ghosts);
+    ImmutableArray<Sprite> Ghosts, ImmutableArray<PlacedEffect> GhostEffects = default,
+    SymmetryMode Symmetry = SymmetryMode.Off, JumpReachResult? JumpReach = null);
 
 /// <summary>
 /// The scene comes a moment after an edit; until then the ghosts of a drop are held, so that the thing doesn't jump back. For the UI
@@ -49,7 +50,8 @@ public sealed class FrameMaker(MapScene first)
         // right after the drop the tool may still show the same ghosts
         var shown = held.Ghosts.IsEmpty ? preview
             : Together(ReferenceEquals(preview, dropped) ? preview with { Ghosts = [] } : preview, held);
-        return new(Scene, state.Cells, state.Exits, state.Paint, selection, shown, Scene.SpritesFor(shown.Ghosts));
+        return new(Scene, state.Cells, state.Exits, state.Paint, selection, shown, Scene.SpritesFor(shown.Ghosts),
+            Scene.EffectsFor(shown.Ghosts));
     }
 
     /// <summary>One of the ghosts is on the map now. While the next thing hovers over the map an undo or Delete drops nothing.</summary>

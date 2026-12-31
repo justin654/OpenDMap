@@ -11,11 +11,12 @@ namespace OpenDMap.App;
 /// <summary>What the client and the map have to offer, as pictures to search in and to choose from.</summary>
 internal abstract class BrowserPanel<T> : UserControl where T : class
 {
-    protected const string All = "All", InMap = "In this map", OwnGroup = "Own", RecentGroup = "Recent";
+    protected const string All = "All", InMap = "In this map", OwnGroup = "Own", PresetsGroup = "Presets", RecentGroup = "Recent";
     /// <summary>In a panel narrower than this there is no room for the groups beside the pictures.</summary>
     private const double Narrow = 420, GroupsWidth = 172;
 
     private readonly GroupPicker groups = new();
+    private readonly ContentControl headerSlot = new() { IsVisible = false };
     private readonly TileGrid grid;
     private readonly TextBlock note = new() { Classes = { "dim" }, TextWrapping = TextWrapping.Wrap, Margin = new(12, 8, 12, 0) };
     private (T Thing, string Part)[] shown = [];
@@ -108,6 +109,8 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     protected abstract void Choose(T thing);
     protected abstract OwnThing? OwnOf(T thing);
     protected abstract string? WhyNotDelete(OwnThing thing);
+    /// <summary>Optional toolbar shown above the items for specific groups (such as Presets).</summary>
+    protected virtual Control? GroupHeader => null;
     /// <summary>The first that was found and isn't there always.</summary>
     protected virtual int FirstFound => 0;
 
@@ -151,6 +154,9 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
         }
         bool same = found.SequenceEqual(shown);
         shown = found;
+        var customHead = GroupHeader;
+        headerSlot.Content = customHead;
+        headerSlot.IsVisible = customHead is not null;
         note.Text = NoteFor(found.Length);
         note.IsVisible = note.Text is not null;
         if (!same || again)
@@ -212,14 +218,14 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     {
         var parts = new Grid
         {
-            ColumnDefinitions = new("Auto,Auto,*"), RowDefinitions = new("Auto,Auto,*"),
-            Children = { groups.List, line, groups.Choice, note, grid },
+            ColumnDefinitions = new("Auto,Auto,*"), RowDefinitions = new("Auto,Auto,Auto,*"),
+            Children = { groups.List, line, groups.Choice, headerSlot, note, grid },
         };
         groups.List.Width = GroupsWidth;
-        Grid.SetRowSpan(groups.List, 3);
-        Grid.SetRowSpan(line, 3);
+        Grid.SetRowSpan(groups.List, 4);
+        Grid.SetRowSpan(line, 4);
         Grid.SetColumn(line, 1);
-        foreach (var (row, part) in ((Control[])[groups.Choice, note, grid]).Index())
+        foreach (var (row, part) in ((Control[])[groups.Choice, headerSlot, note, grid]).Index())
         {
             Grid.SetColumn(part, 2);
             Grid.SetRow(part, row);
@@ -241,9 +247,13 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
 
     private bool ShowMenu(Control at, int number)
     {
+        if (ShowCustomMenu(at, shown[number].Thing))
+            return true;
         if (OwnOf(shown[number].Thing) is not { } own)
             return false;
         ImportButton.ShowMenu(at, WhyNotDelete(own), () => DeleteWanted?.Invoke(own));
         return true;
     }
+
+    protected virtual bool ShowCustomMenu(Control at, T thing) => false;
 }

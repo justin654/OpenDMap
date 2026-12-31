@@ -2,7 +2,7 @@ using OpenDMap.Formats;
 
 namespace OpenDMap.Editing;
 
-internal static class UserFiles
+public static class UserFiles
 {
     /// <summary>
     /// Whole or not at all: written beside its place as .tmp, read back, and only then renamed over the old one. The .tmp stays open until
@@ -39,6 +39,21 @@ internal static class UserFiles
             file.Dispose();
             if (!moved)
                 TryDelete(temporary);
+        }
+    }
+
+    /// <summary>Atomically writes <paramref name="data"/> to <paramref name="path"/>, translating any OS disk/lock error into a clear <see cref="GameFileException"/>.</summary>
+    public static void SaveAtomic(string path, ReadOnlySpan<byte> data)
+    {
+        try
+        {
+            if (Path.GetDirectoryName(path) is { Length: > 0 } dir)
+                Directory.CreateDirectory(dir);
+            Replace(path, data);
+        }
+        catch (Exception e) when (FileProblems.OnDisk(e) || e is ArgumentException or NotSupportedException)
+        {
+            throw new GameFileException($"{Path.GetFileName(path)} could not be saved: {Why(e)}.");
         }
     }
 

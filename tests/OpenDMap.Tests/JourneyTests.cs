@@ -64,7 +64,7 @@ public sealed class JourneyTests : JourneyTestBase
     /// <summary>The check knows the exit that can't be reached any more, a click leads there, and once it is free all is well.</summary>
     private static async Task FreeTheExit(WindowFixture b, Shots shots)
     {
-        b.Press("CheckButton");
+        await b.Menu("Check");
         var check = await b.Dialog<CheckDialog>();
         await Until(() => Read(check).Contains("This exit is on a blocked cell."), "the check");
         check.UpdateLayout();
@@ -107,7 +107,7 @@ public sealed class JourneyTests : JourneyTestBase
         b.Drag(b.At(1, 3), b.At(6, 3));
         shots.Take("blocked");
         b.Pickers.SavePlace = In("work.odmap");
-        b.Press("SaveButton");
+        await b.Menu("Save");
         await b.Ready();
         Assert.Equal("plain - OpenDMap", b.Window.Title);
         await FreeTheExit(b, shots);

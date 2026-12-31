@@ -324,8 +324,8 @@ public sealed class ClickTests
     public Task A_map_is_made_checked_and_installed() => On("mud", async (b, mouse, _) =>
     {
         b.Block(5);
-        mouse.Press("CheckButton");
-        mouse.Took(1, "check");
+        await mouse.Menu("Check");
+        mouse.Took(2, "check");
         (await b.Dialog<CheckDialog>()).Close();
         mouse.Press("InstallButton");
         await mouse.In(await b.Dialog<InstallDialog>(), "Install");

@@ -21,6 +21,7 @@ internal sealed class BrowserTools : Panel
         ToolTip.SetTip(Size, "Picture size");
         others = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new(8, 0, 0, 0),
             Children = { less, Size, more, Import } };
+        MapPicker.WithClear(Search);
         Children.AddRange([Search, others]);
     }
 

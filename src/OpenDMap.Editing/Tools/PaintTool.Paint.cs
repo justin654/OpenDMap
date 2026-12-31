@@ -19,7 +19,10 @@ public sealed partial class PaintTool
         }
     }
 
-    private sealed record Stroke(Canvas On, PaintStroke? Land, PaintStroke? Water, EditGroup Edits, OwnThing? Own);
+    private sealed record Stroke(Canvas On, PaintStroke? Land, PaintStroke? Water, EditGroup Edits, OwnThing? Own)
+    {
+        public (double X, double Y)[]? LastMirrored { get; set; }
+    }
 
     /// <summary>Land on corners has no squares, and then what it does to the water has none either.</summary>
     private bool SquaresOn(Canvas on) => Squares && !on.OnCorners;
@@ -56,9 +59,33 @@ public sealed partial class PaintTool
     {
         var now = stroke!;
         last = to;
-        var paint = now.Land?.To(to.X, to.Y) ?? now.On.Paint;
-        if (now.Water is { } water)
-            paint = WaterEdits.With(paint, water.To(to.X, to.Y));
+        GroundPaint paint;
+        if (Symmetry == SymmetryMode.Off)
+        {
+            paint = now.Land?.To(to.X, to.Y) ?? now.On.Paint;
+            if (now.Water is { } water)
+                paint = WaterEdits.With(paint, water.To(to.X, to.Y));
+        }
+        else
+        {
+            var place = Ground!.Place;
+            var worldMirrors = Editing.Symmetry.WorldPixels(Symmetry, Editor.State.Places, to.X + place.Left, to.Y + place.Top);
+            var cur = Array.ConvertAll(worldMirrors, p => (X: p.X - place.Left, Y: p.Y - place.Top));
+            var prev = now.LastMirrored is { Length: var len } && len == cur.Length ? now.LastMirrored : cur;
+            now.LastMirrored = cur;
+
+            paint = now.On.Paint;
+            if (now.Land is { } land)
+                for (int i = 0; i < cur.Length; i++)
+                    paint = land.Segment(prev[i], cur[i]);
+            if (now.Water is { } water)
+            {
+                GroundPaint wp = now.On.Water!;
+                for (int i = 0; i < cur.Length; i++)
+                    wp = water.Segment(prev[i], cur[i]);
+                paint = WaterEdits.With(paint, wp);
+            }
+        }
         // that its source is in the list now is no edit
         if (!ReferenceEquals(paint, now.On.Paint))
             now.Edits.Apply(s => SetPaint(s, paint, now.Own));
@@ -121,9 +148,14 @@ public sealed partial class PaintTool
         var on = CanvasFor(source);
         // the work may run while the tool gets other values
         var (pixels, places, soft, strength, squares) = (Pixels!, Editor.State.Places, Soft, Strength, SquaresOn(on));
+        var areas = Editing.Symmetry.Areas(Symmetry, places, area);
         KeepMoved(start);
         Run(NameOf("Area", source), source, on.Paint, stop => on.Change((paint, number, corners) =>
-            PaintEdits.Area(paint, pixels, places, area, number, soft, strength, corners, stop, squares)));
+        {
+            foreach (var rect in areas)
+                paint = PaintEdits.Area(paint, pixels, places, rect, number, soft, strength, corners, stop, squares);
+            return paint;
+        }));
     }
 
     private void Fill()

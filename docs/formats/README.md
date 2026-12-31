@@ -8,6 +8,7 @@ One page for each kind of file, in our own words. The code is written from these
 | [pul.md](pul.md) | `.pul`: ground made of numbered pieces |
 | [pux.md](pux.md) | `.pux`: painted ground |
 | [scene.md](scene.md) | `.scene`: a building or bridge |
+| [c3.md](c3.md) | `.c3` and `ini/3DEffect`: 3D map effects and particles |
 | [gamemap.md](gamemap.md) | `GameMap.dat` / `.json`: the list of maps |
 | [tables.md](tables.md) | `.ani` / `.json`: the tables that give names to pictures |
 | [packages.md](packages.md) | `.wdf`, `.tpi` with `.tpd` |

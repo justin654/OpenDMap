@@ -46,6 +46,13 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
     {
         var from = last ?? (x, y);
         last = (x, y);
+        return Segment(from, (x, y));
+    }
+
+    /// <summary>Paints one explicit segment without altering <see cref="last"/>, allowing mirrored multi-cursor strokes on one mask.</summary>
+    public GroundPaint Segment((double X, double Y) from, (double X, double Y) to)
+    {
+        var (x, y) = to;
         if (onCorners)
         {
             var corners = CornerPaint.Under(pixels.Base, from, x, y, widthPixels).Select(c => c.X + c.Y * before.CornerColumns);

@@ -27,6 +27,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
     /// <summary>As <see cref="WaterCells.Pack"/> makes it. Null without water.</summary>
     public byte[]? Flooded { get; init; }
     public ImmutableArray<OwnThing> Own { get; init; } = [];
+    public ImmutableArray<ServerSpawn> Spawns { get; init; } = [];
 
     /// <summary>What this version doesn't know is kept when saving.</summary>
     public ImmutableDictionary<string, byte[]> UnknownEntries { get; init; } = ImmutableDictionary<string, byte[]>.Empty;
@@ -62,6 +63,8 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
         AddPaint(PaintFolder, Paint);
         AddPaint(WaterFolder, Paint?.Water);
         Add(FloodedPath, Flooded);
+        if (!Spawns.IsEmpty)
+            Add("server.json", JsonSerializer.SerializeToUtf8Bytes(Spawns, Options));
         foreach (var (path, data) in Files)
             Add("files/" + path, data);
         foreach (var (path, data) in UnknownEntries)
@@ -140,6 +143,15 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
                     : throw Wrong($"it brings {path[6..]}, which doesn't belong to its map"), Take(path)!);
             GroundPaint? paint = TakePaint(PaintFolder, isWater: false), water = TakePaint(WaterFolder, isWater: true);
             byte[]? flooded = Take(FloodedPath);
+            byte[]? spawnsJson = Take("server.json");
+            ImmutableArray<ServerSpawn> spawns = [];
+            if (spawnsJson is not null)
+            {
+                var rawSpawns = JsonSerializer.Deserialize<ServerSpawn?[]>(spawnsJson, ServerExporter.JsonOpts) ?? [];
+                if (rawSpawns.Length > 50_000)
+                    throw Damaged();
+                spawns = [.. rawSpawns.OfType<ServerSpawn>().Select(s => s.Sanitize())];
+            }
             if (water is null ? flooded is not null : water.Under != paint?.Under)
                 throw Damaged();
             if (water is not null)
@@ -148,7 +160,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
                 throw Damaged();
             return new(info, map, otherData, original, originalOther, files.ToImmutable())
             {
-                Paint = paint, Flooded = flooded, Own = [.. head.Own ?? []],
+                Paint = paint, Flooded = flooded, Own = [.. head.Own ?? []], Spawns = spawns,
                 UnknownEntries = entries.ToImmutableDictionary(), UnknownFields = head.Unknown,
             };
 
@@ -252,4 +264,21 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
 
     public static byte[] Load(string path) => new FileInfo(path).Length <= MaxTotal ? File.ReadAllBytes(path)
         : throw new GameFileException($"{Path.GetFileName(path)} can't be opened: it is too large.");
+
+    public static ProjectInfo? TryInfo(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
+            if (zip.GetEntry("project.json") is not { Length: >= 0 and <= 1 << 20 } entry)
+                return null;
+            long total = 0;
+            return HeadIn(Read(entry, ref total, what => new(what), default), what => new(what)).Info;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }
