@@ -1,6 +1,6 @@
 # Contributing
 
-**No game files.** No file from a client and no picture made from one goes into this repository, not even into a test. The tests make
+**No game files.** No file from a client goes into this repository, not even into a test. The tests make
 their own small clients (`TinyClient.cs`).
 
 **Only your own code.** Nothing from leaked sources, and nothing from other editors unless its license fits the GPL v3. The pages
