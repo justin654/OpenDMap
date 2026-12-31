@@ -1,43 +1,46 @@
 # OpenDMap
 
-A free, open source map editor for Conquer Online clients. It works on your own PC: no account, no internet.
+A free, open source map editor for Conquer Online clients. It runs locally on your PC—no account, no internet, and no game files included in this repository.
 
-![OpenDMap main workspace showing a map canvas, Small map, Properties, Layers, and Library panels](docs/images/editor.png)
-
-- **Paint the ground** with the client's textures or your own pictures, refine edges with a soft **Erase** brush, copy pieces of ground from one map to another, and make holes.
-- **Paint water** with soft shores, make water of what is painted into a map, and change its colour.
-- **Autotile walls, fences and floors** (`Line`, `Path`, `Room`) with sub-cell pixel stitching, auto-discover kits and multi-slice prefabs from client assets, and scatter multi-prop foliage families in one click.
-- **Place, transform, move and delete** pictures, walkable `.scene` bridges/buildings, looping 3D `.c3` effects (with live library thumbnails), spatial `.wav` sounds and exits—including horizontal/vertical flip, 90° rotate, and arbitrary scale/rotation (`Ctrl+T`).
-- **Arena symmetry & Conquer 16-cell jump checker:** live 2-way / 4-way / 180° mirror mode, plus walk vs. 16-cell jump leak visualization.
-- **Server planner & in-game radar:** plan NPCs, monster generator zones and portal targets with MySQL SQL / JSON / CSV export, and generate in-game `ani/MiniMap` `.dds` radars on install or export.
-- **Check, install and put back.** Or export the files, or only the one a server needs.
-
-![OpenDMap autotile kit builder with live isometric room preview and piece picker](docs/images/kit-builder.png)
-*Visual autotile kit and prefab builder (`Ctrl+Shift+K`, or right-click any wall/fence in the library → Auto-make kit…).*
-
-Your client stays as it is until you press Install. The old files are kept in a folder `OpenDMap` inside the client and can be put back.
-
-You need your own Conquer client. This project contains no game files.
+Your client stays untouched until you press **Install**. Replaced files are backed up inside `OpenDMap/` in your client folder and can be restored in one click.
 
 ## Download
 
-Download the latest `OpenDMap-*-win-x64.zip` from the **Releases** page, extract it anywhere, and run `OpenDMap.exe`. No `.NET` runtime installation is required.
+Grab the latest `OpenDMap-*-win-x64.zip` from [**Releases**](../../releases), extract it anywhere, and run `OpenDMap.exe` (self-contained; no `.NET` install needed).
 
-> **Note on Windows SmartScreen:** Release binaries are not code-signed yet. If Windows shows *"Windows protected your PC"* on first
-> start, click **More info** and **Run anyway**.
+> **Windows SmartScreen:** Builds are not code-signed yet. If Windows shows *"Windows protected your PC"* on first launch, click **More info** → **Run anyway**.
+
+<p align="center">
+  <img src="docs/images/editor.png" width="820" alt="OpenDMap workspace showing Jade Moon Sanctuary, Small map, Properties, Layers, and Library" />
+</p>
+
+## Features
+
+- **Ground & water painting:** Paint with client textures or custom images, feather edges with a soft **Erase** brush, paint animated water with soft shores, or stamp regions across maps.
+- **Autotile walls, fences & floors:** Draw `Line`, `Path`, and `Room` enclosures with sub-cell pixel stitching, auto-discover kits from client assets (`Ctrl+Alt+K`), and scatter foliage families in one click.
+- **Objects & Free Transform:** Place, flip, rotate, and scale (`Ctrl+T`) 2D sprites, walkable `.scene` bridges/buildings, looping 3D `.c3` effects (with live library thumbnails), spatial `.wav` audio, and exits.
+- **PvP symmetry & 16-cell jump audit:** Live 2-way, 4-way, and 180° mirror editing (`Ctrl+Shift+Y`) plus Conquer 16-cell jump reachability & wall-leak checking (`Ctrl+J`).
+- **Server planner & minimap radar:** Place NPCs, monster generator zones, and portals with MySQL SQL / JSON / CSV export (`Ctrl+Shift+M`), and generate `ani/MiniMap` `.dds` radars on install or export.
+- **Safe install & export:** Validate maps (`F8`), install with automatic rollback backups, or export standalone client packages and server `.DMap` files.
+
+<p align="center">
+  <img src="docs/images/kit-builder.png" width="580" alt="OpenDMap visual autotile kit builder" /><br />
+  <sub><em>Visual autotile kit &amp; prefab builder (<code>Ctrl+Shift+K</code>, or right-click any wall/fence in Library → Auto-make kit…)</em></sub>
+</p>
 
 ## Using it
 
-Open a client folder (the one with `Conquer.exe`), then pick a map by its name or number—or drop a client folder or `.odmap`
-project file onto the window. The [guide](docs/guide.md) goes task by task; in the program it is on F1.
+Open a client folder (the one with `Conquer.exe`), then pick a map by name or ID—or drag a client folder or `.odmap` project file onto the window. Press `F1` in the app (or read [docs/guide.md](docs/guide.md)) for the step-by-step guide.
 
-`OpenDMap <client folder> [map]` opens a map right away, and `OpenDMap <project.odmap>` opens a saved project. This saves a picture of
-a map from the command line, with what is in brackets if you like:
+Command-line shortcuts:
 
-    OpenDMap --picture <client folder> <map> <out.png> [width height [x y zoom]] [layers]
+```text
+OpenDMap <client folder> [map]
+OpenDMap <project.odmap>
+OpenDMap --picture <client folder> <map> <out.png> [width height [x y zoom]] [layers]
+```
 
-Without x and y, in pixels of the ground, it shows the whole map. Layers are Blocked, Heights, GroundTypes, Exits, Effects, Sounds and
-Grid.
+*(For `--picture`, omitting `x y` renders the whole map. Optional layers: `Blocked`, `Heights`, `GroundTypes`, `Exits`, `Effects`, `Sounds`, `Grid`.)*
 
 ## Quick shortcuts
 
@@ -53,41 +56,34 @@ Grid.
 | Animate 3D effects, Play ambient sounds | `Shift+5`, `Shift+9` |
 | Full keyboard reference & guide | `F1` ([docs/guide.md](docs/guide.md)) |
 
-## What was tried
+## Compatibility & limits
 
-| Client | Files | In the game |
+| Client | Files | In-game |
 |---|---|---|
-| 5517 | read and written | **not tried** |
-| 7878 | read and written | **not tried** |
-| 5016 | maps read | **not tried** |
+| 5517 | read and written | not tried yet |
+| 7878 | read and written | not tried yet |
+| 5016 | maps read | not tried yet |
 
-"Read and written" means: every map of these clients opens, and the files we write are read back the same. Whether the original
-programs show them the same is still open. If you try it, please tell what you saw.
+*"Read and written"* means every map in these clients opens cleanly and round-trips back identically. Tested on Windows; Linux and macOS builds are packaged by CI but untested.
 
-The program itself was tried on Windows. The builds for Linux and Mac were never started.
-
-## Limits
-
-- A new map has 8 to 2028 cells a side.
-- An own object is at most 1024 pixels wide and high, and has at most 16 pictures.
-- A piece of ground to copy is at most 100 cells wide and high.
-- Map title text for a new number and portal destinations are configured on the server (`Server spawns…` exports SQL/JSON/CSV templates; `Install…` and `Export…` can generate the client's `ani/MiniMap` radar).
-- 3D effects and sounds can be previewed and placed, while custom `.scene` bridges and buildings can be compiled from map pictures and cells.
+- New maps support `8` to `2028` cells per side; ground stamps copy up to `100 × 100` cells.
+- Custom imported sprites support up to `1024 × 1024` px and up to `16` animation frames.
+- Map title strings and portal destinations live on the server (`Server spawns…` exports ready-to-run SQL/JSON/CSV templates).
 
 ## Building
 
-Needs the .NET 10 SDK or later.
+Requires the .NET 10 SDK or later:
 
-    dotnet run --project src/OpenDMap.App
-    dotnet test --project tests/OpenDMap.Tests
-    sh scripts/release.sh win-x64
+```sh
+dotnet run --project src/OpenDMap.App
+dotnet test --project tests/OpenDMap.Tests
+sh scripts/release.sh win-x64
+```
 
-The last one makes a folder and a ZIP file in `artifacts/release` that run without .NET. More in [CONTRIBUTING.md](CONTRIBUTING.md); the
-file formats are described in [docs/formats](docs/formats/README.md).
+`scripts/release.sh` produces a self-contained folder and `.zip` in `artifacts/release`. See [CONTRIBUTING.md](CONTRIBUTING.md) for contributor guidelines and [docs/formats](docs/formats/README.md) for file format specifications.
 
 ## License
 
-[GPL v3 or later](LICENSE). The libraries it uses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Conquer Online belongs to
-its owners; this project has nothing to do with them.
+[GPL v3 or later](LICENSE). Third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Conquer Online belongs to its respective owners; this project is not affiliated with them.
 
 Built with the help of AI coding tools to keep Conquer Online map editing free and open source for the community.
