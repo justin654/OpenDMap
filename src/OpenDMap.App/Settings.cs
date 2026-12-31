@@ -51,6 +51,10 @@ public sealed class Settings
     public int PaintTolerance { get; set; } = 20;
     public bool PaintFine { get; set; }
     public bool PaintSquares { get; set; }
+    public int PaintEdgeSize { get; set; } = 2;
+    public bool PaintEdgeHard { get; set; } = true;
+    public bool PaintEdgeOrganic { get; set; } = true;
+    public CliffStyle PaintCliffStyle { get; set; } = CliffStyle.Rocky;
     public bool WaterBlocks { get; set; } = true;
     public bool StampGround { get; set; } = true;
     public bool StampCells { get; set; } = true;
@@ -87,6 +91,7 @@ public sealed class Settings
         Shape = Known(Shape);
         Mode = Known(Mode);
         PaintShape = Known(PaintShape);
+        PaintCliffStyle = Known(PaintCliffStyle);
         KitShape = Known(KitShape);
         Layers |= MapLayers.Water; // older files don't have it, and at the start all water is shown
 

@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.VisualTree;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
@@ -30,8 +32,23 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
 
     /// <summary>Null is the original.</summary>
     public event Action<PaintSource?>? Chosen;
+    /// <summary>Optional outer border / shoreline texture chosen via Shift+Click or context menu.</summary>
+    public event Action<PaintSource?>? EdgeChosen;
     /// <summary>An own picture, for Stamp.</summary>
     public event Action<OwnThing>? PictureChosen;
+
+    /// <summary>Currently active brush edge / water shore texture, if any.</summary>
+    public PaintSource? Edge
+    {
+        get;
+        set
+        {
+            if (Equals(field, value))
+                return;
+            field = value;
+            Mark();
+        }
+    }
 
     /// <summary>Null while they are looked for.</summary>
     public TextureLibrary? Textures
@@ -232,5 +249,94 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
         var used = TextureLibrary.PaintedWith(map.Paint).Select(p => (p.Source.Kind, KeyOf(p.Source.Paths))).ToHashSet();
         return own.Where(e => used.Contains((e.Source!.Kind, KeyOf(e.Source.Paths))))
             .Concat((Textures?.On(map, Ground) ?? []).Select(i => known[KeyOf(i.Paths)]));
+    }
+
+    public IReadOnlyList<TextureEntry> EdgeCandidates(string filter = "", int max = 32)
+    {
+        var pool = UsedLast()
+            .Concat(OnMap())
+            .Concat(own.Where(e => e.Source is { Kind: PaintKind.Texture }))
+            .Concat(all)
+            .Where(e => e.Source is { Kind: PaintKind.Texture })
+            .DistinctBy(e => KeyOf(e.Source!.Paths));
+        if (!string.IsNullOrWhiteSpace(filter))
+            pool = pool.Where(e => e.Item is { } item ? TextureLibrary.Has(item, filter) : HasWords(e.Name, filter));
+        return [.. pool.Take(max)];
+    }
+
+    protected override bool ShiftChoose(TextureEntry entry)
+    {
+        if (EdgeChosen is null)
+            return false;
+        if (entry.Source is { Kind: PaintKind.Texture } tex)
+        {
+            EdgeChosen.Invoke(Equals(Edge, tex) ? null : tex);
+            return true;
+        }
+        if (entry == TextureEntry.Empty || entry == TextureEntry.Original)
+        {
+            EdgeChosen.Invoke(null);
+            return true;
+        }
+        return false;
+    }
+
+    protected override bool ShowCustomMenu(Control at, TextureEntry entry)
+    {
+        if (EdgeChosen is null)
+            return false;
+        if (entry.Source is not { Kind: PaintKind.Texture } tex)
+        {
+            if (Edge is not null && (entry == TextureEntry.Empty || entry == TextureEntry.Original))
+            {
+                var clearItem = new MenuItem { Header = "Clear brush edge" };
+                clearItem.Click += (_, _) => EdgeChosen.Invoke(null);
+                var clearOnly = new MenuFlyout { Items = { clearItem } };
+                clearOnly.ShowAt(at, showAtPointer: true);
+                return true;
+            }
+            return false;
+        }
+
+        bool isCurrent = Equals(Edge, tex);
+        var menu = new MenuFlyout();
+        var setEdge = new MenuItem
+        {
+            Header = isCurrent ? "✓ Brush edge / shore (clear)" : "Use as brush edge / shore",
+        };
+        setEdge.Click += (_, _) => EdgeChosen.Invoke(isCurrent ? null : tex);
+        menu.Items.Add(setEdge);
+
+        if (Edge is not null && !isCurrent)
+        {
+            var clearEdge = new MenuItem { Header = "Clear brush edge" };
+            clearEdge.Click += (_, _) => EdgeChosen.Invoke(null);
+            menu.Items.Add(clearEdge);
+        }
+
+        MenuItem? disabledDel = null;
+        if (entry.Own is { } ownThing)
+        {
+            menu.Items.Add(new Separator());
+            string? whyNot = WhyNotDelete(ownThing);
+            var del = new MenuItem { Header = "Delete", IsEnabled = whyNot is null };
+            ToolTip.SetTip(del, whyNot);
+            ToolTip.SetShowOnDisabled(del, true);
+            del.Click += (_, _) => RequestDelete(ownThing);
+            menu.Items.Add(del);
+            if (whyNot is not null)
+                disabledDel = del;
+        }
+
+        menu.Opened += (_, _) =>
+        {
+            if ((disabledDel ?? setEdge).FindAncestorOfType<MenuFlyoutPresenter>() is { } box)
+            {
+                box.Focusable = true;
+                box.Focus();
+            }
+        };
+        menu.ShowAt(at, showAtPointer: true);
+        return true;
     }
 }

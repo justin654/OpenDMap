@@ -405,10 +405,11 @@ public sealed class PaintWindowTests
                 .First(c => c.IsEffectivelyVisible && ToolTip.GetTip(c) as string == "sand");
             var at = square.TranslatePoint(new(10, 10), b.Window)!.Value;
             b.Click(at, MouseButton.Right);
-            await Until(() => b.Entries.Length == 1, "the menu");
-            Assert.Equal(works, b.Entries[0].IsEffectivelyEnabled);
+            await Until(() => b.Entries.Any(e => e.Header as string == "Delete"), "the menu");
+            var del = b.Entry("Delete");
+            Assert.Equal(works, del.IsEffectivelyEnabled);
             if (works)
-                Hand.Click(b.Window, b.Entries[0]);
+                Hand.Click(b.Window, del);
         }
     });
 

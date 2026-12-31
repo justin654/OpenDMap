@@ -16,7 +16,7 @@ Grab the latest `OpenDMap-*-win-x64.zip` from [**Releases**](https://github.com/
 
 ## Features
 
-- **Ground & water painting:** Paint with client textures or custom images, feather edges with a soft **Erase** brush, paint animated water with soft shores, or stamp regions across maps.
+- **Ground, water & 2.5D world cliffs:** Paint with client textures or custom images, wrap strokes in automatic **Edge / Shore** border materials (with shallow-water shelves and extruded 2.5D vertical world cliffs in `Rocky`, `Spire`, `Mesa`, and `Podium` profiles), sample ground/cliff textures from any map (`Alt+Shift+Click`), feather edges with a soft **Erase** brush, or stamp regions across maps.
 - **Autotile walls, fences & floors:** Draw `Line`, `Path`, and `Room` enclosures with sub-cell pixel stitching, auto-discover kits from client assets (`Ctrl+Alt+K`), and scatter foliage families in one click.
 - **Objects & Free Transform:** Place, flip, rotate, and scale (`Ctrl+T`) 2D sprites, walkable `.scene` bridges/buildings, looping 3D `.c3` effects (with live library thumbnails), spatial `.wav` audio, and exits.
 - **PvP symmetry & 16-cell jump audit:** Live 2-way, 4-way, and 180° mirror editing (`Ctrl+Shift+Y`) plus Conquer 16-cell jump reachability & wall-leak checking (`Ctrl+J`).

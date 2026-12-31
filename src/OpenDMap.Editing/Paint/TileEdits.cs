@@ -37,6 +37,29 @@ public static class TileEdits
         return Change(tile, null, all, -1, sources);
     }
 
+    /// <summary>Lays <paramref name="to"/> over a tile without taking any share away from <paramref name="keepSource"/>.</summary>
+    public static PaintTile? PutExcept(PaintTile? tile, int to, ReadOnlySpan<byte> cover, int keepSource)
+    {
+        if (to == keepSource)
+            return tile;
+        if (tile is null)
+            return keepSource < 0 ? null : Put(null, to, cover);
+        return Change(tile, null, cover, to, [], keepSource);
+    }
+
+    /// <summary>
+    /// Lays an outer <paramref name="rimSource"/> border (<paramref name="outerCover"/>) without overwriting existing
+    /// <paramref name="innerSource"/> pixels from earlier strokes, then lays <paramref name="innerSource"/> (<paramref name="innerCover"/>) inside.
+    /// </summary>
+    public static PaintTile? PutWithRim(PaintTile? tile, int innerSource, ReadOnlySpan<byte> innerCover,
+        int rimSource, ReadOnlySpan<byte> outerCover)
+    {
+        if (rimSource < 0 || rimSource == innerSource)
+            return Put(tile, innerSource, innerCover);
+        var withRim = PutExcept(tile, rimSource, outerCover, keepSource: innerSource);
+        return Put(withRim, innerSource, innerCover);
+    }
+
     /// <summary>The share of one source goes over to another and nothing else changes. -1 is the original.</summary>
     public static PaintTile? Replace(PaintTile? tile, int from, int to, ReadOnlySpan<byte> cover)
     {
@@ -54,7 +77,7 @@ public static class TileEdits
     /// <paramref name="several"/>.
     /// </summary>
     private static PaintTile? Change(PaintTile? tile, int? from, ReadOnlySpan<byte> cover, int to,
-        IReadOnlyList<(int Source, byte[] Cover)> several)
+        IReadOnlyList<(int Source, byte[] Cover)> several, int? keepSource = null)
     {
         if (cover.Length != Count)
             throw new ArgumentException($"A tile takes {Count} strengths, not {cover.Length}.");
@@ -65,14 +88,14 @@ public static class TileEdits
         var given = rented.Span;
         given.Clear();
         foreach (int source in shares.Sources)
-            if (from is null ? several.Count > 0 || source != to : source == from)
+            if (source != keepSource && (from is null ? several.Count > 0 || source != to : source == from))
                 Give(shares[source], cover, given);
         if (several.Count == 0)
             TileBytes.Add(shares[to], given);
         else
             Divide(given, cover, [.. several.Select(s => (shares[s.Source], s.Cover))]);
         // what neither gave nor got stays the same object, so undo doesn't count it as new
-        return shares.ToTile(source => from is null || source == from || source == to);
+        return shares.ToTile(source => source != keepSource && (from is null || source == from || source == to));
     }
 
     private sealed class TileShares : IDisposable

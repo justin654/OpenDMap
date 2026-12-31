@@ -29,6 +29,7 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     {
         grid = new(full, number => LookOf(shown[number].Thing), number => IsChosen(shown[number].Thing));
         grid.Chosen += number => Choose(shown[number].Thing);
+        grid.ShiftChosen += number => ShiftChoose(shown[number].Thing);
         grid.Dragged += (number, e) => Dragged?.Invoke(shown[number].Thing, e);
         grid.MenuWanted += ShowMenu;
         grid.ScrollChanged += (_, e) =>
@@ -256,4 +257,6 @@ internal abstract class BrowserPanel<T> : UserControl where T : class
     }
 
     protected virtual bool ShowCustomMenu(Control at, T thing) => false;
+    protected virtual bool ShiftChoose(T thing) => false;
+    protected void RequestDelete(OwnThing own) => DeleteWanted?.Invoke(own);
 }

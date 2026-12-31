@@ -9,17 +9,10 @@ public sealed partial class PaintTool
     /// <summary>
     /// What is painted on, each with the number of the source there: the ground, the water, or both when land goes over the water.
     /// </summary>
-    private sealed record Canvas(GroundPaint Paint, int? Land, GroundPaint? Water, int WaterSource, bool OnCorners)
-    {
-        /// <param name="edit">Gets a paint, the source, and whether that goes on corners.</param>
-        public GroundPaint Change(Func<GroundPaint, int, bool, GroundPaint> edit)
-        {
-            var next = Land is { } land ? edit(Paint, land, OnCorners) : Paint;
-            return Water is null ? next : WaterEdits.With(next, edit(Water, WaterSource, false));
-        }
-    }
+    private sealed record Canvas(GroundPaint Paint, int? Land, GroundPaint? Water, int WaterSource, bool OnCorners,
+        int RimSource = -1, bool ShoreUnderWater = false);
 
-    private sealed record Stroke(Canvas On, PaintStroke? Land, PaintStroke? Water, EditGroup Edits, OwnThing? Own)
+    private sealed record Stroke(Canvas On, PaintStroke? Land, PaintStroke? Water, EditGroup Edits, OwnThing? Own, OwnThing? EdgeOwn)
     {
         public (double X, double Y)[]? LastMirrored { get; set; }
     }
@@ -31,28 +24,70 @@ public sealed partial class PaintTool
     private Canvas CanvasFor(PaintSource? source)
     {
         var paint = Editor.State.Paint ?? GroundPaint.None(Ground!.Stamp);
+        var activeEdge = source is not null && EdgeSource is { Kind: PaintKind.Texture or PaintKind.Ground } es ? es : null;
         if (HasWater)
         {
             var (water, look) = WaterEdits.Of(paint, Source!);
+            if (activeEdge is not null)
+            {
+                (paint, int shoreNum) = PaintEdits.With(paint, activeEdge);
+                return new(paint, shoreNum, water, look, false, RimSource: -1, ShoreUnderWater: true);
+            }
             return new(paint, null, water, source is null ? -1 : look, false);
         }
         (paint, int number) = source is null ? (paint, -1) : PaintEdits.With(paint, source);
-        return new(paint, number, SeesWater ? paint.Water : null, -1, !Fine && CornerPaint.Takes(paint, number));
+        bool onCorners = !Fine && CornerPaint.Takes(paint, number);
+        int rimNum = -1;
+        if (!onCorners && activeEdge is not null && !activeEdge.Equals(source))
+            (paint, rimNum) = PaintEdits.With(paint, activeEdge);
+        return new(paint, number, SeesWater ? paint.Water : null, -1, onCorners, RimSource: rimNum);
     }
 
     private void Begin(ToolPoint at)
     {
         var source = SourceAt(at);
         var on = CanvasFor(source);
-        stroke = new(on, on.Land is { } land ? BrushOn(on.Paint, land, on.OnCorners) : null,
-            on.Water is { } water ? BrushOn(water, on.WaterSource, false) : null, Editor.Begin(NameOf("Paint", source)),
-            source is null ? null : Own);
+        bool hasRim = on.RimSource >= 0 || on.ShoreUnderWater;
+        stroke = new(on,
+            on.Land is { } land ? LandBrushOn(on, land) : null,
+            on.Water is { } water ? WaterBrushOn(on, water) : null,
+            Editor.Begin(NameOf("Paint", source)),
+            source is null ? null : Own,
+            hasRim ? EdgeOwn : null);
         if (at.Shift && LastEnd<(double X, double Y)>() is { } from)
             Draw(from);
         Draw(OnGround(at));
 
-        PaintStroke BrushOn(GroundPaint paint, int number, bool corners) =>
-            new(paint, Pixels!, number, Size * MapGeometry.CellWidth, Soft, Strength, corners, SquaresOn(on));
+        PaintStroke LandBrushOn(Canvas c, int number)
+        {
+            bool use3dCliff = CliffStyle != CliffStyle.Flat;
+            if (c.ShoreUnderWater)
+                return new(c.Paint, Pixels!, number, (Size + 2.4 * EdgeSize) * MapGeometry.CellWidth, EdgeHard ? 0 : Soft, Strength,
+                    false, SquaresOn(c), hardOuter: EdgeHard, organic: EdgeOrganic, hardOnlyOverSky: use3dCliff);
+            double rimPx = c.RimSource >= 0 ? EdgeSize * MapGeometry.CellWidth : 0;
+            bool isCliffHole = number >= 0 && c.Paint.Sources[number].Kind == PaintKind.Empty
+                && (EdgeSource is not null || CliffEdits.ExistingCliffMaterial(c.Paint) is not null);
+            bool useHard = (c.RimSource >= 0 || isCliffHole) && EdgeHard;
+            bool org = (c.RimSource >= 0 || isCliffHole) && EdgeOrganic;
+            return new(c.Paint, Pixels!, number, Size * MapGeometry.CellWidth, Soft, Strength, c.OnCorners, SquaresOn(c),
+                c.RimSource, rimPx, useHard, organic: org, hardOnlyOverSky: c.RimSource >= 0 && use3dCliff);
+        }
+
+        PaintStroke WaterBrushOn(Canvas c, GroundPaint water)
+        {
+            if (c.ShoreUnderWater)
+            {
+                // Natural shallow-water shelf over submerged shore pebbles/sand (reveals riverbed near the bank, dry shore lip outside)
+                double waterWidth = (Size + 0.55 * EdgeSize) * MapGeometry.CellWidth;
+                int shallowSoft = Math.Clamp(Math.Max(Soft, 42), 28, 68);
+                return new(water, Pixels!, c.WaterSource, waterWidth, shallowSoft, Strength, false, SquaresOn(c), organic: EdgeOrganic);
+            }
+            // When painting rimmed land over existing water, displace water out to the outer rim
+            double widthPx = (c.RimSource >= 0 ? Size + 2 * EdgeSize : Size) * MapGeometry.CellWidth;
+            bool crisp = c.RimSource >= 0 && EdgeHard;
+            return new(water, Pixels!, c.WaterSource, widthPx, crisp ? 0 : Soft, Strength, false, SquaresOn(c),
+                hardOuter: crisp, organic: c.RimSource >= 0 && EdgeOrganic);
+        }
     }
 
     private void Draw((double X, double Y) to)
@@ -88,14 +123,41 @@ public sealed partial class PaintTool
         }
         // that its source is in the list now is no edit
         if (!ReferenceEquals(paint, now.On.Paint))
-            now.Edits.Apply(s => SetPaint(s, paint, now.Own));
+        {
+            if (EdgeHard && now.Land?.TouchedBox is { } box && box.Width * (long)box.Height <= 900_000
+                && ShouldExtrudeCliff(now.On))
+            {
+                paint = CliffEdits.ExtrudeOverSky(paint, Pixels!, box, WorldCliffMaterial(now.On, box), EdgeSize, EdgeOrganic, CliffStyle, now.On.Paint);
+            }
+            now.Edits.Apply(s => SetPaint(s, paint, now.Own, now.EdgeOwn));
+        }
     }
+
+    private bool ShouldExtrudeCliff(Canvas c) =>
+        CliffStyle != CliffStyle.Flat
+        && (c.RimSource >= 0 || c.ShoreUnderWater || CliffEdits.ExistingCliffMaterial(c.Paint) is not null);
+
+    /// <summary>Preserves the local island's outer cliff material when painting interior water shores or footpaths near a cliff brink.</summary>
+    private PaintSource? WorldCliffMaterial(Canvas c, PixelRect? nearBox = null) =>
+        c.ShoreUnderWater ? (CliffEdits.ExistingCliffMaterial(c.Paint, nearBox) ?? EdgeSource)
+        : (EdgeSource ?? CliffEdits.ExistingCliffMaterial(c.Paint, nearBox));
 
     private void EndStroke(bool keep)
     {
         if (stroke is not { } ended)
             return;
         stroke = null;
+        if (keep && EdgeHard && ended.Land?.TouchedBox is { } fullBox && Editor.State.Paint is { } curPaint
+            && ShouldExtrudeCliff(ended.On))
+        {
+            // Re-run over the full stroke box from the pre-extruded stroke result so large drags get complete 3D world cliffs
+            var cleanTop = ended.Land.CurrentPaint ?? curPaint;
+            if (ended.Water?.CurrentPaint is { } curWater)
+                cleanTop = WaterEdits.With(cleanTop, curWater);
+            var withCliff = CliffEdits.ExtrudeOverSky(cleanTop, Pixels!, fullBox, WorldCliffMaterial(ended.On, fullBox), EdgeSize, EdgeOrganic, CliffStyle, ended.On.Paint);
+            if (!ReferenceEquals(withCliff, curPaint))
+                ended.Edits.Apply(s => SetPaint(s, withCliff, ended.Own, ended.EdgeOwn));
+        }
         bool tooMany = keep && Editor.State.Paint is { } paint && TooMany(Ground!, ended.On.Paint, paint);
         bool nothing = keep && ended.On is { Land: null, WaterSource: < 0 } && ReferenceEquals(Editor.State, ended.Edits.Before);
         if (!keep || tooMany)
@@ -119,8 +181,14 @@ public sealed partial class PaintTool
         return Pixels!.Water is { } own && own.Look.Equals(Pixels.At(null, x, y)) ? "Take map's water first" : "No painted water here";
     }
 
-    private static MapState SetPaint(MapState s, GroundPaint paint, OwnThing? own) =>
-        PaintEdits.SetPaint(own is null ? s : OwnPictures.Add(s, own), paint);
+    private static MapState SetPaint(MapState s, GroundPaint paint, OwnThing? own, OwnThing? edgeOwn = null)
+    {
+        if (own is not null)
+            s = OwnPictures.Add(s, own);
+        if (edgeOwn is not null && edgeOwn != own)
+            s = OwnPictures.Add(s, edgeOwn);
+        return PaintEdits.SetPaint(s, paint);
+    }
 
     private Func<CancellationToken, GroundColours> ColoursOf(GroundPixels pixels) => Colours ?? (stop => GroundColours.Of(pixels, stop));
 
@@ -148,14 +216,70 @@ public sealed partial class PaintTool
         var on = CanvasFor(source);
         // the work may run while the tool gets other values
         var (pixels, places, soft, strength, squares) = (Pixels!, Editor.State.Places, Soft, Strength, SquaresOn(on));
+        var (edgeCells, edgeHard, edgeOrg, cliffStyle) = (EdgeSize, EdgeHard, EdgeOrganic, CliffStyle);
         var areas = Editing.Symmetry.Areas(Symmetry, places, area);
         KeepMoved(start);
-        Run(NameOf("Area", source), source, on.Paint, stop => on.Change((paint, number, corners) =>
+        Run(NameOf("Area", source), source, on.Paint, stop =>
         {
-            foreach (var rect in areas)
-                paint = PaintEdits.Area(paint, pixels, places, rect, number, soft, strength, corners, stop, squares);
-            return paint;
-        }));
+            var next = on.Paint;
+            if (on.Land is { } land)
+            {
+                foreach (var rect in areas)
+                {
+                    if (on.ShoreUnderWater)
+                    {
+                        var bankRect = new CellRect(rect.Left - edgeCells, rect.Top - edgeCells, rect.Right + edgeCells, rect.Bottom + edgeCells);
+                        next = PaintEdits.Area(next, pixels, places, bankRect, land, edgeHard ? 0 : soft, strength, false, stop, squares,
+                            hardOuter: edgeHard);
+                    }
+                    else
+                    {
+                        int areaRimCells = on.RimSource >= 0 && (!edgeHard || cliffStyle == CliffStyle.Flat) ? edgeCells : 0;
+                        bool areaHard = on.RimSource >= 0 && edgeHard;
+                        next = PaintEdits.Area(next, pixels, places, rect, land, soft, strength, on.OnCorners, stop, squares,
+                            areaRimCells > 0 ? on.RimSource : -1, areaRimCells, areaHard);
+                    }
+                }
+            }
+            if (on.Water is { } water)
+            {
+                foreach (var rect in areas)
+                {
+                    if (on.ShoreUnderWater)
+                    {
+                        water = PaintEdits.Area(water, pixels, places, rect, on.WaterSource, edgeHard ? Math.Min(soft, 14) : soft,
+                            strength, false, stop, squares);
+                    }
+                    else
+                    {
+                        var clearRect = on.RimSource >= 0
+                            ? new CellRect(rect.Left - edgeCells, rect.Top - edgeCells, rect.Right + edgeCells, rect.Bottom + edgeCells)
+                            : rect;
+                        bool crisp = on.RimSource >= 0 && edgeHard;
+                        water = PaintEdits.Area(water, pixels, places, clearRect, on.WaterSource, crisp ? 0 : soft, strength, false,
+                            stop, squares, hardOuter: crisp);
+                    }
+                }
+                next = WaterEdits.With(next, water);
+            }
+            if (edgeHard && cliffStyle != CliffStyle.Flat
+                && (on.RimSource >= 0 || on.ShoreUnderWater || CliffEdits.ExistingCliffMaterial(on.Paint) is not null))
+            {
+                var beforeArea = on.Paint;
+                foreach (var rect in areas)
+                {
+                    var outR = new CellRect(rect.Left - edgeCells - 1, rect.Top - edgeCells - 1, rect.Right + edgeCells + 1, rect.Bottom + edgeCells + 1);
+                    int ow = outR.Right - outR.Left + 1, oh = outR.Bottom - outR.Top + 1;
+                    if (ow > 0 && oh > 0)
+                    {
+                        var areaBox = GroundPick.PlaceOf(places, outR.Left, outR.Top, ow, oh,
+                            (ow + oh) * MapGeometry.CellWidth / 2, (oh + ow) * MapGeometry.CellHeight / 2).RelativeTo(pixels.Base.Place);
+                        next = CliffEdits.ExtrudeOverSky(next, pixels, areaBox, WorldCliffMaterial(on, areaBox), edgeCells, edgeOrg, cliffStyle, beforeArea);
+                    }
+                }
+            }
+            return next;
+        }, on.RimSource >= 0 || on.ShoreUnderWater ? EdgeOwn : null);
     }
 
     private void Fill()
@@ -189,7 +313,8 @@ public sealed partial class PaintTool
         return filled is null || on.Water is not null ? filled : filled with { Water = paint.Water };
     }
 
-    private void Run(string name, PaintSource? source, GroundPaint before, Func<CancellationToken, GroundPaint?> work)
+    private void Run(string name, PaintSource? source, GroundPaint before, Func<CancellationToken, GroundPaint?> work,
+        OwnThing? extraOwn = null)
     {
         var (own, pixels, colours, blocks) = (source is null ? null : Own, Pixels!, ColoursOf(Pixels!), BlocksNow);
         string? nothing = source is null && HasWater ? NothingToErase() : null;
@@ -208,7 +333,7 @@ public sealed partial class PaintTool
                 return nothing is null ? s : throw new InvalidOperationException(nothing);
             if (TooMany(pixels.Base, before, next))
                 throw new InvalidOperationException(TooManyText);
-            return WithSky(s, WaterCells.Follow(s, SetPaint(s, next, own), pixels.Base.Place, blocks), pixels, colours, stop);
+            return WithSky(s, WaterCells.Follow(s, SetPaint(s, next, own, extraOwn), pixels.Base.Place, blocks), pixels, colours, stop);
         }
     }
 

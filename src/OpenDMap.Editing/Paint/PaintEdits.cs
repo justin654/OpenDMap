@@ -56,7 +56,8 @@ public static class PaintEdits
     /// large; for a background thread.
     /// </summary>
     public static GroundPaint Area(GroundPaint paint, GroundPixels pixels, MapGeometry places, CellRect area, int source, int soft,
-        int strength, bool corners, CancellationToken stop, bool squares = false)
+        int strength, bool corners, CancellationToken stop, bool squares = false, int rimSource = -1, int rimCells = 0,
+        bool hardOuter = false)
     {
         int wide = area.Right - area.Left + 1, high = area.Bottom - area.Top + 1;
         if (wide < 1 || high < 1)
@@ -66,7 +67,38 @@ public static class PaintEdits
         if (corners && CornerPaint.Takes(paint, source))
             return CornerPaint.Paint(paint, paint, CornerPaint.Inside(paint, box, SoftShape.Cells(box, wide, high, 0, 100)), [], source);
 
-        var shape = SoftShape.Cells(box, wide, high, soft, strength, squares);
+        bool hasRim = rimSource >= 0 && rimSource != source && rimCells > 0;
+        if (hasRim)
+        {
+            var outerArea = new CellRect(area.Left - rimCells, area.Top - rimCells, area.Right + rimCells, area.Bottom + rimCells);
+            int outW = outerArea.Right - outerArea.Left + 1, outH = outerArea.Bottom - outerArea.Top + 1;
+            var outerBox = GroundPick.PlaceOf(places, outerArea.Left, outerArea.Top, outW, outH,
+                (outW + outH) * MapGeometry.CellWidth / 2, (outW + outH) * MapGeometry.CellHeight / 2).RelativeTo(pixels.Base.Place);
+            var innerShape = SoftShape.Cells(box, wide, high, soft, strength, squares);
+            var outerShape = SoftShape.Cells(outerBox, outW, outH, hardOuter ? 0 : soft, strength, squares);
+            if (squares)
+                outerBox = new(outerBox.Left - GroundColours.Square, outerBox.Top - GroundColours.Square,
+                    outerBox.Right + GroundColours.Square, outerBox.Bottom + GroundColours.Square);
+            var (withRimPaint, ownRim) = source < 0 ? WithOriginal(paint) : (paint, -1);
+            var rimResult = PaintTiles.Change(withRimPaint, outerBox, (column, row, tile) =>
+            {
+                using var innerCov = new RentedBytes(Count);
+                using var outerCov = new RentedBytes(Count);
+                innerShape.Cover(withRimPaint.Under, column, row, innerCov.Span);
+                outerShape.Cover(withRimPaint.Under, column, row, outerCov.Span);
+                for (int i = 0; i < Count; i++)
+                    if (outerCov.Span[i] < innerCov.Span[i])
+                        outerCov.Span[i] = innerCov.Span[i];
+                if (source >= 0)
+                    pixels.Limit(withRimPaint.Sources[source], column, row, innerCov.Span);
+                pixels.Limit(withRimPaint.Sources[rimSource], column, row, outerCov.Span);
+                int innerId = ownRim >= 0 && CornerPaint.Any(withRimPaint, column, row) ? ownRim : source;
+                return TileEdits.PutWithRim(tile, innerId, innerCov.Span, rimSource, outerCov.Span);
+            }, stop);
+            return ReferenceEquals(rimResult, withRimPaint) ? paint : rimResult;
+        }
+
+        var shape = SoftShape.Cells(box, wide, high, hardOuter ? 0 : soft, strength, squares);
         if (squares)
             box = new(box.Left - GroundColours.Square, box.Top - GroundColours.Square, box.Right + GroundColours.Square,
                 box.Bottom + GroundColours.Square);

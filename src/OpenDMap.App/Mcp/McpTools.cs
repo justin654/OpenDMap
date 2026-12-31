@@ -109,29 +109,39 @@ internal static class McpToolCatalog
             IsWriteTool: true),
 
         new("paint_ground",
-            "Paints or soft-erases a ground texture (or 'Hole' for sky reveal) along a cell polyline path or rectangle.",
+            "Paints or soft-erases a ground texture (or 'Hole' for sky reveal) along a cell polyline path or rectangle, with an optional outer border/rim material.",
             Obj(
                 ("textureName", Str("Texture name from search_textures (or 'Hole' to cut empty sky reveal; ignored when erase=true).")),
                 ("points", PointsSchema("Polyline of { x, y } cell coordinates to stroke along.")),
                 ("rect", RectSchema("Alternative cell rectangle { left, top, right, bottom } to paint across.")),
                 ("size", Int("Brush diameter in cells (1..50, default 5).")),
-                ("soft", Int("Soft edge feathering percent (0..100, default 55).")),
+                ("soft", Int("Soft edge feathering percent (0..100, default 55). When edgeTexture is set, blends inner material into the rim.")),
                 ("strength", Int("Opacity/strength percent (1..100, default 100).")),
                 ("squares", Bool("Snap to crisp 16px ground squares without feathering (default false).")),
+                ("edgeTexture", Str("Optional outer border/rim texture name or sampled .dds path (e.g. 'canyon/canyon 01', 'desert/sand 10000') so islands/paths have a solid material rim instead of fading out.")),
+                ("edgeSize", Int("Outer border/rim thickness in cells around the brush (1..15, default 2).")),
+                ("cliffStyle", EnumStr("2.5D vertical world-cliff silhouette and rock relief shader over empty sky (default 'Rocky').", "Rocky", "Spire", "Mesa", "Podium", "Flat")),
+                ("hardEdge", Bool("Crisp non-faded outer cliff against empty sky while blending naturally into existing land (default true when edgeTexture is set).")),
+                ("organicEdge", Bool("World-space rocky/natural coastline irregularity so edges don't look like geometric ovals (default true when edgeTexture is set).")),
                 ("erase", Bool("If true, soft-erases painted ground back to the original ground.")),
                 ("symmetry", SymmetrySchema())),
             IsWriteTool: true),
 
         new("paint_water",
-            "Paints or soft-erases animated water with soft blended shores (and automatic walkable-cell blocking + sky background) along a cell path or rectangle.",
+            "Paints or soft-erases animated water (with optional hard shoreline & solid bank material, automatic walkable-cell blocking, and sky background) along a cell path or rectangle.",
             Obj(
                 ("points", PointsSchema("Polyline of { x, y } cell coordinates to stroke water along.")),
                 ("rect", RectSchema("Alternative cell rectangle { left, top, right, bottom } to fill with water.")),
                 ("size", Int("Brush diameter in cells (1..50, default 5).")),
-                ("soft", Int("Shoreline softness percent (0..100, default 65).")),
+                ("soft", Int("Shoreline softness percent (0..100, default 65; tightened automatically when edgeTexture + hardEdge are active).")),
                 ("strength", Int("Water strength percent (1..100, default 100).")),
                 ("blocks", Bool("Automatically block cells under deep water (default true).")),
                 ("colourHex", Str("Optional custom water tint hex '#RRGGBB' or '#AARRGGBB'.")),
+                ("edgeTexture", Str("Optional shoreline bank/riverbed texture name or sampled .dds path (e.g. 'island/lake 00', 'desert/sand 10000') painted around and under shallow water.")),
+                ("edgeSize", Int("Shoreline bank thickness in cells outside the water (1..15, default 2).")),
+                ("cliffStyle", EnumStr("2.5D vertical world-cliff silhouette if water bank meets empty sky (default 'Rocky').", "Rocky", "Spire", "Mesa", "Podium", "Flat")),
+                ("hardEdge", Bool("Crisp outer bank against empty sky while blending softly into surrounding land (default true when edgeTexture is set).")),
+                ("organicEdge", Bool("Natural coastline coves/ripples instead of a geometric oval (default true when edgeTexture is set).")),
                 ("erase", Bool("If true, soft-erases painted water back to dry land.")),
                 ("symmetry", SymmetrySchema())),
             IsWriteTool: true),
@@ -626,6 +636,33 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             .Where(sp => sp.X >= l && sp.X <= r && sp.Y >= t && sp.Y <= b)
             .ToArray();
 
+        var (_, _, texLib, _) = await target.GetClientContextAsync(stop);
+        var sampledGround = new List<object>();
+        if (snap.Scene.Pixels is { } gpx)
+        {
+            var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int stepX = Math.Max(1, (r - l + 1) / 6), stepY = Math.Max(1, (b - t + 1) / 6);
+            var place = gpx.Base.Place;
+            for (int cy = t; cy <= b && sampledGround.Count < 12; cy += stepY)
+                for (int cx = l; cx <= r && sampledGround.Count < 12; cx += stepX)
+                {
+                    var (wx, wy) = state.Places.CellMiddle(cx, cy);
+                    double gx = wx - place.Left, gy = wy - place.Top;
+                    string? rawPath = gpx.At(state.Paint, gx, gy) is { Kind: PaintKind.Texture, Paths: [var p0, ..] }
+                        ? p0
+                        : gpx.PieceTextureAt((int)gx, (int)gy);
+                    if (rawPath is null || !seenPaths.Add(GameText.PathKey(rawPath)))
+                        continue;
+                    var fam = texLib?.Of(rawPath);
+                    sampledGround.Add(new
+                    {
+                        cell = new { x = cx, y = cy },
+                        textureName = fam is not null ? $"{fam.Group}/{fam.Name}" : null,
+                        ddsPath = rawPath,
+                    });
+                }
+        }
+
         return McpToolResult.Json(new
         {
             rect = new { left = l, top = t, right = r, bottom = b },
@@ -634,6 +671,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             heightRange = minH <= maxH ? new { min = minH, max = maxH } : null,
             legend = "'.'=walkable, '#'=blocked, '~'=water, '='=walkable scene deck",
             gridMask = ascii.ToString().TrimEnd('\n'),
+            groundTextures = sampledGround,
             objects = objs,
             exits,
             spawns,
@@ -684,7 +722,9 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
 
     private async Task<McpToolResult> PaintGroundAsync(JsonObject args, CancellationToken stop)
     {
-        var (_, _, textures, _) = await target.GetClientContextAsync(stop);
+        var (client, _, textures, _) = await target.GetClientContextAsync(stop);
+        var snap = await target.GetMapAsync(stop);
+        var files = (GameFiles?)snap?.Files ?? client?.Files;
         bool erase = GetBool(args, "erase") ?? false;
         string texName = GetStr(args, "textureName") ?? "";
         PaintSource? source = null;
@@ -697,22 +737,23 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             }
             else
             {
-                var entry = textures?.Items.FirstOrDefault(t =>
-                        t.Paths.Any(p => GameText.PathKey(p) == GameText.PathKey(texName))
-                        || $"{t.Group}/{t.Name}".Equals(texName, StringComparison.OrdinalIgnoreCase))
-                    ?? textures?.Items.FirstOrDefault(t => t.Name.Equals(texName, StringComparison.OrdinalIgnoreCase))
-                    ?? textures?.Items.FirstOrDefault(t => t.Name.Contains(texName, StringComparison.OrdinalIgnoreCase)
-                        || $"{t.Group}/{t.Name}".Contains(texName, StringComparison.OrdinalIgnoreCase))
-                    ?? throw new GameFileException($"No ground texture matching '{texName}'. Call search_textures first.");
-                source = new PaintSource(PaintKind.Texture, entry.Paths);
-                texName = entry.Name;
+                (source, texName) = ResolveTextureSource(textures, files, texName);
             }
         }
+
+        PaintSource? edgeSource = null;
+        string? edgeName = null;
+        if (!erase && GetStr(args, "edgeTexture") is { Length: > 0 } rawEdge)
+            (edgeSource, edgeName) = ResolveTextureSource(textures, files, rawEdge);
 
         int size = Math.Clamp(GetInt(args, "size") ?? 5, 1, 50);
         int soft = Math.Clamp(GetInt(args, "soft") ?? 55, 0, 100);
         int strength = Math.Clamp(GetInt(args, "strength") ?? 100, 1, 100);
         bool squares = GetBool(args, "squares") ?? false;
+        int edgeSize = Math.Clamp(GetInt(args, "edgeSize") ?? 2, 1, PaintTool.MaxEdgeSize);
+        bool hardEdge = GetBool(args, "hardEdge") ?? (edgeSource is not null);
+        bool organicEdge = GetBool(args, "organicEdge") ?? (edgeSource is not null);
+        var cliffStyle = TryEnum<CliffStyle>(GetStr(args, "cliffStyle")) ?? CliffStyle.Rocky;
         var sym = ParseSymmetry(args);
         var pathCells = CollectStrokePoints(args);
         if (pathCells.Count == 0)
@@ -729,8 +770,14 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                 Shape = PaintShape.Brush,
                 Source = source,
                 SourceName = erase ? "Original" : texName,
+                EdgeSource = edgeSource,
+                EdgeName = edgeName ?? "",
+                EdgeSize = edgeSize,
+                EdgeHard = hardEdge,
+                EdgeOrganic = organicEdge,
+                CliffStyle = cliffStyle,
                 Size = size,
-                Soft = soft,
+                Soft = !erase && edgeSource is null && hardEdge ? 0 : soft,
                 Strength = strength,
                 Squares = squares,
                 Erase = erase,
@@ -739,12 +786,24 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             StrokeCellsWithPaintTool(tool, editor.State.Places, pathCells);
         }, stop);
 
-        return McpToolResult.Json(new { painted = !erase, erased = erase, texture = erase ? null : texName, waypoints = pathCells.Count });
+        return McpToolResult.Json(new
+        {
+            painted = !erase,
+            erased = erase,
+            texture = erase ? null : texName,
+            edgeTexture = edgeName,
+            edgeSize = edgeSource is not null ? edgeSize : (int?)null,
+            cliffStyle = cliffStyle.ToString(),
+            hardEdge,
+            waypoints = pathCells.Count,
+        });
     }
 
     private async Task<McpToolResult> PaintWaterAsync(JsonObject args, CancellationToken stop)
     {
-        var (_, _, textures, _) = await target.GetClientContextAsync(stop);
+        var (client, _, textures, _) = await target.GetClientContextAsync(stop);
+        var snap = await target.GetMapAsync(stop);
+        var files = (GameFiles?)snap?.Files ?? client?.Files;
         bool erase = GetBool(args, "erase") ?? false;
         int size = Math.Clamp(GetInt(args, "size") ?? 5, 1, 50);
         int soft = Math.Clamp(GetInt(args, "soft") ?? 65, 0, 100);
@@ -755,7 +814,15 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         if (pathCells.Count == 0)
             return McpToolResult.Fail("Provide points (array of {x,y} cells) or rect ({left,top,right,bottom}) to paint water.");
 
-        uint customTint = ParseHexColour(GetStr(args, "colourHex"));
+        PaintSource? edgeSource = null;
+        string? edgeName = null;
+        if (!erase && GetStr(args, "edgeTexture") is { Length: > 0 } rawEdge)
+            (edgeSource, edgeName) = ResolveTextureSource(textures, files, rawEdge);
+        int edgeSize = Math.Clamp(GetInt(args, "edgeSize") ?? 2, 1, PaintTool.MaxEdgeSize);
+        bool hardEdge = GetBool(args, "hardEdge") ?? (edgeSource is not null);
+        bool organicEdge = GetBool(args, "organicEdge") ?? (edgeSource is not null);
+        var cliffStyle = TryEnum<CliffStyle>(GetStr(args, "cliffStyle")) ?? CliffStyle.Rocky;
+        uint customTint = ParseWaterHexColour(GetStr(args, "colourHex"));
 
         await target.RunToolEditAsync(erase ? "Erase water" : "Paint water", (editor, _, scene) =>
         {
@@ -776,8 +843,14 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                 Shape = PaintShape.Brush,
                 Source = waterLook,
                 SourceName = "Water",
+                EdgeSource = edgeSource,
+                EdgeName = edgeName ?? "",
+                EdgeSize = edgeSize,
+                EdgeHard = hardEdge,
+                EdgeOrganic = organicEdge,
+                CliffStyle = cliffStyle,
                 Size = size,
-                Soft = soft,
+                Soft = !erase && edgeSource is null && hardEdge ? 0 : soft,
                 Strength = strength,
                 Blocks = blocks,
                 Erase = erase,
@@ -786,7 +859,36 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             StrokeCellsWithPaintTool(tool, editor.State.Places, pathCells);
         }, stop);
 
-        return McpToolResult.Json(new { action = erase ? "erased_water" : "painted_water", waypoints = pathCells.Count, blocksCells = blocks });
+        return McpToolResult.Json(new
+        {
+            action = erase ? "erased_water" : "painted_water",
+            shoreTexture = edgeName,
+            shoreSize = edgeSource is not null ? edgeSize : (int?)null,
+            cliffStyle = cliffStyle.ToString(),
+            hardEdge,
+            waypoints = pathCells.Count,
+            blocksCells = blocks,
+        });
+    }
+
+    private static (PaintSource Source, string Name) ResolveTextureSource(TextureLibrary? textures, GameFiles? files, string texName)
+    {
+        var match = textures?.Items.FirstOrDefault(t =>
+                t.Paths.Any(p => GameText.PathKey(p) == GameText.PathKey(texName))
+                || $"{t.Group}/{t.Name}".Equals(texName, StringComparison.OrdinalIgnoreCase))
+            ?? textures?.Items.FirstOrDefault(t => t.Name.Equals(texName, StringComparison.OrdinalIgnoreCase))
+            ?? textures?.Items.FirstOrDefault(t => t.Name.Contains(texName, StringComparison.OrdinalIgnoreCase)
+                || $"{t.Group}/{t.Name}".Contains(texName, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
+            return (new PaintSource(PaintKind.Texture, match.Paths), $"{match.Group}/{match.Name}");
+
+        if (files?.FindPicture(texName) is not null)
+        {
+            string key = GameText.PathKey(texName);
+            return (new PaintSource(PaintKind.Texture, [key]), Path.GetFileNameWithoutExtension(key));
+        }
+
+        throw new GameFileException($"No ground texture matching '{texName}'. Call search_textures or inspect_area first.");
     }
 
     private async Task<McpToolResult> PlaceObjectsAsync(JsonObject args, CancellationToken stop)
@@ -1546,13 +1648,13 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
     private static SymmetryMode ParseSymmetry(JsonObject args) =>
         TryEnum<SymmetryMode>(GetStr(args, "symmetry")) ?? SymmetryMode.Off;
 
-    private static uint ParseHexColour(string? raw)
+    private static uint ParseWaterHexColour(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
             return 0;
         string s = raw.Trim().TrimStart('#');
         if (s.Length == 6 && uint.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rgb))
-            return 0xFF000000u | rgb;
+            return 0xC8000000u | rgb;
         if (s.Length == 8 && uint.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint argb))
             return argb;
         return 0;

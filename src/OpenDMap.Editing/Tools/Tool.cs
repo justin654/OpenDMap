@@ -19,7 +19,7 @@ public interface IHitTest
 /// <paramref name="From"/>.
 /// </summary>
 public readonly record struct BrushShape(double X, double Y, double Width, double Soft, ImmutableArray<(int X, int Y)> Corners,
-    (double X, double Y)? From = null, ImmutableArray<SquareRow> Rows = default);
+    (double X, double Y)? From = null, ImmutableArray<SquareRow> Rows = default, double OuterWidth = 0);
 
 /// <summary>Squares beside each other, without the one at <paramref name="Right"/>. In ground pixels.</summary>
 public readonly record struct SquareRow(int Left, int Top, int Right)

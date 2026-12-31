@@ -335,6 +335,143 @@ public sealed class McpTests
         Assert.Equal(@"C:\Tools\OpenDMap.exe", parsed["mcpServers"]?["opendmap"]?["command"]?.GetValue<string>());
     });
 
+    [Fact]
+    public async Task Brush_and_water_rim_edges_merge_strokes_without_inner_scars()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        // 1. Direct TileEdits.PutWithRim mathematical invariant:
+        //    Outer rim must NEVER overwrite pixels that already belong to innerSource from an earlier stroke!
+        byte[] halfLeft = new byte[PaintPlane.Count];
+        byte[] halfRight = new byte[PaintPlane.Count];
+        byte[] full = new byte[PaintPlane.Count];
+        Array.Fill(full, (byte)255);
+        for (int y = 0; y < PaintPlane.Size; y++)
+            for (int x = 0; x < PaintPlane.Size; x++)
+            {
+                if (x < 32) halfLeft[y * PaintPlane.Size + x] = 255;
+                else halfRight[y * PaintPlane.Size + x] = 255;
+            }
+
+        // Stroke 1 painted innerSource (0 = Grass) on the left half of the tile
+        var afterStroke1 = TileEdits.Put(null, 0, halfLeft);
+        // Stroke 2 has innerCover on right half, and outerCover across the ENTIRE tile (rimSource = 1 = Stone)
+        var afterStroke2 = TileEdits.PutWithRim(afterStroke1, innerSource: 0, innerCover: halfRight, rimSource: 1, outerCover: full);
+        Assert.NotNull(afterStroke2);
+        // Because left half was already Grass (0) and right half got new Grass (0), 100% of the tile must be Grass (0) with ZERO Stone (1) scar!
+        var singlePart = Assert.Single(afterStroke2!.Parts);
+        Assert.Equal(0, singlePart.Source);
+        Assert.Same(PaintPlane.Full, singlePart.Weight);
+
+        // 2. End-to-end MCP paint_ground & paint_water with edgeTexture + edgeSize + hardEdge
+        using var tiny = TinyClient.WithGrounds(TinyKind.Ani);
+        var settings = new Settings { McpAllowEdits = true, McpAllowExports = false };
+        var opts = new McpCommand.McpOptions(tiny.Folder, null, ForceHeadless: true, null, null, null);
+        using var target = new HeadlessMcpTarget(opts, settings);
+        var exec = new McpToolExecutor(target);
+
+        var texList = await CallJson(exec, "search_textures", new JsonObject(), ct);
+        var texArr = texList["textures"]!.AsArray();
+        string innerTex = texArr[0]!["name"]!.GetValue<string>();
+        string rimTex = texArr[1]!["name"]!.GetValue<string>();
+
+        await CallJson(exec, "open_map", new JsonObject
+        {
+            ["createNew"] = new JsonObject { ["name"] = "rim_test", ["mapId"] = 9755, ["width"] = 32, ["height"] = 32 },
+        }, ct);
+
+        var landRim = await CallJson(exec, "paint_ground", new JsonObject
+        {
+            ["textureName"] = innerTex,
+            ["edgeTexture"] = rimTex,
+            ["edgeSize"] = 2,
+            ["cliffStyle"] = "Spire",
+            ["hardEdge"] = true,
+            ["size"] = 6,
+            ["points"] = new JsonArray(new JsonObject { ["x"] = 12, ["y"] = 12 }, new JsonObject { ["x"] = 18, ["y"] = 12 }),
+        }, ct);
+        Assert.EndsWith(rimTex, landRim["edgeTexture"]?.GetValue<string>());
+        Assert.Equal(2, landRim["edgeSize"]?.GetValue<int>());
+        Assert.Equal("Spire", landRim["cliffStyle"]?.GetValue<string>());
+
+        // Paint a second mesa terrace with CliffStyle.Mesa and verify both cliff styles coexist & decode cleanly
+        var mesaRim = await CallJson(exec, "paint_ground", new JsonObject
+        {
+            ["textureName"] = innerTex,
+            ["edgeTexture"] = rimTex,
+            ["edgeSize"] = 3,
+            ["cliffStyle"] = "Mesa",
+            ["hardEdge"] = true,
+            ["size"] = 5,
+            ["points"] = new JsonArray(new JsonObject { ["x"] = 22, ["y"] = 8 }, new JsonObject { ["x"] = 26, ["y"] = 8 }),
+        }, ct);
+        Assert.Equal("Mesa", mesaRim["cliffStyle"]?.GetValue<string>());
+
+        var waterShore = await CallJson(exec, "paint_water", new JsonObject
+        {
+            ["edgeTexture"] = rimTex,
+            ["edgeSize"] = 2,
+            ["hardEdge"] = true,
+            ["size"] = 4,
+            ["points"] = new JsonArray(new JsonObject { ["x"] = 14, ["y"] = 22 }, new JsonObject { ["x"] = 20, ["y"] = 22 }),
+        }, ct);
+        Assert.Equal("painted_water", waterShore["action"]?.GetValue<string>());
+        Assert.EndsWith(rimTex, waterShore["shoreTexture"]?.GetValue<string>());
+
+        // Carving a Hole chasm through painted land on a blank sky map must extrude chasm cliffs while keeping every pixel weight <= 255
+        await CallJson(exec, "paint_ground", new JsonObject
+        {
+            ["textureName"] = "Hole",
+            ["cliffStyle"] = "Spire",
+            ["hardEdge"] = true,
+            ["size"] = 2,
+            ["points"] = new JsonArray(new JsonObject { ["x"] = 14, ["y"] = 12 }, new JsonObject { ["x"] = 16, ["y"] = 12 }),
+        }, ct);
+
+        var snap = await target.GetMapAsync(ct);
+        Assert.NotNull(snap?.Project.Editor.State.Paint?.Water);
+        Assert.True(snap!.Project.Editor.State.Paint!.Sources.Length >= 2);
+        // Painting over a blank sky canvas with edgeTexture + hardEdge extrudes 2.5D vertical cliff sources (IsCliff)
+        // and round-trips cleanly through .odmap save/reopen and GroundBaker client baking!
+        Assert.Contains(snap.Project.Editor.State.Paint.Sources,
+            s => s.IsCliff && PaintSource.DecodeCliffHeight(s.Height).Style == CliffStyle.Spire);
+        Assert.Contains(snap.Project.Editor.State.Paint.Sources,
+            s => s.IsCliff && PaintSource.DecodeCliffHeight(s.Height).Style == CliffStyle.Mesa);
+        string tmpOdmap = Path.Combine(Path.GetTempPath(), $"odm-cliff-{Guid.NewGuid():N}.odmap");
+        try
+        {
+            snap.Project.Save(tmpOdmap);
+            var reopened = MapProject.Open(tmpOdmap, () => true, ct);
+            Assert.Contains(reopened.Editor.State.Paint!.Sources,
+                s => s.IsCliff && PaintSource.DecodeCliffHeight(s.Height).Style == CliffStyle.Spire);
+            var baked = GroundBaker.Bake(snap.Scene.Pixels!.Base, snap.Project.Editor.State.Paint, snap.Files, null, ct);
+            Assert.NotEmpty(baked.Files);
+        }
+        finally
+        {
+            if (File.Exists(tmpOdmap))
+                File.Delete(tmpOdmap);
+        }
+
+        // 3. Verify Alt+Shift+Click (TakeEdgeAt) & inspect_area groundTextures sampling directly from an unpainted .pul map
+        await CallJson(exec, "open_map", new JsonObject { ["mapNameOrId"] = "plain", ["discardUnsaved"] = true }, ct);
+        var inspectedPlain = await CallJson(exec, "inspect_area", new JsonObject
+        {
+            ["left"] = 2, ["top"] = 2, ["right"] = 10, ["bottom"] = 10,
+        }, ct);
+        Assert.NotEmpty(inspectedPlain["groundTextures"]!.AsArray());
+
+        var plainSnap = (await target.GetMapAsync(ct))!;
+        var sampleTool = new PaintTool(plainSnap.Project.Editor) { Pixels = plainSnap.Scene.Pixels };
+        PaintSource? pickedEdge = null;
+        sampleTool.EdgePicked += s => pickedEdge = s;
+        var mid = plainSnap.Project.Editor.State.Places.CellMiddle(4, 4);
+        sampleTool.Down(new(mid.X, mid.Y, Right: false, Shift: true, Ctrl: false, Alt: true));
+        Assert.NotNull(pickedEdge);
+        Assert.Equal(PaintKind.Texture, pickedEdge!.Kind);
+        Assert.NotEmpty(pickedEdge.Paths);
+    }
+
     private static async Task<JsonNode> CallJson(McpToolExecutor exec, string name, JsonObject args, CancellationToken ct)
     {
         var res = await exec.CallToolAsync(name, args, ct);

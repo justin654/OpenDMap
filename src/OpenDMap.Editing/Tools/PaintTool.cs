@@ -59,6 +59,21 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     public OwnThing? Own { get; set; }
     /// <summary>What the panel calls it, for Undo.</summary>
     public string SourceName { get; set; } = "";
+    /// <summary>Optional outer border / shoreline bank texture painted around Brush and Area strokes.</summary>
+    public PaintSource? EdgeSource { get; set; }
+    /// <summary>Imported asset descriptor for <see cref="EdgeSource"/> when it is a custom user texture.</summary>
+    public OwnThing? EdgeOwn { get; set; }
+    /// <summary>Display name of <see cref="EdgeSource"/>.</summary>
+    public string EdgeName { get; set; } = "";
+    public const int MaxEdgeSize = 15;
+    /// <summary>Thickness in cells of the outer border / shoreline bank around the inner brush footprint.</summary>
+    public int EdgeSize { get; set => field = Math.Clamp(value, 1, MaxEdgeSize); } = 2;
+    /// <summary>Keeps the outer edge of the rim/shore crisp over empty sky instead of fading out into airbrush transparency.</summary>
+    public bool EdgeHard { get; set; } = true;
+    /// <summary>Adds deterministic world-space coastline / rocky edge irregularity so rims and shores don't look like geometric ovals.</summary>
+    public bool EdgeOrganic { get; set; } = true;
+    /// <summary>2.5D vertical world-cliff silhouette and rock relief shader used over empty sky.</summary>
+    public CliffStyle CliffStyle { get; set; } = CliffStyle.Rocky;
     public GroundPick? Pick { get; set; }
     public const int MaxSize = CellTool.MaxSize;
     public int Size { get; set => field = Math.Clamp(value, 1, MaxSize); } = 5;
@@ -88,6 +103,8 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
 
     /// <summary>A source was taken from the map; <see cref="Source"/> has it already.</summary>
     public event Action<PaintSource?>? Picked;
+    /// <summary>An edge/cliff texture was sampled from the map with Alt+Shift+Click; <see cref="EdgeSource"/> has it already.</summary>
+    public event Action<PaintSource?>? EdgePicked;
     /// <summary>Null when the stamp is put away.</summary>
     public event Action<GroundPick?>? PickedUp;
     /// <summary>
@@ -102,6 +119,8 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
             return;
         if (Shape == PaintShape.Stamp && at.Right)
             PutAway();
+        else if (Shape != PaintShape.Stamp && at.Alt && at.Shift)
+            TakeEdgeAt(at);
         else if (Shape != PaintShape.Stamp && at.Alt)
             TakeAt(at);
         else if (WhyNot() is { } reason)
@@ -193,6 +212,28 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         return true;
     }
 
+    /// <summary>Samples the ground or puzzle-piece texture under (<paramref name="at"/>) directly into <see cref="EdgeSource"/>.</summary>
+    public bool TakeEdgeAt(ToolPoint at)
+    {
+        if ((WhyNot() ?? (HasGround(at) ? null : "No ground here")) is { } reason)
+        {
+            Refuse(reason);
+            return false;
+        }
+        var (x, y) = OnGround(at);
+        var paint = Editor.State.Paint;
+        var there = Pixels!.At(paint, x, y);
+        PaintSource? sampled = there switch
+        {
+            { Kind: PaintKind.Texture } tex => tex,
+            { Kind: PaintKind.Empty } => null,
+            _ => Pixels.PieceTextureAt((int)x, (int)y) is { } piecePath ? new(PaintKind.Texture, [piecePath]) : null,
+        };
+        EdgeSource = sampled;
+        EdgePicked?.Invoke(sampled);
+        return true;
+    }
+
     private bool ErasingAt(ToolPoint at) => Erase ? !at.Right : at.Right;
 
     private PaintSource? SourceAt(ToolPoint at)
@@ -280,7 +321,9 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         double width = Size * MapGeometry.CellWidth;
         var from = at.Shift && !Active ? LastEnd<(double X, double Y)>() : null;
         var on = stroke?.On ?? CanvasFor(Erase ? null : Source);
+        bool showRim = (on.RimSource >= 0 || on.ShoreUnderWater) && !on.OnCorners;
+        double outerWidth = showRim ? (Size + 2 * EdgeSize) * MapGeometry.CellWidth : 0;
         return new(x, y, width, Soft / 100.0, on.OnCorners ? CornerPaint.Under(Ground!, from, x, y, width) : [], from,
-            SquaresOn(on) ? [.. PaintStroke.SquaresUnder(x, y, width)] : []);
+            SquaresOn(on) ? [.. PaintStroke.SquaresUnder(x, y, width)] : [], outerWidth);
     }
 }

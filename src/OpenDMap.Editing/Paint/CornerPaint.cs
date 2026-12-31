@@ -11,7 +11,7 @@ public static partial class CornerPaint
 
     /// <summary>Corners hold textures and holes. A picture or a ground can only be painted on pixels.</summary>
     public static bool Takes(GroundPaint paint, int source) =>
-        paint.Under.Blended && (source < 0 || paint.Sources[source].Kind is PaintKind.Texture or PaintKind.Empty);
+        paint.Under.Blended && (source < 0 || paint.Sources[source] is { Kind: PaintKind.Texture or PaintKind.Empty, IsCliff: false });
 
     /// <param name="corners">x + y * <see cref="GroundPaint.CornerColumns"/>.</param>
     /// <param name="value">As in <see cref="GroundPaint.Corners"/>.</param>

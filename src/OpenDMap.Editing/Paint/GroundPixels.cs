@@ -192,6 +192,9 @@ public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, P
     {
         switch (source.Kind)
         {
+            case PaintKind.Texture when source.IsCliff:
+                CliffPixels.Draw(pictures, source, to);
+                break;
             case PaintKind.Texture:
                 RepeatedTextures.Draw(pictures, source.Paths, to);
                 for (int i = 3; i < to.Pixels.Length; i += 4)
@@ -333,7 +336,7 @@ public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, P
             return look;
         var (source, corner) = PaintFill.Strongest(paint, (int)x, (int)y);
         if (source >= 0 && !PaintFill.IsOwn(paint, source))
-            return paint.Sources[source];
+            return paint.Sources[source] is { IsCliff: true } cliff ? cliff with { Width = 0, Height = 0 } : paint.Sources[source];
         if (corner >= GroundPaint.FirstSource)
             return paint.Sources[corner - GroundPaint.FirstSource];
         if (corner == GroundPaint.HoleCorner)
@@ -344,6 +347,31 @@ public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, P
         if (top < 0)
             return PaintSource.Hole;
         return own.PathOf(top) is { } path ? new(PaintKind.Texture, [path]) : null;
+    }
+
+    /// <summary>
+    /// Resolves the underlying ground texture (.dds/.tga) path at ground pixel (<paramref name="x"/>, <paramref name="y"/>),
+    /// including unpainted .pul puzzle pieces so edge/cliff materials can be sampled from any client map.
+    /// </summary>
+    public string? PieceTextureAt(int x, int y)
+    {
+        if (!PaintFill.Contains(ground.Stamp, x, y))
+            return null;
+        if (own.File is PieceGround pg)
+        {
+            int size = Math.Max(1, own.PieceSize);
+            int col = x / size, row = y / size;
+            if (col < 0 || col >= pg.Columns || row < 0 || row >= pg.Rows)
+                return null;
+            ushort piece = pg.Pieces[row * pg.Columns + col];
+            return piece == PieceGround.Empty ? null : own.PathOf(piece);
+        }
+        if (own.File is PaintedGround blended)
+        {
+            int top = PaintFill.TopTexture(blended, (int)Math.Round(x * 4.0 / Size), (int)Math.Round(y * 4.0 / Size));
+            return top < 0 ? null : own.PathOf(top);
+        }
+        return null;
     }
 
     /// <summary>A picture of it isn't there or is damaged; it is drawn magenta.</summary>

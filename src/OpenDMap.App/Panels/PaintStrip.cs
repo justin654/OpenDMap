@@ -15,6 +15,21 @@ public sealed class PaintStrip : ToolStrip
     private const string OnlyFine = "Only with Fine";
 
     private readonly ThumbnailBox picture = new(28, true) { BorderBrush = Colours.Track, BorderThickness = new(1) };
+    private readonly ThumbnailBox edgeBadge = new(13, true)
+    {
+        BorderBrush = new SolidColorBrush(Color.FromRgb(255, 198, 88)),
+        BorderThickness = new(1.2),
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        IsVisible = false,
+    };
+    private readonly ThumbnailBox edgeSwatchPic = new(18, true) { BorderBrush = Colours.Track, BorderThickness = new(1) };
+    private readonly TextBlock edgeSwatchWord = new()
+    {
+        VerticalAlignment = VerticalAlignment.Center,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        MaxWidth = 132,
+    };
     private readonly Icon sign = new() { Side = 16 };
     private readonly TextBlock word = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly NumberRow size, soft, strength, tolerance;
@@ -23,6 +38,7 @@ public sealed class PaintStrip : ToolStrip
     private PaintTool? tool;
     /// <summary>What the swatch shows.</summary>
     private (string? Path, Thumbnails? From, uint Tint) shown;
+    private (string? Path, Thumbnails? From) shownEdge;
 
     public PaintStrip()
     {
@@ -38,10 +54,29 @@ public sealed class PaintStrip : ToolStrip
         Squares = Tick("PaintSquares", "Squares");
         finePart = Segments(Fine);
         tickPart = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { Ground, Cells, Things } };
-        var box = new Panel { Children = { picture, sign } };
+        var box = new Panel { Children = { picture, sign, edgeBadge } };
         DockPanel.SetDock(box, Dock.Left);
         Swatch.Content = new DockPanel { HorizontalSpacing = 8, Children = { box, word } };
         Swatch.Click += (_, _) => TexturesWanted?.Invoke();
+        Swatch.ContextRequested += (_, e) =>
+        {
+            if (!Stamps)
+            {
+                ShowEdgeFlyout(Swatch);
+                e.Handled = true;
+            }
+        };
+        EdgeSwatch.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { edgeSwatchPic, edgeSwatchWord } };
+        EdgeSwatch.Click += (_, _) => ShowEdgeFlyout(EdgeSwatch);
+        EdgeSwatch.ContextRequested += (_, e) =>
+        {
+            if (tool?.EdgeSource is not null)
+            {
+                EdgeChosen?.Invoke(null);
+                e.Handled = true;
+            }
+        };
+        AutomationProperties.SetName(EdgeSwatch, "Brush edge / shore");
         var shapeRow = new StackPanel { Orientation = Orientation.Horizontal };
         shapeRow.Children.AddRange(Shapes.Select(s => s.Button));
         shapeRow.Children.Add(new Border
@@ -53,7 +88,7 @@ public sealed class PaintStrip : ToolStrip
         var shapePart = new Border { Classes = { "segments" }, Child = shapeRow };
         // the first number stands at the same place with every shape
         Children.AddRange([shapePart, finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks,
-            Squares]);
+            Squares, EdgeSwatch]);
     }
 
     public (ToggleButton Button, PaintShape Shape)[] Shapes { get; } =
@@ -72,9 +107,15 @@ public sealed class PaintStrip : ToolStrip
     public CheckBox Squares { get; }
     /// <summary>What is painted with.</summary>
     public Button Swatch { get; } = new() { Name = "Swatch", Classes = { "tool", "swatch" } };
+    /// <summary>Optional outer border / shoreline bank material for Brush and Area strokes.</summary>
+    public Button EdgeSwatch { get; } = new() { Classes = { "tool" }, Height = 28, Padding = new(6, 0) };
 
     /// <summary>The list of them should come to the front.</summary>
     public event Action? TexturesWanted;
+    /// <summary>User picked or cleared the outer border / shoreline bank texture.</summary>
+    public event Action<PaintSource?>? EdgeChosen;
+    /// <summary>Supplies candidate textures for the Edge / Shore popover grid.</summary>
+    internal Func<string, IReadOnlyList<TextureEntry>>? EdgeCandidates { get; set; }
 
     public PaintTool? Tool
     {
@@ -202,7 +243,16 @@ public sealed class PaintStrip : ToolStrip
         Allow(strength, null);
         Allow(tolerance, null);
         ShowSwatch();
+        ShowEdgeSwatch();
         ApplySettings();
+    }
+
+    protected override void FitMore(double room)
+    {
+        bool canEdge = !Stamps && Settings.PaintShape is PaintShape.Brush or PaintShape.Area && !OnCorners && !EraseMode;
+        bool hasEdge = tool?.EdgeSource is not null;
+        EdgeSwatch.IsVisible = canEdge && (hasEdge || room >= 1150);
+        edgeSwatchWord.IsVisible = room >= 1150 || !hasEdge;
     }
 
     private void ShowSoft() =>
@@ -273,6 +323,270 @@ public sealed class PaintStrip : ToolStrip
         tool.WithThings = Settings.StampThings;
         tool.Blocks = Settings.WaterBlocks;
         tool.Squares = Settings.PaintSquares;
+        tool.EdgeSize = Settings.PaintEdgeSize = Math.Clamp(Settings.PaintEdgeSize, 1, PaintTool.MaxEdgeSize);
+        tool.EdgeHard = Settings.PaintEdgeHard;
+        tool.EdgeOrganic = Settings.PaintEdgeOrganic;
+        tool.CliffStyle = Settings.PaintCliffStyle;
         tool.Erase = EraseMode;
+    }
+
+    private void ShowEdgeSwatch()
+    {
+        var edge = tool?.EdgeSource;
+        string edgeName = tool?.EdgeName ?? "";
+        bool hasEdge = edge is { Paths: [_, ..] } && !Stamps && !EraseMode;
+        string? edgePath = edge is { Paths: [var first, ..] } ? first : null;
+
+        edgeBadge.IsVisible = hasEdge;
+        edgeSwatchPic.IsVisible = hasEdge;
+        edgeSwatchPic.BorderBrush = hasEdge ? new SolidColorBrush(Color.FromRgb(255, 198, 88)) : Colours.Track;
+
+        string label = hasEdge
+            ? $"{(IsWater ? "Shore" : "Edge")}: {edgeName} ({Settings.PaintEdgeSize}c)"
+            : (IsWater ? "Shore: Off ▾" : "Edge: Off ▾");
+        edgeSwatchWord.Text = label;
+
+        string tip = hasEdge
+            ? $"{(IsWater ? "Water shore bank" : "Brush edge border")}: {edgeName} ({Settings.PaintEdgeSize} cells, {Settings.PaintCliffStyle})\nClick to change · Right-click to clear · Alt+Shift+Click map to sample"
+            : $"Add {(IsWater ? "shoreline bank" : "outer border")} material (Shift+Click a texture, or Alt+Shift+Click any map)";
+        ToolTip.SetTip(EdgeSwatch, tip);
+        AutomationProperties.SetName(EdgeSwatch, hasEdge ? $"{(IsWater ? "Shore" : "Edge")} {edgeName}" : "Brush edge / shore");
+
+        var now = (Path: hasEdge ? edgePath : null, From: Pictures);
+        if (now == shownEdge)
+            return;
+        shownEdge = now;
+        Func<CancellationToken, Task<Thumbnail?>>? load = now is ({ } file, { } from) ? stop => from.GetPicture(file, stop) : null;
+        edgeBadge.Show(load);
+        edgeSwatchPic.Show(load);
+    }
+
+    private void ShowEdgeFlyout(Control anchor)
+    {
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+
+        var clearBtn = new Button
+        {
+            Classes = { "tool" },
+            Content = "Clear",
+            IsEnabled = tool?.EdgeSource is not null,
+            Height = 24,
+            Padding = new(8, 0),
+        };
+        var titleText = new TextBlock
+        {
+            Text = IsWater ? "Water Shore / Bank Material" : "Brush Edge / Rim Material",
+            FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        DockPanel.SetDock(clearBtn, Dock.Right);
+        var header = new DockPanel { Children = { clearBtn, titleText } };
+
+        var widthBox = new NumberBox("EdgeWidthFlyout", 52)
+        {
+            Minimum = 1,
+            Maximum = PaintTool.MaxEdgeSize,
+            Value = Math.Clamp(Settings.PaintEdgeSize, 1, PaintTool.MaxEdgeSize),
+        };
+        var presetRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        foreach (int cells in (int[])[1, 2, 3, 4])
+        {
+            int c = cells;
+            var pill = new Button { Classes = { "tool" }, Content = $"{c}c", Height = 24, Padding = new(6, 0) };
+            pill.Click += (_, _) => widthBox.Value = c;
+            presetRow.Children.Add(pill);
+        }
+        widthBox.ValueChanged += (_, _) =>
+        {
+            if (widthBox.Value is { } v)
+            {
+                Settings.PaintEdgeSize = Math.Clamp((int)v, 1, PaintTool.MaxEdgeSize);
+                ApplySettings();
+                ShowEdgeSwatch();
+                RaiseChanged();
+            }
+        };
+        var widthRow = new DockPanel
+        {
+            HorizontalSpacing = 8,
+            Children =
+            {
+                new TextBlock { Text = "Rim width (cells)", VerticalAlignment = VerticalAlignment.Center },
+                presetRow,
+                widthBox,
+            },
+        };
+        DockPanel.SetDock(widthBox, Dock.Right);
+        DockPanel.SetDock(presetRow, Dock.Right);
+
+        var hardBox = new CheckBox
+        {
+            Content = "Crisp cliff against sky (soft blend into land)",
+            IsChecked = Settings.PaintEdgeHard,
+        };
+        hardBox.IsCheckedChanged += (_, _) =>
+        {
+            Settings.PaintEdgeHard = hardBox.IsChecked == true;
+            ApplySettings();
+            RaiseChanged();
+        };
+
+        var organicBox = new CheckBox
+        {
+            Content = "Organic coastline / rocky edge contour",
+            IsChecked = Settings.PaintEdgeOrganic,
+        };
+        organicBox.IsCheckedChanged += (_, _) =>
+        {
+            Settings.PaintEdgeOrganic = organicBox.IsChecked == true;
+            ApplySettings();
+            RaiseChanged();
+        };
+
+        var styleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+        (CliffStyle Style, string Label, string Tip)[] styles =
+        [
+            (CliffStyle.Rocky, "Rocky", "Columnar crags & natural stone cliff drop"),
+            (CliffStyle.Spire, "Spire", "Floating sky-island stalactites & hanging rock roots"),
+            (CliffStyle.Mesa, "Mesa", "Stepped canyon shelves & horizontal sedimentary strata"),
+            (CliffStyle.Podium, "Podium", "Chiseled ashlar masonry blocks & imperial terrace wall"),
+            (CliffStyle.Flat, "Flat", "2D top-surface border only (no vertical cliff drop)"),
+        ];
+        var styleButtons = new List<(CliffStyle Style, ToggleButton Btn)>();
+        foreach (var (st, lbl, stTip) in styles)
+        {
+            var cur = st;
+            var tb = new ToggleButton
+            {
+                Classes = { "tool" },
+                Content = lbl,
+                Height = 24,
+                Padding = new(6, 0),
+                FontSize = 11.5,
+                IsChecked = Settings.PaintCliffStyle == cur,
+            };
+            ToolTip.SetTip(tb, stTip);
+            tb.Click += (_, _) =>
+            {
+                Settings.PaintCliffStyle = cur;
+                foreach (var (otherSt, otherBtn) in styleButtons)
+                    otherBtn.IsChecked = otherSt == cur;
+                ApplySettings();
+                ShowEdgeSwatch();
+                RaiseChanged();
+            };
+            styleButtons.Add((cur, tb));
+            styleRow.Children.Add(tb);
+        }
+        var cliffSection = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = "World cliff style (against sky)", FontSize = 11.5, Classes = { "dim" } },
+                styleRow,
+            },
+        };
+
+        var filterBox = new TextBox { PlaceholderText = "Filter textures (e.g. stone, mud, brick)…", Height = 28 };
+        var wrap = new WrapPanel { ItemWidth = 64, ItemHeight = 74 };
+
+        void RebuildSwatches()
+        {
+            wrap.Children.Clear();
+            var offBtn = new Button
+            {
+                Classes = { "tool" },
+                Width = 60,
+                Height = 68,
+                Margin = new(2),
+                Padding = new(2),
+                BorderThickness = new(tool?.EdgeSource is null ? 1.5 : 1),
+                BorderBrush = tool?.EdgeSource is null ? new SolidColorBrush(Color.FromRgb(255, 198, 88)) : Colours.Edge,
+                Content = new TextBlock
+                {
+                    Text = "Off",
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            offBtn.Click += (_, _) =>
+            {
+                EdgeChosen?.Invoke(null);
+                flyout.Hide();
+            };
+            wrap.Children.Add(offBtn);
+
+            var entries = EdgeCandidates?.Invoke(filterBox.Text ?? "") ?? [];
+            foreach (var entry in entries)
+            {
+                if (entry.Source is not { Paths: [var firstPath, ..] } src)
+                    continue;
+                bool active = Equals(tool?.EdgeSource, src);
+                var thumb = new ThumbnailBox(44, true);
+                if (Pictures is { } pics)
+                    thumb.Show(stop => pics.GetPicture(firstPath, stop));
+                var cap = new TextBlock
+                {
+                    Text = entry.Name,
+                    FontSize = 10.5,
+                    MaxWidth = 56,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+                var btn = new Button
+                {
+                    Classes = { "tool" },
+                    Width = 60,
+                    Height = 68,
+                    Margin = new(2),
+                    Padding = new(2),
+                    BorderThickness = new(active ? 1.5 : 1),
+                    BorderBrush = active ? new SolidColorBrush(Color.FromRgb(255, 198, 88)) : Colours.Edge,
+                    Content = new StackPanel
+                    {
+                        Spacing = 2,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Children = { thumb, cap },
+                    },
+                };
+                ToolTip.SetTip(btn, $"{entry.Name}\nClick to use as {(IsWater ? "water shore" : "brush edge")}");
+                btn.Click += (_, _) =>
+                {
+                    EdgeChosen?.Invoke(src);
+                    flyout.Hide();
+                };
+                wrap.Children.Add(btn);
+            }
+        }
+
+        clearBtn.Click += (_, _) =>
+        {
+            EdgeChosen?.Invoke(null);
+            flyout.Hide();
+        };
+        filterBox.TextChanged += (_, _) => RebuildSwatches();
+        RebuildSwatches();
+
+        var scroller = new ScrollViewer { Height = 165, Content = wrap };
+        var hint = new TextBlock
+        {
+            Classes = { "dim" },
+            FontSize = 11,
+            Text = "Tip: Shift+Click any tile in Textures, or Alt+Shift+Click directly on any map to sample its ground/cliff texture as Edge.",
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        flyout.Content = new Border
+        {
+            Width = 308,
+            Padding = new(10),
+            Child = new StackPanel
+            {
+                Spacing = 8,
+                Children = { header, widthRow, cliffSection, hardBox, organicBox, filterBox, scroller, hint },
+            },
+        };
+        flyout.ShowAt(anchor);
     }
 }

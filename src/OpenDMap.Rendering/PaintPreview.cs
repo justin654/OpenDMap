@@ -108,6 +108,12 @@ internal sealed class PaintPreview : IDisposable
                 Ellipse(core, brush.Width * (1 - brush.Soft));
                 Outline.Draw(canvas, core, window.Line / 2f, SKColors.White.WithAlpha(140));
             }
+            if (brush.OuterWidth > brush.Width)
+            {
+                using var outer = new SKPath();
+                Ellipse(outer, brush.OuterWidth);
+                Outline.Draw(canvas, outer, window.Line * 0.9f, new SKColor(255, 198, 88, 220));
+            }
         }
         Outline.Draw(canvas, line, window.Line, SKColors.White);
         using var dots = new SKPaint { IsAntialias = true };

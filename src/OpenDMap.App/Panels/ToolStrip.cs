@@ -50,12 +50,15 @@ public abstract class ToolStrip : StackPanel
     /// <summary>Where there is no room for all sliders, those at the right go first. The numbers stay.</summary>
     private void Fit()
     {
+        FitMore(Room);
         NumberRow[] rows = [.. Children.OfType<NumberRow>().Where(r => r.IsVisible)];
         foreach (var row in rows)
             row.ShowSlider = true;
         for (int i = rows.Length - 1; i >= 0 && Wanted() > Room; i--)
             rows[i].ShowSlider = false;
     }
+
+    protected virtual void FitMore(double room) { }
 
     private double Wanted()
     {

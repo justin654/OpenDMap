@@ -50,6 +50,11 @@ internal sealed class TileGrid : ScrollViewer
             if (TileAt(e.Source) is not { } tile)
                 return;
             at = (tile.Number, false);
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && ShiftChosen?.Invoke(at.Number) == true)
+            {
+                Mark();
+                return;
+            }
             Chosen?.Invoke(at.Number);
             Mark();
         };
@@ -67,6 +72,8 @@ internal sealed class TileGrid : ScrollViewer
     public double Side { get => sheet.Side; set => sheet.Side = value; }
 
     public event Action<int>? Chosen;
+    /// <summary>Shift-click on a tile; returns true if handled without changing the main selection.</summary>
+    public event Func<int, bool>? ShiftChosen;
     /// <summary>The mouse begins to drag it out of the grid.</summary>
     public event Action<int, PointerEventArgs>? Dragged;
     /// <summary>The right button was clicked on it. The answer is whether a menu was shown.</summary>

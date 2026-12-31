@@ -19,6 +19,10 @@ internal sealed class Painting
     private OwnThing? own;
     /// <summary>The imported files that <see cref="source"/> needs. Another map gets them too.</summary>
     private ImmutableDictionary<string, byte[]> files = ImmutableDictionary<string, byte[]>.Empty;
+    private PaintSource? edgeSource;
+    private string edgeName = "";
+    private OwnThing? edgeOwn;
+    private ImmutableDictionary<string, byte[]> edgeFiles = ImmutableDictionary<string, byte[]>.Empty;
     /// <summary>The source was chosen before the client's textures were known, and may be only one picture of a family.</summary>
     private bool alone;
     /// <summary>The water that was chosen on this map. There may be none like it yet.</summary>
@@ -35,8 +39,11 @@ internal sealed class Painting
         this.panel = panel;
         this.slow = slow;
         panel.Chosen += Choose;
+        panel.EdgeChosen += ChooseEdge;
         panel.PictureChosen += Stamp;
         strip.Changed += Mark;
+        strip.EdgeChosen += ChooseEdge;
+        strip.EdgeCandidates = filter => panel.EdgeCandidates(filter);
     }
 
     /// <summary>The user chose something to paint with, so Paint should be the tool now.</summary>
@@ -91,11 +98,18 @@ internal sealed class Painting
     {
         var tool = to.Tools.Paint;
         to.Files.Add(files);
+        to.Files.Add(edgeFiles);
         if (source is { Kind: PaintKind.Ground } || source?.Paths.All(p => to.Files.FindPicture(p) is not null) == false)
         {
             source = null;
             name = "";
             own = null;
+        }
+        if (edgeSource is { Kind: PaintKind.Ground } || edgeSource?.Paths.All(p => to.Files.FindPicture(p) is not null) == false)
+        {
+            edgeSource = null;
+            edgeName = "";
+            edgeOwn = null;
         }
         last = to.State;
         GiveSource(to.Tools);
@@ -105,6 +119,7 @@ internal sealed class Painting
             tool.Pick = pick;
         }
         tool.Picked += UseSource;
+        tool.EdgePicked += SampleEdgeFromMap;
         tool.PickedUp += picked =>
         {
             pick = picked;
@@ -123,7 +138,9 @@ internal sealed class Painting
     {
         var tool = tools.Paint;
         (tool.Source, tool.SourceName, tool.Own) = IsWater ? (Water, TextureEntry.Water.Name, wet?.Own) : (source, name, own);
+        (tool.EdgeSource, tool.EdgeName, tool.EdgeOwn) = (edgeSource, edgeName, edgeOwn);
         panel.Water = Water;
+        panel.Edge = edgeSource;
         if (IsWater && map!.Ground is not null && !WaterSky.HasBackground(map.State))
             _ = map.Colours(); // the first water asks for them, and then nobody should have to wait
         tools.NoTexture = panel.Textures is null && panel.Problem is null ? "Still reading the textures" : "Choose a texture";
@@ -226,8 +243,13 @@ internal sealed class Painting
         source = null;
         name = "";
         own = null;
+        edgeSource = null;
+        edgeName = "";
+        edgeOwn = null;
         pick = null;
         files = files.Clear();
+        edgeFiles = edgeFiles.Clear();
+        panel.Edge = null;
         alone = false;
         InHand = false;
         IsWater = false;
@@ -254,6 +276,37 @@ internal sealed class Painting
     {
         UseSource(wanted);
         TakeBrush();
+    }
+
+    public void ChooseEdge(PaintSource? wanted)
+    {
+        if (wanted is not { Kind: PaintKind.Texture })
+        {
+            edgeSource = null;
+            edgeName = "";
+            edgeOwn = null;
+            edgeFiles = edgeFiles.Clear();
+        }
+        else
+        {
+            edgeSource = wanted;
+            edgeName = panel.NameOf(wanted);
+            edgeOwn = map?.State.Own.FirstOrDefault(t => t.Kind == OwnKind.Texture && t.Files.SequenceEqual(wanted.Paths));
+            edgeFiles = wanted.Paths.Where(OwnFiles.IsOurs).Select(p => (Path: p, Data: map?.Files.Read(p)))
+                .Where(f => f.Data is not null).ToImmutableDictionary(f => f.Path, f => f.Data!);
+            if (map is not null)
+                map.Files.Add(edgeFiles);
+        }
+        panel.Edge = edgeSource;
+        Refresh();
+    }
+
+    private void SampleEdgeFromMap(PaintSource? sampled)
+    {
+        if (sampled is { Kind: PaintKind.Texture, Paths: [var first, ..] } && panel.Textures?.Of(first) is { } family)
+            sampled = new(PaintKind.Texture, family.Paths);
+        ChooseEdge(sampled);
+        Refused?.Invoke(edgeName.Length > 0 ? $"Sampled edge: {edgeName}" : "Edge cleared");
     }
 
     /// <summary>Takes the water into the hand, or the texture that was there before it.</summary>

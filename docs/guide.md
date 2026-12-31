@@ -46,8 +46,14 @@ its slider, or drag its name to the left or right, with Shift in steps of ten. A
 
 - **Area** paints a rectangle, **Fill** all ground of the same colour that touches. **Tolerance** says how much the colour may differ,
   and with Shift it fills everywhere on the map.
+- **Edge / Shore** wraps **Brush** and **Area** strokes in an outer border material (such as stone, canyon rock, cobble, or sand). Over
+  existing terrain, the border feathers naturally into surrounding ground without leaving ring scars across overlapping strokes; over
+  empty sky (or chasms cut with **Empty**), grass/floor extends right to the brink and extrudes a shaded 2.5D vertical cliff wall downward
+  (**Rocky**, **Spire** stalactites, **Mesa** canyon strata, **Podium** carved masonry, or **Flat** 2D border).
+  Pick an edge texture from the **Edge** button on the paint bar, Shift+click / right-click any tile in **Textures**, or **Alt+Shift+click**
+  directly on any open map to sample its ground/cliff texture as your Edge.
 - **Squares** paints in steps of 16 pixels, without a soft edge. **Fill** then takes whole squares, and ends in steps beside water too.
-- Alt+click takes the texture from the map.
+- Alt+click takes the texture from the map (Alt+Shift+click takes it as the **Edge / Shore** material).
 - **Empty**, beside the textures, makes a hole. The backgrounds show through it.
 - Some maps have blended ground. There a texture goes to corners 64 pixels apart and fades by itself. **Fine** paints pixels
   there too.
@@ -56,7 +62,9 @@ Paint changes only what is seen. Cells stay blocked or free as they are, except 
 
 ## Paint water
 
-1. Take **Water** (W) and drag with **Brush**. The shore is as soft as **Soft edge** says.
+1. Take **Water** (W) and drag with **Brush**. The shore is as soft as **Soft edge** says (set **Soft edge** to `0` for a crisp hard
+   shoreline, or pick a **Shore** bank texture on the paint bar / via Shift+click in **Textures** to lay a solid stone, sand, or mud bank
+   around and under new water automatically).
 2. The water moves, and nobody can walk on it. Untick **Block** above the map to leave the cells as they are. A map without a
    background gets a sky, which moves behind the water and goes with the last of it.
 
