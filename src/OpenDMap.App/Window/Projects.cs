@@ -105,6 +105,16 @@ internal sealed class Projects
             settings.OpenedProject(Path.GetFullPath(path));
     }
 
+    internal Task<bool> OpenCreated(NewMap wanted, bool holdsWork = false) =>
+        Replace(wanted.Name, _ => MapProject.Create(window.Client!.Files, wanted, SortsLying()), holdsWork: holdsWork);
+
+    internal Task<bool> OpenClientMap(MapItem item, bool holdsWork = false)
+    {
+        uint? number = window.Maps.NumberOf(item);
+        return Replace(item.Name, _ => MapProject.FromClient(window.Client!.Files, item.File, number, item.PieceSize, SortsLying()),
+            item, holdsWork: holdsWork);
+    }
+
     /// <summary>
     /// Offers what a crash left, one after another until one is taken or the user has seen enough. Only at the first client, or
     /// when asked for.

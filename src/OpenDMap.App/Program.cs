@@ -4,10 +4,12 @@ namespace OpenDMap.App;
 
 internal static class Program
 {
-    /// <summary>OpenDMap [client folder [map name or number]], or OpenDMap --picture ... (see PictureCommand).</summary>
+    /// <summary>OpenDMap [client folder [map]], OpenDMap --picture ..., or OpenDMap --mcp ... (see McpCommand).</summary>
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--mcp", ..])
+            return McpCommand.Run(args[1..]);
         if (args is not ["--picture", ..])
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         PictureCommand.UseConsoleOfCaller();

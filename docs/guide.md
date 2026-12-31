@@ -133,6 +133,7 @@ With an **Autotile kit** in your hand:
   walking (teal) versus 16-cell Conquer jumping over walls (orange).
 - **Server spawns and SQL:** Press Ctrl+Shift+M (**Map**, **Server spawns…**) or right click the ground to place NPCs, monster
   generator zones and portal targets and export MySQL SQL (`cq_npc`, `cq_generator`, `cq_passway`), JSON or CSV.
+- **MCP server for AI tools:** Press Ctrl+Alt+M (**Tools**, **MCP server…**) to copy the `--mcp` configuration for Claude, Cursor or VS Code and toggle the live window bridge (with Read-Only and Disk-Export permission switches and full Ctrl+Z undo).
 
 ## Your own picture as an object
 
@@ -268,7 +269,7 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Jump reachability | Ctrl+J |
 | Symmetry | Ctrl+Shift+Y |
 | Make preset, Auto-find kits | Ctrl+Shift+K, Ctrl+Alt+K |
-| Make scene, Server spawns | Ctrl+Shift+L, Ctrl+Shift+M |
+| Make scene, Server spawns, MCP server | Ctrl+Shift+L, Ctrl+Shift+M, Ctrl+Alt+M |
 | Save, Save as, Open project | Ctrl+S, Ctrl+Shift+S, Ctrl+O |
 | New map, Copy under a new number | Ctrl+N, Ctrl+Shift+N |
 | Check, Install, Installs | F8, Ctrl+I, Ctrl+Shift+I |

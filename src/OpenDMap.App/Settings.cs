@@ -30,6 +30,11 @@ public sealed class Settings
     public bool Moving { get; set; }
     public bool PlaySounds { get; set; }
 
+    // MCP server & live AI bridge
+    public bool McpEnabled { get; set; }
+    public bool McpAllowEdits { get; set; } = true;
+    public bool McpAllowExports { get; set; }
+
     // the tools
     public CellShape Shape { get; set; }
     public HeightMode Mode { get; set; }

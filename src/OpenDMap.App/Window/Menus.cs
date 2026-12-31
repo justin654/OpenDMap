@@ -66,6 +66,7 @@ internal static class Menus
             "-", "Paint", "Water", "Blocked cells", "Heights", "Ground types",
             "-", "Place an exit", "Symmetry",
             "-", "Brush", "Area", "Fill", "Stamp", "Erase", "Line", "Path", "Room", "Scatter", "Fine", "Block", "Squares", "Ground", "Cells", "Things", "Set", "Raise", "Lower",
+            "-", "MCP server…",
         ]),
         ("View",
         [

@@ -21,6 +21,7 @@ Grab the latest `OpenDMap-*-win-x64.zip` from [**Releases**](https://github.com/
 - **Objects & Free Transform:** Place, flip, rotate, and scale (`Ctrl+T`) 2D sprites, walkable `.scene` bridges/buildings, looping 3D `.c3` effects (with live library thumbnails), spatial `.wav` audio, and exits.
 - **PvP symmetry & 16-cell jump audit:** Live 2-way, 4-way, and 180° mirror editing (`Ctrl+Shift+Y`) plus Conquer 16-cell jump reachability & wall-leak checking (`Ctrl+J`).
 - **Server planner & minimap radar:** Place NPCs, monster generator zones, and portals with MySQL SQL / JSON / CSV export (`Ctrl+Shift+M`), and generate `ani/MiniMap` `.dds` radars on install or export.
+- **Built-in MCP server (`--mcp`):** Connect Claude, Cursor, Antigravity, or VS Code directly to `OpenDMap.exe --mcp` (configurable under **Tools → MCP server…**, `Ctrl+Alt+M`) with live undoable window bridging, Read-Only / Export safety permissions, and inline PNG visual previews.
 - **Safe install & export:** Validate maps (`F8`), install with automatic rollback backups, or export standalone client packages and server `.DMap` files.
 
 <table align="center">
@@ -73,6 +74,7 @@ Command-line shortcuts:
 OpenDMap <client folder> [map]
 OpenDMap <project.odmap>
 OpenDMap --picture <client folder> <map> <out.png> [width height [x y zoom]] [layers]
+OpenDMap --mcp [--client <client folder>] [--project <project.odmap>] [--read-only]
 ```
 
 *(For `--picture`, omitting `x y` renders the whole map. Optional layers: `Blocked`, `Heights`, `GroundTypes`, `Exits`, `Effects`, `Sounds`, `Grid`.)*
@@ -88,6 +90,7 @@ OpenDMap --picture <client folder> <map> <out.png> [width height [x y zoom]] [la
 | Scatter brush (while placing) | `4` |
 | Symmetry mode, 16-cell Jump reachability | `Ctrl+Shift+Y`, `Ctrl+J` |
 | Make walkable `.scene`, Server spawns & SQL | `Ctrl+Shift+L`, `Ctrl+Shift+M` |
+| MCP server & live AI bridge settings | `Ctrl+Alt+M` |
 | Animate 3D effects, Play ambient sounds | `Shift+5`, `Shift+9` |
 | Full keyboard reference & guide | `F1` ([docs/guide.md](docs/guide.md)) |
 
@@ -99,7 +102,7 @@ OpenDMap --picture <client folder> <map> <out.png> [width height [x y zoom]] [la
 | 7878 | read and written | not tried yet |
 | 5016 | maps read | not tried yet |
 
-*Only Windows has a download for now. Linux and macOS should build from source but are untested.
+Only Windows has a download for now. Linux and macOS should build from source but are untested.
 
 - New maps support `8` to `2028` cells per side; ground stamps copy up to `100 × 100` cells.
 - Custom imported sprites support up to `1024 × 1024` px and up to `16` animation frames.

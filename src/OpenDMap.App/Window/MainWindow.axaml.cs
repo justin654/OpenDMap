@@ -36,6 +36,7 @@ public sealed partial class MainWindow : Window
     internal Sounds Sounds { get; }
     internal Backgrounds Backgrounds { get; }
     internal Waters Waters { get; }
+    internal McpBridgeServer Mcp { get; }
 
     internal OpenClient? Client => Clients.Open;
     internal OpenMap? Open { get; private set; }
@@ -76,6 +77,7 @@ public sealed partial class MainWindow : Window
         Sounds = new(this);
         Backgrounds = new(LayerPanel, this);
         Waters = new(LayerPanel, this);
+        Mcp = new(this, settings);
         ToolChoice = new(this);
         Edits = new(this);
         Popups = new(this, new WindowActs(this, acts));
@@ -115,6 +117,7 @@ public sealed partial class MainWindow : Window
         {
             Hint(null);
             KeepSettings();
+            Mcp.Dispose();
             Sounds.Dispose();
             Projects.End();
         };
@@ -209,6 +212,8 @@ public sealed partial class MainWindow : Window
         Properties.Entered += () => View.Focus();
         Properties.SoundPreviewWanted += sound => Sounds.Preview(sound, toggleIfSame: true);
     }
+
+    internal Task OpenMcpDialog() => Dialogs.ShowMcp(this, new McpDialog(settings, Mcp, Client?.Files.Root));
 
     internal async Task LoadScatterFamily(LibraryItem seed, bool replace)
     {

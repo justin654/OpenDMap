@@ -68,6 +68,7 @@ internal sealed class WindowActs
         Tool(window.ExitButton, Icons.Exit, "Place an exit", window.ToolChoice.PlaceExits, "X");
         acts.Add(window.SymmetryButton, "Tools", "Symmetry", NoEdit, window.Extras.CycleSymmetry, "Ctrl+Shift+Y",
             isOn: () => window.Extras.Symmetry != SymmetryMode.Off);
+        Command(null, "Tools", "MCP server", Busy, window.OpenMcpDialog, "Ctrl+Alt+M");
 
         void Tool(ToggleButton button, Geometry icon, string name, Action take, string key)
         {
