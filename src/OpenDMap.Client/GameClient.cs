@@ -68,6 +68,7 @@ public sealed class GameClient : GameFiles, IDisposable
         IEnumerable<string> listed = [];
         if (Loose.Find("ini/package.ini") is { } list)
             listed = File.ReadAllLines(list).Select(l => l.Trim()).Where(l => l.Length > 4 && !l.StartsWith('['))
+                .Select(l => l.EndsWith(".tpd", StringComparison.OrdinalIgnoreCase) ? Path.ChangeExtension(l, ".tpi") : l)
                 .Select(Loose.Find).OfType<string>();
         return listed.Concat(Loose.In("")).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".wdf" or ".tpi")
             .Distinct(StringComparer.OrdinalIgnoreCase);

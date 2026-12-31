@@ -37,6 +37,32 @@ internal static class PropertyFields
             Of<Exit>("Number", "", One, t => $"{t.Number}", (t, text) => t with { Number = Whole(text, 0, int.MaxValue, t.Number)[0] }),
             Cell<Exit>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y }),
         ],
+        ServerSpawn { Kind: ServerSpawnKind.Generator } =>
+        [
+            Cell<ServerSpawn>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y }),
+            Of<ServerSpawn>("Zone size", "cells", ["width", "height"], t => $"{t.Width}, {t.Height}",
+                (t, text) => Whole(text, 1, 999, t.Width, t.Height) is var n ? t with { Width = n[0], Height = n[1] } : t),
+            Of<ServerSpawn>("Max count", "", One, t => $"{t.SubTypeOrCount}",
+                (t, text) => t with { SubTypeOrCount = Whole(text, 1, 9999, t.SubTypeOrCount)[0] }),
+            Of<ServerSpawn>("Rest time", "s", One, t => $"{t.DirectionOrRest}",
+                (t, text) => t with { DirectionOrRest = Whole(text, 1, 999999, t.DirectionOrRest)[0] }),
+            Of<ServerSpawn>("Monster ID", "", One, t => $"{t.TypeOrLook}",
+                (t, text) => t with { TypeOrLook = Whole(text, 0, int.MaxValue, t.TypeOrLook)[0] }),
+        ],
+        ServerSpawn { Kind: ServerSpawnKind.Npc } =>
+        [
+            Cell<ServerSpawn>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y }),
+            Of<ServerSpawn>("Facing", "0–7", One, t => $"{t.DirectionOrRest}",
+                (t, text) => t with { DirectionOrRest = Whole(text, 0, 7, t.DirectionOrRest)[0] }),
+            Of<ServerSpawn>("NPC ID", "", One, t => $"{t.TypeOrLook}",
+                (t, text) => t with { TypeOrLook = Whole(text, -999999, int.MaxValue, t.TypeOrLook)[0] }),
+            Of<ServerSpawn>("NPC type", "", One, t => $"{t.SubTypeOrCount}",
+                (t, text) => t with { SubTypeOrCount = Whole(text, 0, 9999, t.SubTypeOrCount)[0] }),
+        ],
+        ServerSpawn =>
+        [
+            Cell<ServerSpawn>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y }),
+        ],
         EffectObject effect =>
         [
             Position<EffectObject>(places, t => (t.X, t.Y), (t, x, y) => t with { X = x, Y = y }),

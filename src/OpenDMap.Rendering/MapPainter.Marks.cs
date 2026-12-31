@@ -26,6 +26,10 @@ public sealed partial class MapPainter
             foreach (var ghostEffect in frame.GhostEffects)
                 if (window.Sees(ghostEffect.Bounds))
                     EffectPainter.Draw(canvas, window, pictures, ghostEffect, time, opacity: 0.88f);
+        if (!frame.GhostActors.IsDefaultOrEmpty)
+            foreach (var ghostActor in frame.GhostActors)
+                if (window.Sees(ghostActor.Bounds))
+                    ActorPainter.Draw(canvas, window, pictures, ghostActor, time, opacity: 0.88f);
     }
 
     private void DrawFeet(SKCanvas canvas, MapWindow window, IEnumerable<Sprite> sprites, Func<int, bool> of, SKColor colour)
@@ -47,9 +51,10 @@ public sealed partial class MapPainter
         var shown = frame.Selection.Except(frame.Preview.Hidden);
         var frames = new Dictionary<int, SKRectI>();
         foreach (var (kind, sprites) in (ReadOnlySpan<(MapLayers, ImmutableArray<Sprite>)>)
-            [(MapLayers.Lying, scene.Lying), (MapLayers.Standing, scene.Standing)])
+            [(MapLayers.Lying, scene.Lying), (MapLayers.Standing, scene.Standing),
+                (MapLayers.Standing, frame.SpawnSprites.IsDefault ? [] : frame.SpawnSprites)])
         {
-            if (!layers.HasFlag(kind))
+            if (sprites.IsEmpty || !layers.HasFlag(kind))
                 continue;
             DrawFeet(canvas, window, sprites, shown.Contains, Selected.WithAlpha(70));
             foreach (var sprite in sprites)
@@ -59,6 +64,18 @@ public sealed partial class MapPainter
                     frames[sprite.Id] = frames.TryGetValue(sprite.Id, out var other) ? SKRectI.Union(other, place) : place;
                 }
         }
+        if (layers.HasFlag(MapLayers.Standing) && !frame.Actors.IsDefaultOrEmpty)
+            foreach (var actor in frame.Actors)
+                if (shown.Contains(actor.Id))
+                {
+                    var box = ActorPainter.TightScreenBox(actor.Model, actor.Facing);
+                    var place = new SKRectI(
+                        actor.WorldX + (int)MathF.Floor(box.Left),
+                        actor.WorldY + (int)MathF.Floor(box.Top),
+                        actor.WorldX + (int)MathF.Ceiling(box.Right),
+                        actor.WorldY + (int)MathF.Ceiling(box.Bottom));
+                    frames[actor.Id] = place;
+                }
         foreach (var place in frames.Values)
             if (window.Sees(place))
                 DrawFrame(canvas, window, window.Screen(place), Selected);
@@ -136,7 +153,8 @@ public sealed partial class MapPainter
         foreach (var ghostThing in frame.Preview.Ghosts)
             if (ghostThing is SoundObject { Range: > 0 } ghostSound)
                 DrawSoundRangeRing(canvas, window, ghostSound);
-        var pictured = frame.Ghosts.Select(g => g.Id).ToHashSet();
+        var pictured = frame.Ghosts.Select(g => g.Id).Concat(
+            frame.GhostActors.IsDefaultOrEmpty ? [] : frame.GhostActors.Select(a => a.Id)).ToHashSet();
         for (int i = 0; i < frame.Preview.Ghosts.Length; i++)
             if (!pictured.Contains(i))
                 MarkThing(frame.Preview.Ghosts[i], false);
@@ -183,6 +201,7 @@ public sealed partial class MapPainter
             SoundObject sound => new(sound.X, sound.Y, SoundColour, MapScene.NameOf(sound.File.Value)),
             CoverObject picture => OnCell(picture.X, picture.Y, Missing, picture.Key.Value, true),
             SceneObject building => OnCell(building.X, building.Y, Missing, MapScene.NameOf(building.File.Value), true),
+            ServerSpawn spawn => OnCell(spawn.X, spawn.Y, spawn.Kind == ServerSpawnKind.Generator ? MonsterColour : NpcColour, spawn.Name, false),
             _ => null,
         };
 
@@ -350,20 +369,28 @@ public sealed partial class MapPainter
 
     private void DrawServerSpawns(SKCanvas canvas, MapWindow window, MapLayers layers)
     {
-        var spawns = scene.State.Spawns;
-        if (spawns.IsEmpty || !layers.HasFlag(MapLayers.Exits))
+        var placedSpawns = frame.Spawns.IsDefault ? scene.State.PlacedSpawns : frame.Spawns;
+        if (placedSpawns.IsEmpty || !layers.HasFlag(MapLayers.Exits))
             return;
+
+        var hidden = frame.Preview.Hidden;
+        var selected = frame.Selection;
+        var actorIds = frame.Actors.IsDefaultOrEmpty ? [] : frame.Actors.Select(a => a.Id).ToHashSet();
 
         using var font = new SKFont(SKTypeface.Default, 11.5f);
         using var paint = new SKPaint { IsAntialias = true };
         bool showLabels = window.Zoom >= 0.22;
 
-        foreach (var s in spawns)
+        foreach (var item in placedSpawns)
         {
+            if (hidden.Contains(item.Id) || item.Thing is not ServerSpawn s)
+                continue;
+            bool isSelected = selected.Contains(item.Id);
+
             SKColor col = s.Kind switch
             {
-                ServerSpawnKind.Npc => new(255, 210, 70),
-                ServerSpawnKind.Generator => new(255, 110, 140),
+                ServerSpawnKind.Npc => NpcColour,
+                ServerSpawnKind.Generator => MonsterColour,
                 ServerSpawnKind.Passway => new(95, 215, 255),
                 _ => new(120, 245, 155),
             };
@@ -373,11 +400,11 @@ public sealed partial class MapPainter
                 var rect = new CellRect(s.X, s.Y, s.X + s.Width - 1, s.Y + s.Height - 1);
                 using var zonePath = Around(window, rect);
                 paint.Style = SKPaintStyle.Fill;
-                paint.Color = col.WithAlpha(34);
+                paint.Color = col.WithAlpha(isSelected ? (byte)52 : (byte)34);
                 canvas.DrawPath(zonePath, paint);
                 paint.Style = SKPaintStyle.Stroke;
-                paint.StrokeWidth = window.Line;
-                paint.Color = col.WithAlpha(175);
+                paint.StrokeWidth = isSelected ? window.Line * 1.6f : window.Line;
+                paint.Color = isSelected ? Selected : col.WithAlpha(175);
                 canvas.DrawPath(zonePath, paint);
             }
 
@@ -386,11 +413,20 @@ public sealed partial class MapPainter
             if (sx < -220 || sy < -30 || sx > window.Width + 30 || sy > window.Height + 30)
                 continue;
 
-            paint.Style = SKPaintStyle.Fill;
-            paint.Color = SKColors.Black;
-            canvas.DrawCircle(sx, sy, 5.5f, paint);
-            paint.Color = col;
-            canvas.DrawCircle(sx, sy, 4f, paint);
+            bool has3dBody = layers.HasFlag(MapLayers.Standing) && actorIds.Contains(item.Id);
+            if (!has3dBody || isSelected)
+            {
+                paint.Style = SKPaintStyle.Fill;
+                if (isSelected)
+                {
+                    paint.Color = Selected;
+                    canvas.DrawCircle(sx, sy, 7.5f, paint);
+                }
+                paint.Color = SKColors.Black;
+                canvas.DrawCircle(sx, sy, 5.5f, paint);
+                paint.Color = col;
+                canvas.DrawCircle(sx, sy, 4f, paint);
+            }
 
             if (!showLabels)
                 continue;
@@ -401,10 +437,12 @@ public sealed partial class MapPainter
                 ServerSpawnKind.Passway => $"[→{s.TargetMapId}:{s.TargetX},{s.TargetY}] {s.Name}",
                 _ => $"[Revive] {s.Name}",
             };
+            float labelY = has3dBody ? sy + 14f : sy + 4f;
+            paint.Style = SKPaintStyle.Fill;
             paint.Color = SKColors.Black;
-            canvas.DrawText(tag, sx + 9, sy + 5, font, paint);
-            paint.Color = col;
-            canvas.DrawText(tag, sx + 8, sy + 4, font, paint);
+            canvas.DrawText(tag, sx + 9, labelY + 1, font, paint);
+            paint.Color = isSelected ? Selected : col;
+            canvas.DrawText(tag, sx + 8, labelY, font, paint);
         }
     }
 }

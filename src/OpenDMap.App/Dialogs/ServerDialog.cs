@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input.Platform;
 using Avalonia.Layout;
@@ -8,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
+using OpenDMap.Rendering;
 
 namespace OpenDMap.App;
 
@@ -21,6 +23,9 @@ public sealed class ServerDialog : Dialog
     private readonly uint mapId;
     private readonly string mapName;
     private readonly Action<int, int>? goToCell;
+    private readonly Library? library;
+    private readonly Thumbnails? thumbnails;
+    private readonly Button browseCatalogBtn;
 
     private readonly List<ServerSpawn> items;
     private readonly ListBox listBox = new() { Name = "SpawnListBox" };
@@ -74,13 +79,17 @@ public sealed class ServerDialog : Dialog
         CellRect? selectedArea = null,
         Action<int, int>? goToCell = null,
         ServerSpawnKind? addInitial = null,
-        Func<Window, Task<string?>>? exportServerDMap = null)
+        Func<Window, Task<string?>>? exportServerDMap = null,
+        Library? library = null,
+        Thumbnails? thumbnails = null)
         : base($"Server spawns & SQL — {mapName} (MapId {mapId})", "Cancel")
     {
         this.state = state;
         this.mapId = mapId;
         this.mapName = mapName;
         this.goToCell = goToCell;
+        this.library = library;
+        this.thumbnails = thumbnails;
         items = [.. state.Spawns];
 
         int maxW = Math.Max(1, state.Cells.Width), maxH = Math.Max(1, state.Cells.Height);
@@ -124,6 +133,14 @@ public sealed class ServerDialog : Dialog
         goBtn.Classes.Add("tool");
         goBtn.IsVisible = goToCell is not null;
 
+        browseCatalogBtn = new Button
+        {
+            Content = "Browse 3D meshes…",
+            Classes = { "tool" },
+            IsVisible = library is not null,
+        };
+        browseCatalogBtn.Click += (_, _) => ShowActorCatalogFlyout(browseCatalogBtn);
+
         editorPanel = new StackPanel
         {
             Spacing = 8,
@@ -134,7 +151,7 @@ public sealed class ServerDialog : Dialog
                 InlineRow("Name & optional ID", nameBox, entityIdBox),
                 InlineRow("Cell (X, Y)", xBox, yBox, goBtn),
                 sizeRow,
-                DynamicRow(typeLookLabel, typeLookBox),
+                DynamicRow(typeLookLabel, typeLookBox, browseCatalogBtn),
                 DynamicRow(subCountLabel, subCountBox),
                 DynamicRow(dirRestLabel, dirRestBox),
                 targetRow,
@@ -376,6 +393,7 @@ public sealed class ServerDialog : Dialog
     {
         sizeRow.IsVisible = kind == ServerSpawnKind.Generator;
         targetRow.IsVisible = kind is ServerSpawnKind.Passway or ServerSpawnKind.Revive;
+        browseCatalogBtn.IsVisible = library is not null && kind is ServerSpawnKind.Npc or ServerSpawnKind.Generator;
         if (typeLookLabel.Parent is Control typeRow) typeRow.IsVisible = kind != ServerSpawnKind.Revive;
         if (subCountLabel.Parent is Control subRow) subRow.IsVisible = kind is ServerSpawnKind.Npc or ServerSpawnKind.Generator;
         if (dirRestLabel.Parent is Control dirRow) dirRow.IsVisible = kind is ServerSpawnKind.Npc or ServerSpawnKind.Generator;
@@ -469,5 +487,94 @@ public sealed class ServerDialog : Dialog
         byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(outputBox.Text ?? "");
         await Task.Run(() => UserFiles.SaveAtomic(path, utf8));
         ShowMessage($"Saved to {Path.GetFileName(path)}", wrong: false);
+    }
+
+    private void ShowActorCatalogFlyout(Control anchor)
+    {
+        if (library is null)
+            return;
+        int idx = listBox.SelectedIndex;
+        if (idx < 0 || idx >= items.Count)
+            return;
+        bool isMonster = items[idx].Kind == ServerSpawnKind.Generator;
+        var wantedKind = isMonster ? LibraryKind.Monster : LibraryKind.Npc;
+
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        var searchBox = new TextBox
+        {
+            PlaceholderText = isMonster ? "Filter monsters (e.g. Pheasant, Bandit, 201)…" : "Filter NPCs (e.g. Storekeeper, Pharmacist, Guard)…",
+            Height = 28,
+        };
+        var wrap = new WrapPanel { ItemWidth = 76, ItemHeight = 88 };
+
+        void Rebuild()
+        {
+            wrap.Children.Clear();
+            var matches = library.Find(searchBox.Text ?? "", wantedKind).Take(60);
+            foreach (var entry in matches)
+            {
+                if (entry.Example is not ServerSpawn ex)
+                    continue;
+                var thumb = new ThumbnailBox(52);
+                thumb.Show(thumbnails, entry);
+                var label = new TextBlock
+                {
+                    Text = entry.Title,
+                    FontSize = 10.5,
+                    MaxWidth = 68,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                };
+                var btn = new Button
+                {
+                    Classes = { "tool" },
+                    Width = 72,
+                    Height = 82,
+                    Margin = new(2),
+                    Padding = new(2),
+                    Content = new StackPanel
+                    {
+                        Spacing = 2,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        Children = { thumb, label },
+                    },
+                };
+                ToolTip.SetTip(btn, $"{entry.Title}\n{entry.Table}");
+                btn.Click += (_, _) =>
+                {
+                    typeLookBox.Value = ex.TypeOrLook;
+                    if (string.IsNullOrWhiteSpace(nameBox.Text)
+                        || nameBox.Text.StartsWith("NPC_", StringComparison.OrdinalIgnoreCase)
+                        || nameBox.Text.StartsWith("MonsterZone_", StringComparison.OrdinalIgnoreCase))
+                        nameBox.Text = ex.Name;
+                    flyout.Hide();
+                };
+                wrap.Children.Add(btn);
+            }
+        }
+
+        searchBox.TextChanged += (_, _) => Rebuild();
+        Rebuild();
+
+        flyout.Content = new Border
+        {
+            Width = 336,
+            Padding = new(10),
+            Child = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = isMonster ? "Choose 3D Monster Mesh" : "Choose 3D NPC Mesh",
+                        FontWeight = FontWeight.SemiBold,
+                    },
+                    searchBox,
+                    new ScrollViewer { Height = 250, Content = wrap },
+                },
+            },
+        };
+        flyout.ShowAt(anchor);
     }
 }

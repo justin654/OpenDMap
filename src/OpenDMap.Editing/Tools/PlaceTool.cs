@@ -613,6 +613,7 @@ public sealed class PlaceTool(MapEditor editor) : Tool(editor)
         {
             SceneObject p => (MapThing)(p with { X = c.X, Y = c.Y }),
             CoverObject p => p with { X = c.X, Y = c.Y },
+            ServerSpawn p => p with { X = c.X, Y = c.Y },
             _ => thing,
         })];
     }

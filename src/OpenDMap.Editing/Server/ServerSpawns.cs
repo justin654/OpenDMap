@@ -17,7 +17,7 @@ public enum ServerSpawnKind
 /// Editor-side server planning marker (NPC, Monster Generator spawn box, Portal Passway target, or Revive spot) persisted in .odmap
 /// projects and exportable to MySQL SQL (cq_npc / cq_generator / cq_passway), JSON, or CSV.
 /// </summary>
-public sealed record ServerSpawn
+public sealed record ServerSpawn : Formats.MapThing
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public ServerSpawnKind Kind { get; init; } = ServerSpawnKind.Npc;

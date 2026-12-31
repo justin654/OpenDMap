@@ -48,10 +48,10 @@ internal static class McpToolCatalog
             IsWriteTool: true),
 
         new("search_library",
-            "Searches placeable assets in the client (Picture sprites, walkable Scenes, 3D .c3 Effects, and .wav Sounds) with exact .ani table, key, usage count, and pixel bounds.",
+            "Searches placeable assets in the client (Picture sprites, walkable Scenes, 3D .c3 Effects, .wav Sounds, 3D NPCs, and 3D Monsters) with exact table/ID, key, usage count, and bounds.",
             Obj(
-                ("query", Str("Search keywords (e.g. 'tree', 'wall', 'bridge', 'fountain', 'water'). Empty lists top used assets.")),
-                ("kind", EnumStr("Optional asset kind filter.", "Picture", "Scene", "Effect", "Sound")),
+                ("query", Str("Search keywords (e.g. 'tree', 'wall', 'storekeeper', 'pharmacist', 'pheasant', 'guard'). Empty lists top used assets.")),
+                ("kind", EnumStr("Optional asset kind filter.", "Picture", "Scene", "Effect", "Sound", "Npc", "Monster")),
                 ("onlyInMap", Bool("If true, restrict to assets already placed on the open map.")),
                 ("limit", Int("Maximum items to return (1..150, default 40).")))),
 
@@ -147,7 +147,7 @@ internal static class McpToolCatalog
             IsWriteTool: true),
 
         new("place_objects",
-            "Places one or more Picture sprites, walkable Scenes, 3D Effects, spatial Sounds, or Exits onto the map.",
+            "Places one or more Picture sprites, walkable Scenes, 3D Effects, spatial Sounds, Exits, or 3D test NPCs & Monsters (synced to .odmap ServerSpawns / cq_npc / cq_generator SQL without polluting .DMap) onto the map.",
             WithReq(Obj(
                 ("items", new JsonObject
                 {
@@ -158,8 +158,9 @@ internal static class McpToolCatalog
                         ["type"] = "object",
                         ["properties"] = new JsonObject
                         {
-                            ["kind"] = EnumStr("Asset kind.", "Picture", "Scene", "Effect", "Sound", "Exit"),
-                            ["name"] = Str("Key/name (e.g. 'tree12', 'map/scene/hq09.scene', 'fountain', 'sound/water.wav')."),
+                            ["kind"] = EnumStr("Asset kind.", "Picture", "Scene", "Effect", "Sound", "Exit", "Npc", "Monster"),
+                            ["name"] = Str("Key/name or numeric NPC/Monster ID (e.g. 'tree12', 'Storekeeper', 'Pharmacist', 'Pheasant', 'Guard')."),
+                            ["label"] = Str("Optional custom in-game display name for Npc/Monster (e.g. 'Market Alchemist' while using 'Pharmacist' mesh)."),
                             ["ani"] = Str("Optional .ani/.json table for Picture (auto-resolved from library if omitted)."),
                             ["x"] = Int("Cell X (or optional world pixel X if worldPixels=true for Effect/Sound)."),
                             ["y"] = Int("Cell Y (or optional world pixel Y if worldPixels=true for Effect/Sound)."),
@@ -167,6 +168,12 @@ internal static class McpToolCatalog
                             ["onGround"] = Bool("For Picture on format 1006+: place flat on Lying layer below players."),
                             ["offsetX"] = Int("Optional custom sprite OffsetX in pixels (uses library/sprite default if omitted)."),
                             ["offsetY"] = Int("Optional custom sprite OffsetY in pixels (uses library/sprite default if omitted)."),
+                            ["facing"] = Int("For Npc: 8-way Conquer compass facing direction 0..7 (default 1)."),
+                            ["npcType"] = Int("For Npc: cq_npc type column (default 2 = Shopkeeper/Talker)."),
+                            ["width"] = Int("For Monster: cq_generator spawn box width CX in cells (default 6)."),
+                            ["height"] = Int("For Monster: cq_generator spawn box height CY in cells (default 6)."),
+                            ["maxCount"] = Int("For Monster: max_per_gen count (default 10)."),
+                            ["restSeconds"] = Int("For Monster: respawn rest_secs (default 30)."),
                             ["range"] = Int("For Sound: audible hearing radius in world pixels (default 1200)."),
                             ["volume"] = Int("For Sound: volume 1..100 (default 85)."),
                             ["exitNumber"] = Int("For Exit: portal passway index."),
@@ -179,13 +186,13 @@ internal static class McpToolCatalog
             IsWriteTool: true),
 
         new("modify_objects",
-            "Moves, deletes, transforms (flipHorizontal, flipVertical, rotateDegrees, scale), or compiles selected objects into a walkable .scene.",
+            "Moves, deletes, transforms (flipHorizontal, flipVertical, rotateDegrees, scale — rotates 8-way facing on 3D NPCs), or compiles selected objects into a walkable .scene.",
             WithReq(Obj(
                 ("action", EnumStr("Operation to perform.", "Delete", "Move", "Transform", "MakeScene")),
                 ("ids", ArrInt("Explicit placed object IDs (from inspect_area or place_objects). Note: IDs renumber when reopening a .odmap/.DMap file.")),
                 ("inRect", RectSchema("Alternative cell rectangle selecting matching objects inside { left, top, right, bottom }.")),
-                ("nameFilter", Str("Optional case-insensitive substring filter on object key/file/effect name (e.g. 'c-city20', 'tree'). Can be used alone or combined with ids/inRect.")),
-                ("kindFilter", EnumStr("Optional object kind filter (can be used alone or combined with ids/inRect).", "Picture", "LyingPicture", "Scene", "Effect", "Sound", "Exit")),
+                ("nameFilter", Str("Optional case-insensitive substring filter on object key/file/effect/NPC name (e.g. 'Storekeeper', 'c-city20', 'tree'). Can be used alone or combined with ids/inRect.")),
+                ("kindFilter", EnumStr("Optional object kind filter (can be used alone or combined with ids/inRect).", "Picture", "LyingPicture", "Scene", "Effect", "Sound", "Exit", "Npc", "Monster")),
                 ("deltaX", Int("Cell X offset for Move.")),
                 ("deltaY", Int("Cell Y offset for Move.")),
                 ("flipHorizontal", Bool("For Transform: mirror horizontally (bakes deduplicated odm-* client sprite).")),
@@ -491,7 +498,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             .Take(limit)
             .Select(i =>
             {
-                int? offX = null, offY = null, bw = null, bh = null;
+                int? offX = null, offY = null, bw = null, bh = null, actorId = null;
                 bool? onGround = null;
                 if (i.Example is CoverObject c)
                 {
@@ -499,11 +506,16 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                     bw = c.BaseWidth; bh = c.BaseHeight;
                     onGround = c.OnGround;
                 }
+                else if (i.Example is ServerSpawn sp)
+                {
+                    actorId = sp.TypeOrLook;
+                }
                 return new
                 {
                     kind = i.Kind.ToString(),
                     name = i.Name,
                     table = string.IsNullOrEmpty(i.Table) ? null : i.Table,
+                    actorId,
                     uses = i.Uses,
                     offsetX = offX,
                     offsetY = offY,
@@ -632,8 +644,9 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             .Select(p => DescribePlaced(state.Places, p))
             .ToArray();
 
-        var spawns = state.Spawns
-            .Where(sp => sp.X >= l && sp.X <= r && sp.Y >= t && sp.Y <= b)
+        var placedSpawns = state.PlacedSpawns
+            .Where(p => InArea(p.Thing))
+            .Select(p => DescribePlaced(state.Places, p))
             .ToArray();
 
         var (_, _, texLib, _) = await target.GetClientContextAsync(stop);
@@ -674,7 +687,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             groundTextures = sampledGround,
             objects = objs,
             exits,
-            spawns,
+            spawns = placedSpawns,
         });
     }
 
@@ -925,6 +938,61 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                 int nextNum = GetInt(item, "exitNumber") ?? ObjectEdits.FreeNumber(state, 0);
                 foreach (var (mx, my) in Symmetry.Cells(sym, places, x, y, clampInside: false))
                     thingsToAdd.Add(new Exit(mx, my, nextNum++));
+                continue;
+            }
+
+            if (kindStr.Equals("Npc", StringComparison.OrdinalIgnoreCase) || kindStr.Equals("Monster", StringComparison.OrdinalIgnoreCase))
+            {
+                bool isMon = kindStr.Equals("Monster", StringComparison.OrdinalIgnoreCase);
+                var libKind = isMon ? LibraryKind.Monster : LibraryKind.Npc;
+                var actorMatch = lib?.Find(rawName, libKind)
+                    .FirstOrDefault(i => i.Name.Equals(rawName, StringComparison.OrdinalIgnoreCase))
+                    ?? lib?.Find(rawName, libKind).FirstOrDefault();
+
+                ServerSpawn baseSpawn;
+                if (actorMatch?.Example is ServerSpawn matchedSp)
+                    baseSpawn = matchedSp;
+                else if (int.TryParse(rawName, NumberStyles.Integer, CultureInfo.InvariantCulture, out int numId))
+                    baseSpawn = new ServerSpawn
+                    {
+                        Kind = isMon ? ServerSpawnKind.Generator : ServerSpawnKind.Npc,
+                        Name = isMon ? $"Monster {numId}" : $"NPC {numId}",
+                        TypeOrLook = numId,
+                        SubTypeOrCount = isMon ? 10 : 2,
+                        DirectionOrRest = isMon ? 30 : 1,
+                        Width = isMon ? 6 : 1,
+                        Height = isMon ? 6 : 1,
+                    };
+                else
+                    return McpToolResult.Fail($"{kindStr} '{rawName}' was not found in the client library. Call search_library with kind='{kindStr}' first.");
+
+                string customLabel = GetStr(item, "label") ?? baseSpawn.Name;
+                if (isMon)
+                {
+                    baseSpawn = baseSpawn with
+                    {
+                        Name = customLabel,
+                        Width = Math.Clamp(GetInt(item, "width") ?? baseSpawn.Width, 1, places.Width),
+                        Height = Math.Clamp(GetInt(item, "height") ?? baseSpawn.Height, 1, places.Height),
+                        SubTypeOrCount = Math.Max(1, GetInt(item, "maxCount") ?? baseSpawn.SubTypeOrCount),
+                        DirectionOrRest = Math.Max(1, GetInt(item, "restSeconds") ?? baseSpawn.DirectionOrRest),
+                    };
+                }
+                else
+                {
+                    baseSpawn = baseSpawn with
+                    {
+                        Name = customLabel,
+                        DirectionOrRest = Math.Clamp(GetInt(item, "facing") ?? baseSpawn.DirectionOrRest, 0, 7),
+                        SubTypeOrCount = Math.Max(0, GetInt(item, "npcType") ?? baseSpawn.SubTypeOrCount),
+                    };
+                }
+
+                foreach (var (mx, my) in Symmetry.Cells(sym, places, x, y, clampInside: true))
+                {
+                    thingsToAdd.Add(baseSpawn with { X = mx, Y = my });
+                    if (blockCell && places.Contains(mx, my)) cellsToBlock.Add((mx, my));
+                }
                 continue;
             }
 
@@ -1439,6 +1507,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         CoverObject c => (c.X, c.Y),
         SceneObject s => (s.X, s.Y),
         Exit e => (e.X, e.Y),
+        ServerSpawn sp => (sp.X, sp.Y),
         EffectObject ef => places.CellAt(ef.X, ef.Y),
         SoundObject sn => places.CellAt(sn.X, sn.Y),
         _ => (0, 0),
@@ -1460,6 +1529,20 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                 return new { id = p.Id, kind = "Sound", file = s.File.Value, cell = new { x = sx, y = sy }, worldX = s.X, worldY = s.Y, range = s.Range, volume = s.Volume };
             case Exit exi:
                 return new { id = p.Id, kind = "Exit", number = exi.Number, x = exi.X, y = exi.Y };
+            case ServerSpawn sp:
+                return new
+                {
+                    id = p.Id,
+                    kind = sp.Kind == ServerSpawnKind.Generator ? "Monster" : sp.Kind.ToString(),
+                    name = sp.Name,
+                    actorId = sp.TypeOrLook,
+                    x = sp.X,
+                    y = sp.Y,
+                    facingOrRest = sp.DirectionOrRest,
+                    typeOrCount = sp.SubTypeOrCount,
+                    width = sp.Width,
+                    height = sp.Height,
+                };
             default:
                 return new { id = p.Id, kind = p.Thing.GetType().Name };
         }
@@ -1467,7 +1550,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
 
     private static ImmutableHashSet<int> ResolveTargetObjectIds(JsonObject args, MapState state)
     {
-        var allPlaceables = state.Lying.Concat(state.Objects).Concat(state.Exits).ToArray();
+        var allPlaceables = state.Lying.Concat(state.Objects).Concat(state.Exits).Concat(state.PlacedSpawns).ToArray();
         var byId = allPlaceables.ToDictionary(p => p.Id);
 
         string? nameFilter = GetStr(args, "nameFilter");
@@ -1515,6 +1598,8 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         EffectObject => "Effect",
         SoundObject => "Sound",
         Exit => "Exit",
+        ServerSpawn { Kind: ServerSpawnKind.Generator } => "Monster",
+        ServerSpawn => "Npc",
         _ => thing.GetType().Name,
     };
 
@@ -1525,6 +1610,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         EffectObject e => e.Name.Value,
         SoundObject s => s.File.Value,
         Exit ex => ex.Number.ToString(CultureInfo.InvariantCulture),
+        ServerSpawn sp => $"{sp.Name}:{sp.TypeOrLook}",
         _ => "",
     };
 
@@ -1541,6 +1627,8 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                     return s with { X = s.X + dx, Y = s.Y + dy };
                 case Exit e:
                     return e with { X = e.X + dx, Y = e.Y + dy };
+                case ServerSpawn sp:
+                    return sp with { X = Math.Max(0, sp.X + dx), Y = Math.Max(0, sp.Y + dy) };
                 case EffectObject ef:
                     var c0 = places.CellMiddle(0, 0);
                     var cd = places.CellMiddle(dx, dy);
@@ -1559,6 +1647,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             Objects = [.. state.Objects.Select(p => ids.Contains(p.Id) ? p with { Thing = Shift(p.Thing) } : p)],
             Lying = [.. state.Lying.Select(p => ids.Contains(p.Id) ? p with { Thing = Shift(p.Thing) } : p)],
             Exits = [.. state.Exits.Select(p => ids.Contains(p.Id) ? p with { Thing = Shift(p.Thing) } : p)],
+            PlacedSpawns = [.. state.PlacedSpawns.Select(p => ids.Contains(p.Id) ? p with { Thing = Shift(p.Thing) } : p)],
         };
     }
 

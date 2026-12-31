@@ -26,20 +26,35 @@ public static class ObjectEdits
         MapThing[] all = [.. things];
         if (WhyNot(s, all) is { } reason)
             throw new InvalidOperationException(reason);
-        List<Placed> exits = [], lying = [], standing = [], others = [];
+        List<Placed> exits = [], spawns = [], lying = [], standing = [], others = [];
         var given = ImmutableArray.CreateBuilder<int>(all.Length);
         foreach (var thing in all)
         {
-            var placed = new Placed(Placed.NewId(), thing is MapObject item ? item.FitTo(s.Version) : thing);
+            var adapted = thing switch
+            {
+                MapObject item => (MapThing)item.FitTo(s.Version),
+                ServerSpawn sp => sp with { Id = Guid.NewGuid() },
+                _ => thing,
+            };
+            var placed = new Placed(Placed.NewId(), adapted);
             given.Add(placed.Id);
-            (thing switch { Exit => exits, CoverObject { OnGround: true } => lying, CoverObject => standing, _ => others }).Add(placed);
+            (thing switch
+            {
+                Exit => exits,
+                ServerSpawn => spawns,
+                CoverObject { OnGround: true } => lying,
+                CoverObject => standing,
+                _ => others,
+            }).Add(placed);
         }
         ids = given.MoveToImmutable();
         // new things go on top: that is the first of two standing pictures that tie, the last of lying ones unless the client sorts them,
         // and the last of two scenes
         return Same(s, s with
         {
-            Exits = s.Exits.AddRange(exits), Lying = s.SortsLying ? s.Lying.InsertRange(0, lying) : s.Lying.AddRange(lying),
+            Exits = s.Exits.AddRange(exits),
+            PlacedSpawns = s.PlacedSpawns.AddRange(spawns),
+            Lying = s.SortsLying ? s.Lying.InsertRange(0, lying) : s.Lying.AddRange(lying),
             Objects = s.Objects.InsertRange(0, standing).AddRange(others),
         });
     }
@@ -79,6 +94,7 @@ public static class ObjectEdits
         var (x, y) = items.FirstOrDefault()?.Thing switch
         {
             Exit p => (p.X, p.Y),
+            ServerSpawn p => (p.X, p.Y),
             SceneObject p => (p.X, p.Y),
             CoverObject p => (p.X, p.Y),
             EffectObject p => s.Places.CellAt(p.X, p.Y),
@@ -128,16 +144,24 @@ public static class ObjectEdits
         return from;
     }
 
-    /// <summary>Nobody could reach an exit outside the map. Pictures may stand there: they can still show at the edge.</summary>
-    public static string? Outside(MapState s, IEnumerable<MapThing> things) => things.OfType<Exit>().All(p => s.Places.Contains(p.X, p.Y))
-        ? null : "Exits can't lie outside the map";
+    /// <summary>Nobody could reach an exit or spawn outside the map. Pictures may stand there: they can still show at the edge.</summary>
+    public static string? Outside(MapState s, IEnumerable<MapThing> things)
+    {
+        var list = things as IReadOnlyCollection<MapThing> ?? [.. things];
+        if (!list.OfType<Exit>().All(p => s.Places.Contains(p.X, p.Y)))
+            return "Exits can't lie outside the map";
+        if (!list.OfType<ServerSpawn>().All(p => s.Places.Contains(p.X, p.Y)))
+            return "NPCs and spawns can't lie outside the map";
+        return null;
+    }
 
     internal static IEnumerable<Placed> Those(MapState s, IReadOnlySet<int> ids) =>
         s.All.Where(p => ids.Contains(p.Id));
 
-    internal static MapThing Shifted(MapThing thing, int x, int y) => thing switch
+    public static MapThing Shifted(MapThing thing, int x, int y) => thing switch
     {
         Exit p => p with { X = p.X + x, Y = p.Y + y },
+        ServerSpawn p => p with { X = p.X + x, Y = p.Y + y },
         SceneObject p => p with { X = p.X + x, Y = p.Y + y },
         CoverObject p => p with { X = p.X + x, Y = p.Y + y },
         _ => Pushed(thing, (x - y) * MapGeometry.CellWidth / 2, (x + y) * MapGeometry.CellHeight / 2),
@@ -166,7 +190,14 @@ public static class ObjectEdits
         for (int i = 0; i < layers.Length; i++)
             if (edit(layers[i].Items) is var items && items != layers[i].Items)
                 layers = layers.SetItem(i, layers[i] with { Items = items });
-        return Same(s, s with { Exits = edit(s.Exits), Lying = edit(s.Lying), Objects = edit(s.Objects), Layers = layers });
+        return Same(s, s with
+        {
+            Exits = edit(s.Exits),
+            PlacedSpawns = edit(s.PlacedSpawns),
+            Lying = edit(s.Lying),
+            Objects = edit(s.Objects),
+            Layers = layers,
+        });
     }
 
     private static MapState Same(MapState s, MapState next) => next.SameAs(s) ? s : next;

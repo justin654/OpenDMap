@@ -16,7 +16,9 @@ public sealed partial class MapScene
         public readonly ConcurrentDictionary<string, Look> Grounds = new();
         public readonly ConcurrentDictionary<string, C3File?> C3s = new();
         public readonly ConcurrentDictionary<string, ResolvedEffect?> Effects = new(StringComparer.OrdinalIgnoreCase);
+        public readonly ConcurrentDictionary<string, ResolvedActor?> Actors = new(StringComparer.OrdinalIgnoreCase);
         public EffectTable? EffectTable;
+        public NpcTable? NpcTable;
         public GroundPixels? Pixels;
     }
 
@@ -120,6 +122,18 @@ public sealed partial class MapScene
             }
         }
         else if (thing is SceneObject scene)
+            AddSceneParts(scene);
+        else if (thing is ServerSpawn { Kind: ServerSpawnKind.Npc } sp
+            && GetNpcTable().FindNpc(sp.TypeOrLook, sp.SubTypeOrCount) is { IsTerrainScene: true } tNpc)
+        {
+            int dir = ((sp.DirectionOrRest % 8) + 8) % 8;
+            string scenePath = tNpc.TerrainScenes[dir % tNpc.TerrainScenes.Length];
+            AddSceneParts(new SceneObject { File = new(260, scenePath), X = sp.X, Y = sp.Y });
+        }
+        return sprites;
+
+        void AddSceneParts(SceneObject scene)
+        {
             foreach (var part in SceneOf(scene, lost)?.Parts ?? [])
             {
                 int cellX = scene.X + part.CellX, cellY = scene.Y + part.CellY;
@@ -130,7 +144,7 @@ public sealed partial class MapScene
                 sprites.Add(new(id, frames, part.FrameInterval,
                     SKRectI.Create(x + part.PixelX, y + part.PixelY, size.Width, size.Height), feet));
             }
-        return sprites;
+        }
 
         (string[] Frames, (int Width, int Height) Size)? Picture(string table, string key, int x, int y)
         {
@@ -197,6 +211,43 @@ public sealed partial class MapScene
         {
             byte[]? bytes = ReadSafe(path);
             return bytes is null ? null : C3File.TryRead(bytes, Path.GetFileName(path));
+        });
+    }
+
+    public NpcTable GetNpcTable() => known.NpcTable ??= NpcTable.Read(path =>
+    {
+        try { return files.Read(path); }
+        catch (Exception e) when (FileProblems.Is(e)) { return null; }
+    });
+
+    public ResolvedActor? ResolveActor(ServerSpawn spawn)
+    {
+        if (spawn.Kind is not (ServerSpawnKind.Npc or ServerSpawnKind.Generator))
+            return null;
+
+        var table = GetNpcTable();
+        if (spawn.Kind == ServerSpawnKind.Npc)
+        {
+            if (table.FindNpc(spawn.TypeOrLook, spawn.SubTypeOrCount) is not { IsTerrainScene: false } npc)
+                return null;
+            return known.Actors.GetOrAdd($"npc:{npc.TypeId}",
+                _ => ActorPainter.ResolveNpc(npc, table, files, ReadActorC3, ResolveEffect));
+        }
+
+        if (table.FindMonster(spawn.TypeOrLook) is not { } mon)
+            return null;
+        return known.Actors.GetOrAdd($"mon:{mon.Lookface}", _ => ActorPainter.ResolveMonster(mon, table, files, ReadActorC3));
+
+        C3File? ReadActorC3(string path) => known.C3s.GetOrAdd(GameText.PathKey(path), _ =>
+        {
+            try
+            {
+                return files.Read(path) is { } bytes ? C3File.TryRead(bytes, Path.GetFileName(path)) : null;
+            }
+            catch (Exception e) when (FileProblems.Is(e))
+            {
+                return null;
+            }
         });
     }
 }

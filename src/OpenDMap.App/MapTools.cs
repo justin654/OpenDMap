@@ -135,8 +135,8 @@ public sealed class MapTools
     public static IEnumerable<Placed> SelectedIn(MapEditor editor)
     {
         var (state, ids) = (editor.State, editor.Selection);
-        return ids.IsEmpty ? [] : state.Exits.Concat(state.Lying).Concat(state.Objects).Concat(state.Layers.SelectMany(l => l.Items))
-            .Where(p => ids.Contains(p.Id));
+        return ids.IsEmpty ? [] : state.Exits.Concat(state.PlacedSpawns).Concat(state.Lying).Concat(state.Objects)
+            .Concat(state.Layers.SelectMany(l => l.Items)).Where(p => ids.Contains(p.Id));
     }
 
     /// <summary>One press of an arrow key, or its repeat while it is held.</summary>
@@ -200,8 +200,8 @@ public sealed class MapTools
     {
         Finish();
         var things = clip.Things.Select(t => t.Thing);
-        var exits = things.OfType<Exit>().Select(p => p with { X = p.X + x - clip.X, Y = p.Y + y - clip.Y });
-        if ((ObjectEdits.WhyNot(editor.State, things) ?? ObjectEdits.Outside(editor.State, exits)) is { } reason)
+        var shifted = things.Select(t => ObjectEdits.Shifted(t, x - clip.X, y - clip.Y));
+        if ((ObjectEdits.WhyNot(editor.State, things) ?? ObjectEdits.Outside(editor.State, shifted)) is { } reason)
         {
             Refused?.Invoke(reason);
             return false;

@@ -176,6 +176,17 @@ public sealed class EffectAndSoundTests
         // At t=100ms (frame 2 wraps back to frame 0), flame loops cleanly back to X=100!
         Assert.True(at100.GetPixel(100, 92).Red > 180);
         Assert.Equal(0, at100.GetPixel(144, 92).Red);
+
+        // 3. Negative OffsetY (e.g. -60 for brazier bowls / overhead halos) shifts upward on screen rather than inverting via Sin(-45°)
+        tiny.Write("ini/3DEffect.ini",
+            "[torch]\r\nAmount=1\r\nEffectId0=5001\r\nTextureId0=6001\r\nASB0=5\r\nADB0=2\r\nOffsetY=-60\r\nFrameInterval=50\r\n"u8.ToArray());
+        var elevatedScene = MapScene.Build(state, client, 256);
+        var elevatedFrame = OpenMap.Still(elevatedScene, null);
+        using var elevatedBmp = new SKBitmap(200, 200, SKColorType.Bgra8888, SKAlphaType.Premul);
+        using (var canvas = new SKCanvas(elevatedBmp))
+            painter.Draw(canvas, win, elevatedFrame, MapLayers.Effects, time: 0);
+        Assert.True(elevatedBmp.GetPixel(100, 32).Red > 180); // shifted 60 px UP from y=92 to y=32!
+        Assert.Equal(0, elevatedBmp.GetPixel(100, 142).Red);  // NOT inverted downward below y=100!
     }
 
     [Fact]

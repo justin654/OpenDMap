@@ -42,14 +42,26 @@ public sealed record MapState
     /// The background that came with the first water. A project doesn't keep it, so after opening it is one like the others.
     /// </summary>
     public int? Sky { get; init; }
+    private readonly ImmutableArray<Placed> placedSpawns = [];
+
     /// <summary>What was imported, the oldest first. The files are in <see cref="MapProject.Files"/>.</summary>
     public ImmutableArray<OwnThing> Own { get; init; } = [];
+    /// <summary>Placed server planning markers &amp; 3D NPC / Monster test actors saved in .odmap (never written into .DMap).</summary>
+    public ImmutableArray<Placed> PlacedSpawns
+    {
+        get => placedSpawns;
+        init => placedSpawns = value;
+    }
     /// <summary>Editor-side server planning markers (NPCs, Monster Generators, Portal Passways, Revive points) saved in .odmap.</summary>
-    public ImmutableArray<ServerSpawn> Spawns { get; init; } = [];
+    public ImmutableArray<ServerSpawn> Spawns
+    {
+        get => placedSpawns.IsEmpty ? [] : [.. placedSpawns.Select(p => (ServerSpawn)p.Thing)];
+        init => placedSpawns = value.IsEmpty ? [] : Number(value);
+    }
     /// <summary>The open client sorts lying pictures instead of drawing them in the file's order. Never written to a file.</summary>
     public bool SortsLying { get; init; }
 
-    public IEnumerable<Placed> All => Exits.Concat(Lying).Concat(Objects).Concat(Layers.SelectMany(l => l.Items));
+    public IEnumerable<Placed> All => Exits.Concat(PlacedSpawns).Concat(Lying).Concat(Objects).Concat(Layers.SelectMany(l => l.Items));
     public int Version => Head.Version;
     public MapGeometry Places => new(Cells.Width, Cells.Height);
 
@@ -86,5 +98,8 @@ public sealed record MapState
         && Exits == other.Exits && Lying == other.Lying && Objects == other.Objects && Layers == other.Layers
         && ReferenceEquals(Looks, other.Looks) && ReferenceEquals(Files, other.Files) && ReferenceEquals(Paint, other.Paint)
         && ReferenceEquals(Flooded, other.Flooded)
-        && Own == other.Own && Spawns == other.Spawns && SortsLying == other.SortsLying;
+        && Own == other.Own
+        && (placedSpawns == other.placedSpawns
+            || placedSpawns.Length == other.placedSpawns.Length && Spawns.SequenceEqual(other.Spawns))
+        && SortsLying == other.SortsLying;
 }

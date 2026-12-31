@@ -138,6 +138,25 @@ public static class TransformEdits
                     };
                     break;
                 }
+                case ServerSpawn sp:
+                {
+                    var (nx, ny) = TurnCell(sp.X, sp.Y);
+                    replacements[item.Id] = sp.Kind == ServerSpawnKind.Generator
+                        ? sp with
+                        {
+                            X = Math.Clamp(nx, 0, places.Width - 1),
+                            Y = Math.Clamp(ny, 0, places.Height - 1),
+                            Width = sp.Height,
+                            Height = sp.Width,
+                        }
+                        : sp with
+                        {
+                            X = Math.Clamp(nx, 0, places.Width - 1),
+                            Y = Math.Clamp(ny, 0, places.Height - 1),
+                            DirectionOrRest = ((sp.DirectionOrRest + (clockwise ? 2 : 6)) % 8 + 8) % 8,
+                        };
+                    break;
+                }
             }
         }
 
@@ -293,6 +312,27 @@ public static class TransformEdits
                     };
                     break;
                 }
+                case ServerSpawn sp:
+                {
+                    var (nx, ny) = TransformCell(sp.X, sp.Y);
+                    int nextDir = sp.DirectionOrRest;
+                    if (sp.Kind == ServerSpawnKind.Npc)
+                    {
+                        if (options.FlipHorizontal)
+                            nextDir = (8 - (nextDir % 8)) % 8;
+                        if (options.FlipVertical)
+                            nextDir = (12 - (nextDir % 8)) % 8;
+                        int step45 = (int)Math.Round(options.RotateDegrees / 45.0);
+                        nextDir = ((nextDir + step45) % 8 + 8) % 8;
+                    }
+                    replacements[item.Id] = sp with
+                    {
+                        X = Math.Clamp(nx, 0, places.Width - 1),
+                        Y = Math.Clamp(ny, 0, places.Height - 1),
+                        DirectionOrRest = nextDir,
+                    };
+                    break;
+                }
             }
         }
 
@@ -384,6 +424,7 @@ public static class TransformEdits
         return s with
         {
             Exits = EditList(s.Exits),
+            PlacedSpawns = EditList(s.PlacedSpawns),
             Lying = EditList(s.Lying),
             Objects = EditList(s.Objects),
             Layers = layers,
@@ -622,6 +663,7 @@ public static class TransformEdits
         CoverObject c => (c.X, c.Y),
         SceneObject s => (s.X, s.Y),
         Exit e => (e.X, e.Y),
+        ServerSpawn sp => (sp.X, sp.Y),
         EffectObject eff => places.CellAt(eff.X, eff.Y),
         SoundObject snd => places.CellAt(snd.X, snd.Y),
         _ => (0, 0),

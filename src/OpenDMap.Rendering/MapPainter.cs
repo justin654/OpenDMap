@@ -7,7 +7,8 @@ namespace OpenDMap.Rendering;
 /// <summary>Use one for each map and thread that draws.</summary>
 public sealed partial class MapPainter : IDisposable
 {
-    internal static readonly SKColor ExitColour = new(80, 200, 255), EffectColour = new(224, 150, 255), SoundColour = new(150, 255, 130);
+    internal static readonly SKColor ExitColour = new(80, 200, 255), EffectColour = new(224, 150, 255), SoundColour = new(150, 255, 130),
+        NpcColour = new(255, 210, 70), MonsterColour = new(255, 110, 140);
     private static readonly SKColor Selected = new(255, 160, 48), Missing = new(255, 90, 90);
     private readonly PictureStore pictures;
     private readonly GroundPainter ground;
@@ -52,7 +53,13 @@ public sealed partial class MapPainter : IDisposable
             DrawSprites(canvas, window, scene.Lying, time);
         Backgrounds(BackgroundPlace.OverLying);
         if (layers.HasFlag(MapLayers.Standing))
+        {
             DrawSprites(canvas, window, scene.Standing, time);
+            if (!frame.SpawnSprites.IsDefaultOrEmpty)
+                DrawSprites(canvas, window, frame.SpawnSprites, time);
+            if (!frame.Actors.IsDefaultOrEmpty)
+                DrawActors(canvas, window, frame.Actors, time);
+        }
         if (layers.HasFlag(MapLayers.Effects))
             DrawEffects(canvas, window, scene.Effects, time);
         Backgrounds(BackgroundPlace.InFront);
@@ -94,6 +101,16 @@ public sealed partial class MapPainter : IDisposable
         foreach (var effect in effects)
             if (!hidden.Contains(effect.Id) && window.Sees(effect.Bounds))
                 EffectPainter.Draw(canvas, window, pictures, effect, time);
+    }
+
+    private void DrawActors(SKCanvas canvas, MapWindow window, ImmutableArray<PlacedActor> actors, long time)
+    {
+        if (actors.IsDefaultOrEmpty)
+            return;
+        var hidden = frame.Preview.Hidden;
+        foreach (var actor in actors)
+            if (!hidden.Contains(actor.Id) && window.Sees(actor.Bounds))
+                ActorPainter.Draw(canvas, window, pictures, actor, time);
     }
 
     private static int FrameAt(Sprite sprite, long time) =>

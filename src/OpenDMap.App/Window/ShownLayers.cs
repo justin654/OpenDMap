@@ -109,6 +109,7 @@ internal sealed class ShownLayers
     public static MapLayers LayerOf(MapThing thing) => thing switch
     {
         Exit => MapLayers.Exits,
+        Editing.ServerSpawn => MapLayers.Standing,
         EffectObject => MapLayers.Effects,
         SoundObject => MapLayers.Sounds,
         CoverObject { OnGround: true } => MapLayers.Lying,

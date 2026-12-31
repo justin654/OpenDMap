@@ -40,6 +40,14 @@ internal sealed class ThingChecks
             case Exit exit:
                 Check(item, exit);
                 break;
+            case ServerSpawn { Kind: ServerSpawnKind.Npc } npc:
+                if (!state.Places.Contains(npc.X, npc.Y))
+                    Add(item, Severity.Problem, $"The NPC {npc.Name} is outside the map.", (npc.X, npc.Y));
+                else if (SceneGrid.Seen(state.Cells, scenes, npc.X, npc.Y) is ({ Blocked: not 0 }, var npcFromScene))
+                    Add(item, Severity.Hint, npcFromScene
+                        ? $"A building or bridge blocks the cell of NPC {npc.Name}."
+                        : $"The NPC {npc.Name} stands on a blocked cell.", (npc.X, npc.Y));
+                break;
             case CoverObject picture:
                 Check(item, picture);
                 break;

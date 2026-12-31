@@ -14,6 +14,7 @@ public sealed partial class Thumbnails
         LibraryKind.Effect when item.Example is EffectObject effect => MakeEffect(effect, size) ?? Sign(MapPainter.EffectColour),
         LibraryKind.Effect => Sign(MapPainter.EffectColour),
         LibraryKind.Sound => Sign(MapPainter.SoundColour),
+        LibraryKind.Npc or LibraryKind.Monster when item.Example is ServerSpawn sp => MakeActor(sp, size),
         _ => null,
     };
 
@@ -127,6 +128,113 @@ public sealed partial class Thumbnails
     private ResolvedEffect? ResolveCachedEffect(string effectName) =>
         string.IsNullOrWhiteSpace(effectName) ? null
         : resolvedEffects.GetOrAdd(effectName.Trim(), name => EffectPainter.Resolve(name, effectTable.Value, files, ReadCachedC3));
+
+    private ResolvedActor? ResolveCachedActor(ServerSpawn spawn)
+    {
+        var table = npcTable.Value;
+        if (spawn.Kind == ServerSpawnKind.Npc)
+        {
+            if (table.FindNpc(spawn.TypeOrLook, spawn.SubTypeOrCount) is not { IsTerrainScene: false } npc)
+                return null;
+            return resolvedActors.GetOrAdd($"npc:{npc.TypeId}",
+                _ => ActorPainter.ResolveNpc(npc, table, files, ReadCachedC3, ResolveCachedEffect));
+        }
+        if (spawn.Kind == ServerSpawnKind.Generator)
+        {
+            if (table.FindMonster(spawn.TypeOrLook) is not { } mon)
+                return null;
+            return resolvedActors.GetOrAdd($"mon:{mon.Lookface}", _ => ActorPainter.ResolveMonster(mon, table, files, ReadCachedC3));
+        }
+        return null;
+    }
+
+    private Thumbnail? MakeActor(ServerSpawn spawn, int size)
+    {
+        if (spawn.Kind == ServerSpawnKind.Npc
+            && npcTable.Value.FindNpc(spawn.TypeOrLook, spawn.SubTypeOrCount) is { IsTerrainScene: true } tNpc)
+        {
+            int dir = ((spawn.DirectionOrRest % 8) + 8) % 8;
+            string scenePath = tNpc.TerrainScenes[dir % tNpc.TerrainScenes.Length];
+            return Draw(new SceneObject { File = new(260, scenePath), X = 0, Y = 0 }, size);
+        }
+
+        if (ResolveCachedActor(spawn) is not { } model)
+            return null;
+
+        if (model.Parts.IsEmpty && model.AttachedEffect is { } pureEffect)
+        {
+            string effName = pureEffect.Name.Length <= 64 ? pureEffect.Name : pureEffect.Name[..64];
+            return MakeEffect(new EffectObject { Name = new(64, effName) }, size);
+        }
+
+        int facing = spawn.Kind == ServerSpawnKind.Npc ? spawn.DirectionOrRest : 1;
+        var box = ActorPainter.TightScreenBox(model, facing);
+        float span = Math.Max(16f, Math.Max(box.Width, box.Height));
+        int scratchSide = Math.Clamp(size * 5 / 4, Math.Max(size, 64), 256);
+        double zoom = Math.Min(1.75, (scratchSide - 8.0) / span);
+        double midX = (box.Left + box.Right) * 0.5;
+        double midY = (box.Top + box.Bottom) * 0.5;
+        var win = MapWindow.Around(midX, midY, zoom, scratchSide, scratchSide);
+        var placed = new PlacedActor(0, spawn, model, 0, 0, facing, ActorPainter.BoundsOf(0, 0, model));
+
+        PictureStore? tempStore = null;
+        var store = workerPictures ?? (tempStore = new PictureStore(files) { Wait = true, Budget = 16L << 20 });
+        try
+        {
+            using var scratch = new SKBitmap(new SKImageInfo(scratchSide, scratchSide, SKColorType.Bgra8888, SKAlphaType.Premul));
+            bool drew;
+            using (var canvas = new SKCanvas(scratch))
+            {
+                canvas.Clear(SKColors.Transparent);
+                drew = ActorPainter.Draw(canvas, win, store, placed, time: 0, drawShadow: false);
+            }
+            if (!drew)
+                return null;
+
+            byte[] raw = scratch.Bytes;
+            int minX = scratchSide, minY = scratchSide, maxX = -1, maxY = -1;
+            for (int y = 0; y < scratchSide; y++)
+            {
+                int rowOff = y * scratchSide * 4;
+                for (int x = 0; x < scratchSide; x++)
+                    if (raw[rowOff + x * 4 + 3] > 10)
+                    {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+            }
+
+            if (maxX < minX || maxY < minY)
+            {
+                if (model.AttachedEffect is { } fallbackEff)
+                {
+                    string effName = fallbackEff.Name.Length <= 64 ? fallbackEff.Name : fallbackEff.Name[..64];
+                    return MakeEffect(new EffectObject { Name = new(64, effName) }, size);
+                }
+                return null;
+            }
+
+            int cropW = maxX - minX + 1;
+            int cropH = maxY - minY + 1;
+            double fit = Math.Min(1.0, (double)size / Math.Max(cropW, cropH));
+            int outW = Math.Clamp((int)Math.Round(cropW * fit), 1, size);
+            int outH = Math.Clamp((int)Math.Round(cropW * fit), 1, size);
+
+            using var croppedImg = SKImage.FromBitmap(scratch);
+            return Drawn(outW, outH, outCanvas =>
+                outCanvas.DrawImage(
+                    croppedImg,
+                    new SKRect(minX, minY, maxX + 1, maxY + 1),
+                    new SKRect(0, 0, outW, outH),
+                    new SKSamplingOptions(SKFilterMode.Linear)));
+        }
+        finally
+        {
+            tempStore?.Dispose();
+        }
+    }
 
     private Thumbnail? MakeEffect(EffectObject effect, int size)
     {

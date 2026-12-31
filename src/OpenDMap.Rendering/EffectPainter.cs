@@ -13,7 +13,8 @@ public sealed record ResolvedEffectPart(
     ImmutableArray<string?> ParticleTextures,
     int Asb,
     int Adb,
-    Vector3 Offset);
+    Vector3 Offset,
+    ImmutableArray<string?> ShapeTextures = default);
 
 /// <summary>A resolved Conquer 3D effect ready to draw at any animation timestamp.</summary>
 public sealed record ResolvedEffect(
@@ -47,7 +48,7 @@ public static class EffectPainter
         {
             if (table.FindShape(part.ShapeId) is not { } c3Path || readC3(c3Path) is not { } c3)
                 continue;
-            if (c3.Meshes.IsEmpty && c3.Particles.IsEmpty)
+            if (c3.Meshes.IsEmpty && c3.Particles.IsEmpty && c3.Shapes.IsDefaultOrEmpty)
                 continue;
 
             string? explicitTex = table.FindTexture(part.TextureId) is { } mapped ? FindEffectTexture(files, c3Path, mapped) : null;
@@ -68,12 +69,21 @@ public static class EffectPainter
                 anyTex |= tex is not null;
             }
 
+            int shapeCount = c3.Shapes.IsDefaultOrEmpty ? 0 : c3.Shapes.Length;
+            var shapeTextures = ImmutableArray.CreateBuilder<string?>(shapeCount);
+            for (int s = 0; s < shapeCount; s++)
+            {
+                string? tex = explicitTex ?? FindEffectTexture(files, c3Path, c3.Shapes[s].TextureName);
+                shapeTextures.Add(tex);
+                anyTex |= tex is not null;
+            }
+
             if (!anyTex)
                 continue;
 
             totalFrames = Math.Max(totalFrames, c3.TotalFrames);
             parts.Add(new(c3, meshTextures.ToImmutable(), ptclTextures.ToImmutable(), part.Asb, part.Adb,
-                new(part.OffsetX, part.OffsetY, part.OffsetZ)));
+                new(part.OffsetX, part.OffsetY, part.OffsetZ), shapeTextures.ToImmutable()));
         }
 
         if (parts.Count == 0)
@@ -90,20 +100,34 @@ public static class EffectPainter
         if (string.IsNullOrWhiteSpace(rawTex))
             return null;
         string clean = rawTex.Trim().Replace('\\', '/');
-        if (files.FindPicture(clean) is { } direct)
+        if (FindPic(files, clean) is { } direct)
             return direct;
         string fileName = Path.GetFileName(clean);
         string? dir = Path.GetDirectoryName(c3Path)?.Replace('\\', '/');
-        if (!string.IsNullOrEmpty(dir) && files.FindPicture($"{dir}/{fileName}") is { } beside)
+        if (!string.IsNullOrEmpty(dir) && FindPic(files, $"{dir}/{fileName}") is { } beside)
             return beside;
-        return files.FindPicture($"c3/texture/{fileName}") ?? files.FindPicture($"c3/effect/{fileName}");
+        return FindPic(files, $"c3/texture/{fileName}") ?? FindPic(files, $"c3/effect/{fileName}");
+
+        static string? FindPic(GameFiles files, string candidate)
+        {
+            if (files.FindPicture(candidate) is { } found)
+                return found;
+            if (candidate.EndsWith(".dds", StringComparison.OrdinalIgnoreCase))
+            {
+                string tga = Path.ChangeExtension(candidate, ".tga");
+                if (files.Has(tga))
+                    return tga;
+            }
+            return null;
+        }
     }
 
     private static float PickBestStillFrame(ImmutableArray<ResolvedEffectPart> parts, int totalFrames)
     {
         if (totalFrames <= 1)
             return 0f;
-        int samples = Math.Min(totalFrames, 24);
+        bool anyShapes = parts.Any(p => !p.Model.Shapes.IsDefaultOrEmpty);
+        int samples = anyShapes ? Math.Min(totalFrames, 96) : Math.Min(totalFrames, 24);
         float bestFrame = 0f, bestScore = -1f;
         for (int s = 0; s < samples; s++)
         {
@@ -117,6 +141,31 @@ public static class EffectPainter
                 foreach (var ptcl in part.Model.Particles)
                     if (ptcl.Frames.Length > 0)
                         score += ptcl.Frames[(int)f % ptcl.Frames.Length].Items.Length * 6f;
+                if (!part.Model.Shapes.IsDefaultOrEmpty)
+                    for (int sh = 0; sh < part.Model.Shapes.Length; sh++)
+                    {
+                        var shape = part.Model.Shapes[sh];
+                        var smot = ShapeMotionFor(part.Model, sh);
+                        if (smot is { Matrices.Length: > 1 } && shape.Lines is [[var p0, .., var p1], ..])
+                        {
+                            int end = Math.Clamp((int)f, 0, smot.Matrices.Length - 1);
+                            var (s0, s1) = RibbonRange(shape, smot, end, stillFallback: false);
+                            float arcScore = 0f;
+                            for (int st = s0; st < s1; st++)
+                            {
+                                ref readonly Matrix4x4 mA = ref smot.Matrices[st];
+                                ref readonly Matrix4x4 mB = ref smot.Matrices[st + 1];
+                                if (MathF.Abs(mA.M44) < 1e-4f || MathF.Abs(mB.M44) < 1e-4f)
+                                    continue;
+                                Vector3 a0 = Vector3.Transform(p0, mA), a1 = Vector3.Transform(p1, mA);
+                                Vector3 b0 = Vector3.Transform(p0, mB), b1 = Vector3.Transform(p1, mB);
+                                float width = Vector3.Distance(a0, a1) + Vector3.Distance(b0, b1);
+                                float sweep = Vector3.Distance(a0, b0) + Vector3.Distance(a1, b1);
+                                arcScore += width * sweep;
+                            }
+                            score += arcScore;
+                        }
+                    }
             }
             if (score > bestScore)
             {
@@ -130,6 +179,7 @@ public static class EffectPainter
     private static float EstimateRadius(ImmutableArray<ResolvedEffectPart> parts, float sampleFrame)
     {
         float maxSq = 64f * 64f;
+        Matrix4x4 identity = Matrix4x4.Identity;
         foreach (var part in parts)
         {
             for (int m = 0; m < part.Model.Meshes.Length; m++)
@@ -140,8 +190,7 @@ public static class EffectPainter
                 int step = Math.Max(1, mesh.Vertices.Length / 32);
                 for (int i = 0; i < mesh.Vertices.Length; i += step)
                 {
-                    Vector3 p = Vector3.Transform(mesh.Vertices[i].Position, b0) + part.Offset;
-                    float dx = p.X, dy = p.Y * SinNeg45 + p.Z * CosNeg45;
+                    var (dx, dy) = ProjectPoint(Vector3.Transform(mesh.Vertices[i].Position, b0), false, in identity, part.Offset);
                     maxSq = MathF.Max(maxSq, dx * dx + dy * dy);
                 }
             }
@@ -151,11 +200,28 @@ public static class EffectPainter
                     var pf = ptcl.Frames[(int)sampleFrame % ptcl.Frames.Length];
                     foreach (var item in pf.Items)
                     {
-                        Vector3 p = Vector3.Transform(item.Position, pf.Matrix) + part.Offset;
-                        float r = MathF.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z) + MathF.Abs(item.Size);
+                        var (dx, dy) = ProjectPoint(Vector3.Transform(item.Position, pf.Matrix), false, in identity, part.Offset);
+                        float r = MathF.Sqrt(dx * dx + dy * dy) + MathF.Abs(item.Size);
                         maxSq = MathF.Max(maxSq, r * r);
                     }
                 }
+            if (!part.Model.Shapes.IsDefaultOrEmpty)
+                for (int sh = 0; sh < part.Model.Shapes.Length; sh++)
+                    if (ShapeMotionFor(part.Model, sh) is { Matrices.Length: > 0 } smot)
+                    {
+                        var (s0, s1) = RibbonRange(part.Model.Shapes[sh], smot, (int)sampleFrame, stillFallback: true);
+                        for (int st = s0; st <= s1; st++)
+                        {
+                            if (MathF.Abs(smot.Matrices[st].M44) < 1e-4f)
+                                continue;
+                            foreach (var line in part.Model.Shapes[sh].Lines)
+                                foreach (var pt in line)
+                                {
+                                    var (dx, dy) = ProjectPoint(Vector3.Transform(pt, smot.Matrices[st]), false, in identity, part.Offset);
+                                    maxSq = MathF.Max(maxSq, dx * dx + dy * dy);
+                                }
+                        }
+                    }
         }
         return Math.Clamp(MathF.Sqrt(maxSq) + 48f, 64f, 2048f);
     }
@@ -218,10 +284,7 @@ public static class EffectPainter
                     Matrix4x4 mat = v.Weight0 > 0f && v.Bone0 < (uint)pal.Length ? pal[(int)v.Bone0]
                         : v.Weight1 > 0f && v.Bone1 < (uint)pal.Length ? pal[(int)v.Bone1]
                         : mesh.InitialMatrix;
-                    Vector3 p = Vector3.Transform(local, mat) + part.Offset;
-                    if (hasTurn)
-                        p = Vector3.Transform(p, turnMatrix);
-                    float sx = p.X, sy = p.Y * SinNeg45 + p.Z * CosNeg45;
+                    var (sx, sy) = ProjectPoint(Vector3.Transform(local, mat), turn, hasTurn, in turnMatrix, part.Offset);
                     minX = MathF.Min(minX, sx);
                     minY = MathF.Min(minY, sy);
                     maxX = MathF.Max(maxX, sx);
@@ -230,6 +293,7 @@ public static class EffectPainter
                 }
             }
 
+            float ptclScale = ParticleBillboardScale(turn);
             foreach (var ptcl in part.Model.Particles)
             {
                 if (ptcl.Frames.Length == 0)
@@ -240,11 +304,8 @@ public static class EffectPainter
                 {
                     if (item.Size <= 0.01f)
                         continue;
-                    Vector3 p = Vector3.Transform(item.Position, pf.Matrix) + part.Offset;
-                    if (hasTurn)
-                        p = Vector3.Transform(p, turnMatrix);
-                    float sx = p.X, sy = p.Y * SinNeg45 + p.Z * CosNeg45;
-                    float half = Math.Max(2f, item.Size * 0.5f);
+                    var (sx, sy) = ProjectPoint(Vector3.Transform(item.Position, pf.Matrix), turn, hasTurn, in turnMatrix, part.Offset);
+                    float half = Math.Max(2f, item.Size * 0.5f * ptclScale);
                     minX = MathF.Min(minX, sx - half);
                     minY = MathF.Min(minY, sy - half);
                     maxX = MathF.Max(maxX, sx + half);
@@ -252,6 +313,32 @@ public static class EffectPainter
                     any = true;
                 }
             }
+
+            if (!part.Model.Shapes.IsDefaultOrEmpty)
+                for (int sh = 0; sh < part.Model.Shapes.Length; sh++)
+                    if (ShapeMotionFor(part.Model, sh) is { Matrices.Length: > 0 } smot)
+                    {
+                        var (s0, s1) = RibbonRange(part.Model.Shapes[sh], smot, frameInt, stillFallback: true);
+                        bool synthSwing = IsStaticShapeMotion(part.Model.Shapes[sh], smot);
+                        int count = Math.Max(2, s1 - s0 + 1);
+                        for (int idx = 0; idx < count; idx++)
+                        {
+                            int st = Math.Min(s0 + idx, smot.Matrices.Length - 1);
+                            Matrix4x4 mat = synthSwing
+                                ? smot.Matrices[st] * Matrix4x4.CreateRotationZ(-0.45f + 0.90f * idx / (count - 1))
+                                : smot.Matrices[st];
+                            foreach (var line in part.Model.Shapes[sh].Lines)
+                                foreach (var pt in line)
+                                {
+                                    var (sx, sy) = ProjectPoint(Vector3.Transform(pt, mat), turn, hasTurn, in turnMatrix, part.Offset);
+                                    minX = MathF.Min(minX, sx);
+                                    minY = MathF.Min(minY, sy);
+                                    maxX = MathF.Max(maxX, sx);
+                                    maxY = MathF.Max(maxY, sy);
+                                    any = true;
+                                }
+                        }
+                    }
         }
 
         if (!any || maxX - minX < 1f && maxY - minY < 1f)
@@ -300,12 +387,19 @@ public static class EffectPainter
             for (int m = 0; m < part.Model.Meshes.Length; m++)
                 if (part.MeshTextures[m] is { } texPath && pictures.Get(texPath, level) is { } image)
                     drewAny |= DrawMesh(canvas, window, image, part.Model.Meshes[m], MotionFor(part.Model, m),
-                        part.Offset, hasTurn, in turnMatrix, placed.Effect.X, placed.Effect.Y, frame, blend, opacity);
+                        part.Offset, placed.Effect.Turn, hasTurn, in turnMatrix, placed.Effect.X, placed.Effect.Y, frame, blend, opacity);
 
             for (int p = 0; p < part.Model.Particles.Length; p++)
                 if (part.ParticleTextures[p] is { } texPath && pictures.Get(texPath, level) is { } image)
                     drewAny |= DrawParticles(canvas, window, image, part.Model.Particles[p],
-                        part.Offset, hasTurn, in turnMatrix, placed.Effect.X, placed.Effect.Y, frame, blend, opacity);
+                        part.Offset, placed.Effect.Turn, hasTurn, in turnMatrix, placed.Effect.X, placed.Effect.Y, frame, blend, opacity);
+
+            if (!part.Model.Shapes.IsDefaultOrEmpty && !part.ShapeTextures.IsDefaultOrEmpty)
+                for (int sh = 0; sh < part.Model.Shapes.Length && sh < part.ShapeTextures.Length; sh++)
+                    if (part.ShapeTextures[sh] is { } texPath && ShapeMotionFor(part.Model, sh) is { } smot
+                        && pictures.Get(texPath, level) is { } image)
+                        drewAny |= DrawShapeRibbon(canvas, window, image, part.Model.Shapes[sh], smot,
+                            part.Offset, placed.Effect.Turn, hasTurn, in turnMatrix, placed.Effect.X, placed.Effect.Y, frame, time <= 0, blend, opacity);
         }
 
         return drewAny;
@@ -318,6 +412,7 @@ public static class EffectPainter
         C3Mesh mesh,
         C3Motion motion,
         Vector3 partOffset,
+        EffectTurn? turn,
         bool hasTurn,
         in Matrix4x4 turnMatrix,
         int originX,
@@ -356,13 +451,8 @@ public static class EffectPainter
             Matrix4x4 mat = v.Weight0 > 0f && v.Bone0 < (uint)palette.Length ? palette[(int)v.Bone0]
                 : v.Weight1 > 0f && v.Bone1 < (uint)palette.Length ? palette[(int)v.Bone1]
                 : mesh.InitialMatrix;
-            Vector3 p = Vector3.Transform(local, mat) + partOffset;
-            if (hasTurn)
-                p = Vector3.Transform(p, turnMatrix);
-
-            float mapX = originX + p.X;
-            float mapY = originY + (p.Y * SinNeg45 + p.Z * CosNeg45);
-            positions[i] = new(window.ScreenX(mapX), window.ScreenY(mapY));
+            var (dx, dy) = ProjectPoint(Vector3.Transform(local, mat), turn, hasTurn, in turnMatrix, partOffset);
+            positions[i] = new(window.ScreenX(originX + dx), window.ScreenY(originY + dy));
 
             float u = v.UV.X, vv = v.UV.Y;
             if (rows > 1)
@@ -397,6 +487,7 @@ public static class EffectPainter
         SKImage image,
         C3Particle ptcl,
         Vector3 partOffset,
+        EffectTurn? turn,
         bool hasTurn,
         in Matrix4x4 turnMatrix,
         int originX,
@@ -423,19 +514,17 @@ public static class EffectPainter
         float imgW = image.Width, imgH = image.Height;
         byte alphaByte = (byte)Math.Clamp((int)MathF.Round(opacity * 255f), 0, 255);
         var col = new SKColor(255, 255, 255, alphaByte);
+        float ptclScale = ParticleBillboardScale(turn);
 
         int vOut = 0, iOut = 0;
         foreach (var item in pf.Items)
         {
             if (item.Size <= 0.01f || vOut + 4 > ushort.MaxValue)
                 continue;
-            Vector3 p = Vector3.Transform(item.Position, pf.Matrix) + partOffset;
-            if (hasTurn)
-                p = Vector3.Transform(p, turnMatrix);
-
-            float sx = window.ScreenX(originX + p.X);
-            float sy = window.ScreenY(originY + (p.Y * SinNeg45 + p.Z * CosNeg45));
-            float half = Math.Max(1f, item.Size * 0.5f * (float)window.Zoom);
+            var (dx, dy) = ProjectPoint(Vector3.Transform(item.Position, pf.Matrix), turn, hasTurn, in turnMatrix, partOffset);
+            float sx = window.ScreenX(originX + dx);
+            float sy = window.ScreenY(originY + dy);
+            float half = Math.Max(1f, item.Size * 0.5f * ptclScale * (float)window.Zoom);
 
             int tile = totalTiles <= 1 ? 0
                 : item.Age >= 1f && item.Age == MathF.Floor(item.Age) ? ((int)item.Age % totalTiles)
@@ -482,6 +571,178 @@ public static class EffectPainter
         canvas.DrawVertices(verts, SKBlendMode.Modulate, paint);
         return true;
     }
+
+    private static bool DrawShapeRibbon(
+        SKCanvas canvas,
+        MapWindow window,
+        SKImage image,
+        C3Shape shape,
+        C3ShapeMotion smot,
+        Vector3 partOffset,
+        EffectTurn? turn,
+        bool hasTurn,
+        in Matrix4x4 turnMatrix,
+        int originX,
+        int originY,
+        float frame,
+        bool stillPreview,
+        SKBlendMode blend,
+        float opacity)
+    {
+        if (smot.Matrices.Length == 0 || shape.Lines.Length == 0 || opacity <= 0.005f)
+            return false;
+
+        int fIdx = ((int)frame % smot.Matrices.Length + smot.Matrices.Length) % smot.Matrices.Length;
+        var (s0, s1) = RibbonRange(shape, smot, fIdx, stillPreview);
+        bool synthSwing = stillPreview && IsStaticShapeMotion(shape, smot);
+        int steps = synthSwing ? Math.Max(6, shape.SegmentCount) : (s1 - s0 + 1);
+        if (steps < 2)
+            return false;
+
+        float imgW = image.Width, imgH = image.Height;
+        using var shader = image.ToShader(SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, new SKSamplingOptions(SKFilterMode.Linear));
+        using var paint = new SKPaint { Shader = shader, BlendMode = blend, IsAntialias = true };
+        bool drew = false;
+
+        foreach (var line in shape.Lines)
+        {
+            int k = line.Length;
+            if (k < 2)
+                continue;
+            int vertCount = steps * k;
+            int quadCount = (steps - 1) * (k - 1);
+            if (vertCount > ushort.MaxValue || quadCount <= 0)
+                continue;
+
+            var positions = new SKPoint[vertCount];
+            var texs = new SKPoint[vertCount];
+            var colors = new SKColor[vertCount];
+            var indices = new ushort[quadCount * 6];
+
+            for (int s = 0; s < steps; s++)
+            {
+                float u = (float)s / (steps - 1);
+                byte a = (byte)Math.Clamp((int)MathF.Round(opacity * (0.25f + 0.75f * u) * 255f), 0, 255);
+                var col = new SKColor(255, 255, 255, a);
+                int matIdx = Math.Min(s0 + s, smot.Matrices.Length - 1);
+                Matrix4x4 mat = synthSwing
+                    ? smot.Matrices[matIdx] * Matrix4x4.CreateRotationZ(-0.45f + 0.90f * u)
+                    : smot.Matrices[matIdx];
+
+                for (int j = 0; j < k; j++)
+                {
+                    var (dx, dy) = ProjectPoint(Vector3.Transform(line[j], mat), turn, hasTurn, in turnMatrix, partOffset);
+                    int idx = s * k + j;
+                    positions[idx] = new(window.ScreenX(originX + dx), window.ScreenY(originY + dy));
+                    float v = (float)j / (k - 1);
+                    texs[idx] = new(u * imgW, v * imgH);
+                    colors[idx] = col;
+                }
+            }
+
+            int iOut = 0;
+            for (int s = 0; s < steps - 1; s++)
+            {
+                if (!synthSwing)
+                {
+                    int m0 = Math.Min(s0 + s, smot.Matrices.Length - 1);
+                    int m1 = Math.Min(s0 + s + 1, smot.Matrices.Length - 1);
+                    if (MathF.Abs(smot.Matrices[m0].M44) < 1e-4f || MathF.Abs(smot.Matrices[m1].M44) < 1e-4f)
+                        continue;
+                }
+                for (int j = 0; j < k - 1; j++)
+                {
+                    ushort v00 = (ushort)(s * k + j);
+                    ushort v01 = (ushort)(v00 + 1);
+                    ushort v10 = (ushort)((s + 1) * k + j);
+                    ushort v11 = (ushort)(v10 + 1);
+                    indices[iOut++] = v00;
+                    indices[iOut++] = v10;
+                    indices[iOut++] = v11;
+                    indices[iOut++] = v00;
+                    indices[iOut++] = v11;
+                    indices[iOut++] = v01;
+                }
+            }
+
+            if (iOut == 0)
+                continue;
+            using var verts = SKVertices.CreateCopy(
+                SKVertexMode.Triangles,
+                positions,
+                texs,
+                colors,
+                iOut == indices.Length ? indices : indices[..iOut]);
+            canvas.DrawVertices(verts, SKBlendMode.Modulate, paint);
+            drew = true;
+        }
+
+        return drew;
+    }
+
+    private static bool IsStaticShapeMotion(C3Shape shape, C3ShapeMotion smot)
+    {
+        if (smot.Matrices.Length <= 1 || shape.Lines is not [[var p0, .., var p1], ..])
+            return true;
+        Vector3 first0 = Vector3.Transform(p0, smot.Matrices[0]);
+        Vector3 first1 = Vector3.Transform(p1, smot.Matrices[0]);
+        int step = Math.Max(1, smot.Matrices.Length / 24);
+        for (int i = step; i < smot.Matrices.Length; i += step)
+        {
+            if (Vector3.DistanceSquared(first0, Vector3.Transform(p0, smot.Matrices[i])) > 1f
+                || Vector3.DistanceSquared(first1, Vector3.Transform(p1, smot.Matrices[i])) > 1f)
+                return false;
+        }
+        return true;
+    }
+
+    private static (int Start, int End) RibbonRange(C3Shape shape, C3ShapeMotion smot, int fIdx, bool stillFallback)
+    {
+        int n = smot.Matrices.Length;
+        if (n <= 1)
+            return (0, 0);
+        int end = Math.Clamp(fIdx, 0, n - 1);
+        int span = Math.Max(1, shape.SegmentCount);
+        if (stillFallback && end == 0)
+            end = Math.Min(n - 1, span);
+        int start = Math.Max(0, end - span);
+        return (start, end);
+    }
+
+    private static float ParticleBillboardScale(EffectTurn? turn)
+    {
+        if (turn is null)
+            return 1f;
+        float sx = turn.ScaleX == 0f ? 1f : MathF.Abs(turn.ScaleX);
+        float sy = turn.ScaleY == 0f ? 1f : MathF.Abs(turn.ScaleY);
+        float sz = turn.ScaleZ == 0f ? 1f : MathF.Abs(turn.ScaleZ);
+        return Math.Clamp(MathF.Min(sx, MathF.Max(sy, sz)), 0.1f, 8f);
+    }
+
+    private static (float Dx, float Dy) ProjectPoint(
+        Vector3 modelPoint,
+        bool hasTurn,
+        in Matrix4x4 turnMatrix,
+        Vector3 partOffset) =>
+        ProjectPoint(modelPoint, null, hasTurn, in turnMatrix, partOffset);
+
+    private static (float Dx, float Dy) ProjectPoint(
+        Vector3 modelPoint,
+        EffectTurn? turn,
+        bool hasTurn,
+        in Matrix4x4 turnMatrix,
+        Vector3 partOffset)
+    {
+        Vector3 p = hasTurn ? Vector3.Transform(modelPoint, turnMatrix) : modelPoint;
+        float offScaleX = turn is null ? 1f : ParticleBillboardScale(turn);
+        float offScaleY = turn is { ScaleY: not 0f } ? turn.ScaleY : 1f;
+        return (p.X + partOffset.X * offScaleX, (p.Y * SinNeg45 + p.Z * CosNeg45) + partOffset.Y * offScaleY);
+    }
+
+    private static C3ShapeMotion? ShapeMotionFor(C3File file, int shapeIndex) =>
+        file.ShapeMotions.IsDefaultOrEmpty ? null
+        : shapeIndex < file.ShapeMotions.Length ? file.ShapeMotions[shapeIndex]
+        : file.ShapeMotions[0];
 
     private static C3Motion MotionFor(C3File file, int meshIndex) =>
         meshIndex < file.Motions.Length ? file.Motions[meshIndex]

@@ -137,8 +137,8 @@ public sealed partial class MapScene
     public bool FitsObjectsOf(MapState state) => SameObjects(State, state);
 
     internal static bool SameObjects(MapState one, MapState other) =>
-        other.SameAs(one with { Cells = other.Cells, Exits = other.Exits, Paint = other.Paint, Flooded = other.Flooded, Own = other.Own,
-            Spawns = other.Spawns });
+        other.SameAs(one with { Cells = other.Cells, Exits = other.Exits, PlacedSpawns = other.PlacedSpawns, Paint = other.Paint,
+            Flooded = other.Flooded, Own = other.Own });
 
     /// <summary>
     /// In drawing order, for things that aren't on the map (yet). The Id of each is the place of its thing among <paramref name="things"/>.
@@ -164,6 +164,47 @@ public sealed partial class MapScene
             id++;
         }
         return list.ToImmutable();
+    }
+
+    public ImmutableArray<PlacedActor> ActorsFor(IEnumerable<Placed> placedSpawns)
+    {
+        var list = new List<PlacedActor>();
+        foreach (var item in placedSpawns)
+            if (item.Thing is ServerSpawn sp && ResolveActor(sp) is { } model)
+            {
+                var (wx, wy) = State.Places.CellMiddle(sp.X, sp.Y);
+                int facing = sp.Kind == ServerSpawnKind.Npc ? sp.DirectionOrRest : 1;
+                list.Add(new(item.Id, sp, model, wx, wy, facing, ActorPainter.BoundsOf(wx, wy, model)));
+            }
+        list.Sort(static (a, b) => a.WorldY.CompareTo(b.WorldY));
+        return [.. list];
+    }
+
+    public ImmutableArray<PlacedActor> ActorsFor(IEnumerable<MapThing> things)
+    {
+        var list = new List<PlacedActor>();
+        int id = 0;
+        foreach (var thing in things)
+        {
+            if (thing is ServerSpawn sp && ResolveActor(sp) is { } model)
+            {
+                var (wx, wy) = State.Places.CellMiddle(sp.X, sp.Y);
+                int facing = sp.Kind == ServerSpawnKind.Npc ? sp.DirectionOrRest : 1;
+                list.Add(new(id, sp, model, wx, wy, facing, ActorPainter.BoundsOf(wx, wy, model)));
+            }
+            id++;
+        }
+        list.Sort(static (a, b) => a.WorldY.CompareTo(b.WorldY));
+        return [.. list];
+    }
+
+    public ImmutableArray<Sprite> TerrainSpawnSpritesFor(IEnumerable<Placed> placedSpawns)
+    {
+        var standing = new List<Sprite>();
+        foreach (var item in placedSpawns)
+            if (item.Thing is ServerSpawn { Kind: ServerSpawnKind.Npc } sp)
+                standing.AddRange(SpritesOf(item.Id, sp, null));
+        return standing.Count == 0 ? [] : InOrder(standing, false);
     }
 
     private ImmutableArray<Sprite> LyingInOrder(List<Sprite> lying) => State.SortsLying ? InOrder(lying, true) : [.. lying];

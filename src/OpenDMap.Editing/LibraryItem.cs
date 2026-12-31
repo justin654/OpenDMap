@@ -2,7 +2,7 @@ using OpenDMap.Formats;
 
 namespace OpenDMap.Editing;
 
-public enum LibraryKind { Picture, Scene, Effect, Sound, Exit, Preset }
+public enum LibraryKind { Picture, Scene, Effect, Sound, Npc, Monster, Exit, Preset }
 
 /// <summary>Something that can be placed. <paramref name="Example"/> is the most common way the client's maps place it.</summary>
 public sealed record LibraryItem(LibraryKind Kind, string Table, string Name, int Uses, MapThing Example)
@@ -28,6 +28,12 @@ public sealed record LibraryItem(LibraryKind Kind, string Table, string Name, in
         SceneObject scene => new(LibraryKind.Scene, "", scene.File.Value, 0, thing),
         EffectObject effect => new(LibraryKind.Effect, "", effect.Name.Value, 0, thing),
         SoundObject sound => new(LibraryKind.Sound, "", sound.File.Value, 0, thing),
+        ServerSpawn { Kind: ServerSpawnKind.Generator } mon =>
+            new(LibraryKind.Monster, $"Monster #{mon.TypeOrLook}", mon.Name, 0, mon),
+        ServerSpawn { Kind: ServerSpawnKind.Npc } npc =>
+            new(LibraryKind.Npc, npc.TypeOrLook < 0 ? $"TerrainNpc #{-npc.TypeOrLook}" : $"NPC #{npc.TypeOrLook}", npc.Name, 0, npc),
+        ServerSpawn sp =>
+            new(LibraryKind.Npc, sp.Kind.ToString(), sp.Name, 0, sp),
         Exit => new(LibraryKind.Exit, "", "Exit", 0, thing),
         _ => null,
     };

@@ -30,6 +30,17 @@ public sealed class HitTester(GameFiles files) : IHitTest
         found.AddRange(Signs(frame).Select(s => (s.Id, Away: Math.Sqrt((s.X - x) * (s.X - x) + (s.Y - y) * (s.Y - y))))
             .Where(s => s.Away <= most).OrderBy(s => s.Away).Select(s => s.Id));
         var (atX, atY) = ((int)Math.Floor(x), (int)Math.Floor(y));
+        if (Layers.HasFlag(MapLayers.Standing) && !frame.Actors.IsDefaultOrEmpty)
+            for (int i = frame.Actors.Length - 1; i >= 0; i--)
+            {
+                var actor = frame.Actors[i];
+                if (frame.Preview.Hidden.Contains(actor.Id) || !IsThere(actor.Id))
+                    continue;
+                var box = ActorPainter.TightScreenBox(actor.Model, actor.Facing);
+                if (x >= actor.WorldX + box.Left && x <= actor.WorldX + box.Right
+                    && y >= actor.WorldY + box.Top && y <= actor.WorldY + box.Bottom)
+                    found.Add(actor.Id);
+            }
         foreach (var sprite in Pictures(frame))
             if (sprite.Place.Contains(atX, atY) && IsThere(sprite.Id)
                 && masks.Has(sprite.Frames[0], atX - sprite.Place.Left, atY - sprite.Place.Top))
@@ -62,8 +73,13 @@ public sealed class HitTester(GameFiles files) : IHitTest
     private IEnumerable<Sprite> Pictures(MapFrame frame)
     {
         var hidden = frame.Preview.Hidden;
-        foreach (var (kind, sprites) in new[] { (MapLayers.Standing, frame.Scene.Standing), (MapLayers.Lying, frame.Scene.Lying) })
-            if (Layers.HasFlag(kind))
+        foreach (var (kind, sprites) in new[]
+        {
+            (MapLayers.Standing, frame.SpawnSprites.IsDefault ? [] : frame.SpawnSprites),
+            (MapLayers.Standing, frame.Scene.Standing),
+            (MapLayers.Lying, frame.Scene.Lying),
+        })
+            if (!sprites.IsEmpty && Layers.HasFlag(kind))
                 for (int i = sprites.Length - 1; i >= 0; i--)
                     if (!hidden.Contains(sprites[i].Id))
                         yield return sprites[i];
@@ -73,12 +89,21 @@ public sealed class HitTester(GameFiles files) : IHitTest
     {
         var hidden = frame.Preview.Hidden;
         if (Layers.HasFlag(MapLayers.Exits))
+        {
             foreach (var item in frame.Exits)
                 if (item.Thing is Exit exit && !hidden.Contains(item.Id) && IsThere(item.Id))
                 {
                     var (x, y) = frame.Scene.State.Places.CellMiddle(exit.X, exit.Y);
                     yield return (item.Id, x, y);
                 }
+            var spawns = frame.Spawns.IsDefault ? frame.Scene.State.PlacedSpawns : frame.Spawns;
+            foreach (var item in spawns)
+                if (item.Thing is ServerSpawn sp && !hidden.Contains(item.Id) && IsThere(item.Id))
+                {
+                    var (x, y) = frame.Scene.State.Places.CellMiddle(sp.X, sp.Y);
+                    yield return (item.Id, x, y);
+                }
+        }
         foreach (var marker in frame.Scene.Markers)
             if (Layers.HasFlag(marker.Kind) && (marker.Kind is MapLayers.Effects or MapLayers.Sounds || Layers.HasFlag(MapLayers.Edge))
                 && !hidden.Contains(marker.Id) && IsThere(marker.Id))

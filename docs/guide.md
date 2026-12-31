@@ -93,7 +93,7 @@ All waters have the same **Drift**. The eye hides them all.
 
 ## Place things
 
-Take **Place** (P). The panel **Library** has the client's pictures, scenes, effects and sounds, in groups. Click one, then click on the
+Take **Place** (P). The panel **Library** has the client's pictures, scenes, effects, sounds, and 3D **NPCs** & **Monsters**, in groups. Click one, then click on the
 map as often as you like. The right button stops. Or drag one from the library onto the map. **In this map** has all that is on it, and
 **Recent** what was placed last.
 
@@ -139,8 +139,11 @@ With an **Autotile kit** in your hand:
   across X, Y, all 4 quadrants or 180 degrees for balanced PvP arenas.
 - **16-cell jump leak check:** Right click a spawn cell and choose **Test jump reach here** (**View**, **Jump reachability**, Ctrl+J) to see every cell reachable by
   walking (teal) versus 16-cell Conquer jumping over walls (orange).
-- **Server spawns and SQL:** Press Ctrl+Shift+M (**Map**, **Server spawns…**) or right click the ground to place NPCs, monster
-  generator zones and portal targets and export MySQL SQL (`cq_npc`, `cq_generator`, `cq_passway`), JSON or CSV.
+- **3D NPCs, Monsters, Server spawns & SQL:** Browse 3D `.c3` **NPCs** and **Monsters** directly in **Library** (with rendered 3D
+  thumbnails, idle standby animations under **Animate** `Shift+5`, and 8-way facing rotation via **Properties** or `Ctrl+R`) to test
+  sightlines and market stalls on the map without polluting client `.DMap` files. Press Ctrl+Shift+M (**Map**, **Server spawns…**) to
+  manage NPCs, monster generator zones, and portal targets and export ready-to-run MySQL SQL (`cq_npc`, `cq_generator`, `cq_passway`),
+  JSON, or CSV.
 - **MCP server for AI tools:** Press Ctrl+Alt+M (**Tools**, **MCP server…**) to copy the `--mcp` configuration for Claude, Cursor or VS Code and toggle the live window bridge (with Read-Only and Disk-Export permission switches and full Ctrl+Z undo).
 
 ## Your own picture as an object

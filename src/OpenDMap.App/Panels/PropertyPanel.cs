@@ -83,7 +83,8 @@ public sealed class PropertyPanel : UserControl
         }
         var (selection, state) = (map.Editor.Selection, map.State);
         // skip edits of cells and paint: looking for the things takes a while on a full map
-        if (ReferenceEquals(seen.Selection, selection) && seen.State is { } old && old.Exits == state.Exits && old.Lying == state.Lying
+        if (ReferenceEquals(seen.Selection, selection) && seen.State is { } old && old.Exits == state.Exits
+            && old.PlacedSpawns == state.PlacedSpawns && old.Lying == state.Lying
             && old.Objects == state.Objects && old.Layers == state.Layers && old.Paint is null == state.Paint is null)
             return;
         seen = (selection, state);
@@ -123,7 +124,7 @@ public sealed class PropertyPanel : UserControl
                 AddText($"{kind.Count():N0} {kind.Key}{(kind.Count() == 1 ? "" : "s")}");
         }
         // different kinds of things have no fields in common
-        if (chosen.Select(p => (p.Thing.GetType(), (p.Thing as EffectObject)?.Turn is null)).Distinct().Count() == 1)
+        if (chosen.Select(p => (p.Thing.GetType(), (p.Thing as EffectObject)?.Turn is null, (p.Thing as ServerSpawn)?.Kind)).Distinct().Count() == 1)
             foreach (var field in PropertyFields.Of(chosen[0].Thing, map.State.Places).Where(f => chosen.Length == 1 || !f.IsPlace))
                 Add(field);
     }
@@ -154,6 +155,9 @@ public sealed class PropertyPanel : UserControl
         SceneObject => "scene",
         EffectObject => "effect",
         SoundObject => "sound",
+        ServerSpawn { Kind: ServerSpawnKind.Generator } => "monster spawn",
+        ServerSpawn { Kind: ServerSpawnKind.Npc } => "NPC",
+        ServerSpawn => "server spawn",
         Exit => "exit",
         _ => "background",
     };
@@ -170,7 +174,7 @@ public sealed class PropertyPanel : UserControl
         if (LibraryItem.Of(thing) is not { } item)
             return;
         string? tip = item.Table.Length > 0 ? item.Table : item.Title != item.Name ? item.Name : null;
-        if (thing is CoverObject or SceneObject or EffectObject)
+        if (thing is CoverObject or SceneObject or EffectObject or ServerSpawn)
         {
             ThumbnailBox picture = new(LineHeight), large = new(160);
             picture.Show(Pictures, item);

@@ -69,6 +69,8 @@ public sealed partial class Library
         }
     }
 
+    internal static IEnumerable<MapThing> GatherCatalogThings(GameClient client) => ThingsIn(client);
+
     private static IEnumerable<MapThing> ThingsIn(GameClient client)
     {
         foreach (string file in FilesIn("map/scene", ".scene"))
@@ -77,9 +79,130 @@ public sealed partial class Library
         foreach (string file in FilesIn("sound", ".wav"))
             if (Text(260, file) is { } path)
                 yield return new SoundObject { File = path, Range = 800, Volume = 80 };
-        foreach (string name in EffectNames(client))
+        var effectTable = new Lazy<EffectTable>(() => EffectTable.Read(p => Try(() => client.Read(p))));
+        foreach (string name in EffectNames(client, effectTable))
             if (Text(64, name) is { } fits)
                 yield return new EffectObject { Name = fits };
+
+        var npcTable = NpcTable.Read(p => Try(() => client.Read(p)));
+        var partOkCache = new Dictionary<(string Shape, string Tex), bool>();
+        var effectOkCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var npc in npcTable.Npcs)
+        {
+            if (!CanShowNpc(npc))
+                continue;
+            yield return new ServerSpawn
+            {
+                Kind = ServerSpawnKind.Npc,
+                Name = npc.Name,
+                TypeOrLook = npc.TypeId,
+                SubTypeOrCount = npc.IsTerrainScene ? 17 : 2,
+                DirectionOrRest = 1,
+            };
+        }
+        foreach (var mon in npcTable.Monsters)
+        {
+            if (!mon.Parts.Any(HasPartAssets))
+                continue;
+            yield return new ServerSpawn
+            {
+                Kind = ServerSpawnKind.Generator,
+                Name = mon.Name,
+                TypeOrLook = mon.MonsterTypeId,
+                SubTypeOrCount = 10,
+                DirectionOrRest = 30,
+                Width = 6,
+                Height = 6,
+            };
+        }
+
+        bool CanShowNpc(NpcDefinition npc)
+        {
+            if (npc.IsTerrainScene)
+            {
+                string scenePath = npc.TerrainScenes[1 % npc.TerrainScenes.Length];
+                return Try(() => client.ReadScene(scenePath)) is { Parts.Count: > 0 } sc
+                    && sc.Parts.Any(p => SizeOf(client, p.Ani.Value, p.Key.Value) is not null);
+            }
+
+            var rawParts = !npc.CustomParts.IsDefaultOrEmpty ? npc.CustomParts
+                : npc.IsDummyClickBox ? []
+                : npc.SimpleObjId > 0 ? npcTable.FindSimpleObjParts(npc.SimpleObjId)
+                : [];
+            if (rawParts.Any(HasPartAssets))
+                return true;
+            if (!npc.IsDummyClickBox && npc.SimpleObjId > 0
+                && (client.Has($"c3/npc/{npc.SimpleObjId:D3}/1.c3") || client.Has($"c3/npc/{npc.SimpleObjId}/1.c3")))
+                return true;
+
+            return !string.IsNullOrWhiteSpace(npc.EffectName) && HasEffectAssets(npc.EffectName);
+        }
+
+        bool HasPartAssets(ActorMeshPart part)
+        {
+            var key = (part.ShapeId, part.TextureId);
+            if (partOkCache.TryGetValue(key, out bool cached))
+                return cached;
+            bool ok = false;
+            if (npcTable.FindShape(part.ShapeId) is { } shapePath && client.Has(shapePath))
+            {
+                if (npcTable.FindTexture(part.TextureId) is { } texPath && HasPictureOrTga(texPath))
+                    ok = true;
+                else if (Try(() => client.Read(shapePath)) is { } rawC3 && C3File.TryRead(rawC3, shapePath) is { Meshes.IsEmpty: false } c3)
+                    ok = c3.Meshes.Any(m => !string.IsNullOrWhiteSpace(m.TextureName) && HasMeshTexture(shapePath, m.TextureName));
+            }
+            partOkCache[key] = ok;
+            return ok;
+        }
+
+        bool HasEffectAssets(string effectName)
+        {
+            if (effectOkCache.TryGetValue(effectName, out bool cached))
+                return cached;
+            var et = effectTable.Value;
+            bool ok = false;
+            if (et.Find(effectName) is { } def)
+            {
+                foreach (var ep in def.Parts)
+                {
+                    if (et.FindShape(ep.ShapeId) is not { } c3Path || !client.Has(c3Path))
+                        continue;
+                    if (et.FindTexture(ep.TextureId) is { } effTex && HasPictureOrTga(effTex))
+                    {
+                        ok = true;
+                        break;
+                    }
+                    if (Try(() => client.Read(c3Path)) is { } rawC3 && C3File.TryRead(rawC3, c3Path) is { } c3
+                        && (c3.Meshes.Any(m => !string.IsNullOrWhiteSpace(m.TextureName) && HasMeshTexture(c3Path, m.TextureName))
+                            || c3.Particles.Any(pt => !string.IsNullOrWhiteSpace(pt.TextureName) && HasMeshTexture(c3Path, pt.TextureName))
+                            || (!c3.Shapes.IsDefaultOrEmpty && c3.Shapes.Any(sh => !string.IsNullOrWhiteSpace(sh.TextureName) && HasMeshTexture(c3Path, sh.TextureName)))))
+                    {
+                        ok = true;
+                        break;
+                    }
+                }
+            }
+            effectOkCache[effectName] = ok;
+            return ok;
+        }
+
+        bool HasMeshTexture(string c3Path, string rawTex)
+        {
+            string clean = rawTex.Trim().Replace('\\', '/');
+            if (HasPictureOrTga(clean))
+                return true;
+            string fn = Path.GetFileName(clean);
+            string? dir = Path.GetDirectoryName(c3Path)?.Replace('\\', '/');
+            return (!string.IsNullOrEmpty(dir) && HasPictureOrTga($"{dir}/{fn}"))
+                || HasPictureOrTga($"c3/texture/{fn}")
+                || HasPictureOrTga($"c3/npc/{fn}")
+                || HasPictureOrTga($"c3/monster/{fn}");
+        }
+
+        bool HasPictureOrTga(string candidate) =>
+            client.FindPicture(candidate) is not null
+            || (candidate.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) && client.Has(Path.ChangeExtension(candidate, ".tga")));
 
         IEnumerable<string> FilesIn(string folder, string ending) =>
             (Try(() => client.Loose.In(folder).Where(f => f.EndsWith(ending, StringComparison.OrdinalIgnoreCase)).ToArray()) ?? [])
@@ -154,11 +277,20 @@ public sealed partial class Library
     private static (int Width, int Height)? SizeOf(GameClient client, string table, string name) =>
         Try(() => client.Frames(table, name)) is [var first, ..] ? client.SizeOf(first) : null;
 
-    /// <summary>Clients have one or both of these lists, and each has names that the other lacks.</summary>
-    private static IEnumerable<string> EffectNames(GameClient client)
+    /// <summary>Clients have ini/3DEffect.json, ini/3DEffect.ini, and/or Conquer 7000+ ini/c3.wdb.</summary>
+    private static IEnumerable<string> EffectNames(GameClient client, Lazy<EffectTable> effectTable)
     {
-        var names = Try(() => client.Read("ini/3DEffect.json")) is { } json ? NamesIn(json) : [];
-        return Try(() => client.Read("ini/3DEffect.ini")) is { } ini ? names.Concat(AniTable.ReadAni(ini).Entries.Keys) : names;
+        if (client.Has("ini/c3.wdb"))
+        {
+            var et = effectTable.Value;
+            return et.Effects.Values
+                .Where(d => d.Parts.Any(p => et.FindShape(p.ShapeId) is { } c3Path && client.Has(c3Path)))
+                .Select(d => d.Name);
+        }
+        var names = Try(() => client.Read("ini/3DEffect.json")) is { } json ? NamesIn(json).AsEnumerable() : [];
+        if (Try(() => client.Read("ini/3DEffect.ini")) is { } ini)
+            names = names.Concat(AniTable.ReadAni(ini).Entries.Keys);
+        return names;
     }
 
     private static string[] NamesIn(byte[] json)

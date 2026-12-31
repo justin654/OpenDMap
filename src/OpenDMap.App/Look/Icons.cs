@@ -90,6 +90,11 @@ internal static class Icons
     public static readonly Geometry Sounds = Of(
         "M15 8a5 5 0 0 1 0 8 M17.7 5a9 9 0 0 1 0 14 M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 "
         + ".5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5");
+    public static readonly Geometry Npc = Of(
+        "M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0 M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2");
+    public static readonly Geometry Monster = Of(
+        "M12 3a9 9 0 0 1 9 9c0 3.074 -1.676 5.59 -3.493 7.395a2 2 0 0 1 -1.414 .605h-8.186a2 2 0 0 1 -1.414 -.605c-1.817 "
+        + "-1.805 -3.493 -4.321 -3.493 -7.395a9 9 0 0 1 9 -9 M9 10h.01 M15 10h.01 M9.5 15h5");
     public static readonly Geometry Play = Of("M7 4v16l13 -8z");
     public static readonly Geometry Symmetry = Of("M12 3l0 18 M16 7l0 10l5 0l-5 -10 M8 7l0 10l-5 0l5 -10");
     public static readonly Geometry FlipHorizontal = Of("M12 4v16 M3 12h6m-3 -3l-3 3l3 3 M21 12h-6m3 -3l3 3l-3 3");

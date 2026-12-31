@@ -10,8 +10,15 @@ namespace OpenDMap.App;
 /// <summary>Everything that can be placed.</summary>
 internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
 {
-    private static readonly (string Group, LibraryKind Kind)[] kinds = [("Pictures", LibraryKind.Picture), ("Scenes", LibraryKind.Scene),
-        ("Effects", LibraryKind.Effect), ("Sounds", LibraryKind.Sound)];
+    private static readonly (string Group, LibraryKind Kind)[] kinds =
+    [
+        ("Pictures", LibraryKind.Picture),
+        ("Scenes", LibraryKind.Scene),
+        ("Effects", LibraryKind.Effect),
+        ("Sounds", LibraryKind.Sound),
+        ("NPCs", LibraryKind.Npc),
+        ("Monsters", LibraryKind.Monster),
+    ];
 
     /// <summary>The map's own objects, by the keys of <see cref="KeyOf"/>.</summary>
     private Dictionary<string, (LibraryItem Item, OwnThing Thing)> own = [];
@@ -241,11 +248,19 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
         return new(item.Title, TipFor(item))
         {
             Word = item.Kind == LibraryKind.Exit ? item.Title : null,
-            Sign = item.Kind switch { LibraryKind.Effect => Icons.Effects, LibraryKind.Sound => Icons.Sounds, _ => null },
+            Sign = item.Kind switch
+            {
+                LibraryKind.Effect => Icons.Effects,
+                LibraryKind.Sound => Icons.Sounds,
+                LibraryKind.Npc => Icons.Npc,
+                LibraryKind.Monster => Icons.Monster,
+                _ => null,
+            },
             Beside = IsRows(Group) || Group == InMap && IsRows(PartOf(item)) ? $"{item.Uses:N0}" : null,
             Picture = from is null ? null
                 : item.Kind == LibraryKind.Effect ? (size, stop) => from.GetEffectPreview(item, stop, size)
-                : item.Kind is LibraryKind.Picture or LibraryKind.Scene or LibraryKind.Preset ? (size, stop) => from.Get(item, stop, size)
+                : item.Kind is LibraryKind.Picture or LibraryKind.Scene or LibraryKind.Preset or LibraryKind.Npc or LibraryKind.Monster
+                    ? (size, stop) => from.Get(item, stop, size)
                 : null,
         };
     }
@@ -258,6 +273,10 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
                 : $"{preset.Name}\nPrefab, {preset.Prefab.Pieces.Length} pieces (right-click to edit)";
         if (OwnOf(item) is not null)
             return $"{item.Name}\n{OwnGroup}";
+        if (item.Kind == LibraryKind.Npc && item.Example is ServerSpawn npcSp)
+            return $"{item.Name}\n{item.Table} (lookface {Math.Abs(npcSp.TypeOrLook) * 10 + npcSp.DirectionOrRest})\nTest placement & cq_npc SQL export";
+        if (item.Kind == LibraryKind.Monster && item.Example is ServerSpawn monSp)
+            return $"{item.Name}\n{item.Table} (cq_generator npctype {monSp.TypeOrLook})\nTest placement & cq_generator SQL export";
         string kind = item.Kind == LibraryKind.Exit ? "" : $"{item.Kind}, ";
         string uses = item.Uses switch { 0 => "on no map", 1 => "once", _ => $"{item.Uses:N0} times" };
         string lying = item.Example is not CoverObject { OnGround: true } ? ""
@@ -312,7 +331,8 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
         [new(All, presets.Length + own.Count + counts.Values.Sum()),
             new(InMap, Map is null || Library is null ? null : OnMap("").Count()),
             new(OwnGroup, own.Count), new(PresetsGroup, presets.Length), new(RecentGroup, UsedLast().Count()),
-            .. kinds.Select(k => new TileGroup(k.Group, CountOf(k.Kind)))];
+            .. kinds.Where(k => k.Kind is not (LibraryKind.Npc or LibraryKind.Monster) || CountOf(k.Kind) > 0 || Group == k.Group)
+                .Select(k => new TileGroup(k.Group, CountOf(k.Kind)))];
 
     private int CountOf(LibraryKind kind) => counts.GetValueOrDefault(kind) + (kind == LibraryKind.Picture ? own.Count : 0);
 
@@ -359,7 +379,8 @@ internal sealed class LibraryPanel : BrowserPanel<LibraryItem>
     {
         if (Map is not { } map)
             return [];
-        var there = map.Lying.Concat(map.Objects).Select(p => LibraryItem.Of(p.Thing)).OfType<LibraryItem>().Select(KeyOf).ToHashSet();
+        var there = map.Lying.Concat(map.Objects).Concat(map.PlacedSpawns)
+            .Select(p => LibraryItem.Of(p.Thing)).OfType<LibraryItem>().Select(KeyOf).ToHashSet();
         return Mine(text).Where(i => there.Contains(KeyOf(i))).Concat(OfClient(text, onlyOn: map)).OrderBy(i => i.Kind);
     }
 

@@ -41,19 +41,32 @@ public sealed class EffectTable
     {
         var table = new EffectTable();
 
-        // Shape catalogs: 3DObj first as fallback, then 3DEffectObj overrides
-        foreach (string path in (ReadOnlySpan<string>)["ini/3DObj.ini", "ini/3DObj.json", "ini/3DEffectObj.ini", "ini/3DEffectObj.json"])
+        // Shape catalogs: 3DObj first as fallback (.ini, .dbc, .json), then 3DEffectObj overrides
+        foreach (string path in (ReadOnlySpan<string>)
+            ["ini/3DObj.ini", "ini/3DObj.dbc", "ini/3DObj.json", "ini/3DEffectObj.ini", "ini/3DEffectObj.dbc", "ini/3DEffectObj.json"])
             if (read(path) is { } data)
-                ReadIdMap(data, path.EndsWith(".json", StringComparison.OrdinalIgnoreCase), table.shapes);
+            {
+                if (path.EndsWith(".dbc", StringComparison.OrdinalIgnoreCase))
+                    NpcTable.ReadRsdb(data, table.shapes);
+                else
+                    ReadIdMap(data, path.EndsWith(".json", StringComparison.OrdinalIgnoreCase), table.shapes);
+            }
 
-        // Texture catalogs
-        foreach (string path in (ReadOnlySpan<string>)["ini/3DTexture.ini", "ini/3DTexture.json"])
+        // Texture catalogs (.ini, .dbc, .json)
+        foreach (string path in (ReadOnlySpan<string>)["ini/3DTexture.ini", "ini/3DTexture.dbc", "ini/3DTexture.json"])
             if (read(path) is { } data)
-                ReadIdMap(data, path.EndsWith(".json", StringComparison.OrdinalIgnoreCase), table.textures);
+            {
+                if (path.EndsWith(".dbc", StringComparison.OrdinalIgnoreCase))
+                    NpcTable.ReadRsdb(data, table.textures);
+                else
+                    ReadIdMap(data, path.EndsWith(".json", StringComparison.OrdinalIgnoreCase), table.textures);
+            }
 
-        // Effect master table: .ini first, then .json overrides/adds
+        // Effect master table: .ini first, then Conquer 7000+ ini/c3.wdb (BDMG), then .json overrides/adds
         if (read("ini/3DEffect.ini") is { } ini)
             ReadEffectsIni(ini, table.effects);
+        if (read("ini/c3.wdb") is { } wdb)
+            WdbArchive.ReadForEffects(wdb, table.shapes, table.textures, table.effects);
         if (read("ini/3DEffect.json") is { } json)
             ReadEffectsJson(json, table.effects);
 

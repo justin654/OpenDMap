@@ -151,6 +151,7 @@ public sealed class OpenMap : IDisposable
         // the frame around a selected thing would only be in the way of painting
         frame = maker.Make(State, Tools.Kind >= ToolKind.Paint ? [] : Editor.Selection, Tools.Preview)
             with { Symmetry = Symmetry, JumpReach = JumpReach };
+        Moves = AnyMoves(Scene) || (!frame.Actors.IsDefaultOrEmpty && frame.Actors.Any(a => a.Model.TotalFrames > 1));
         Hits.Frame = frame;
         Hits.State = State;
         FrameChanged?.Invoke();
@@ -182,7 +183,10 @@ public sealed class OpenMap : IDisposable
 
     /// <summary>A scene with nothing selected and no tool at work. The scene may be older than the paint, so that is given apart.</summary>
     public static MapFrame Still(MapScene scene, GroundPaint? paint) =>
-        new(scene, scene.State.Cells, scene.State.Exits, paint, [], ToolPreview.None, []);
+        new(scene, scene.State.Cells, scene.State.Exits, paint, [], ToolPreview.None, [],
+            Spawns: scene.State.PlacedSpawns,
+            Actors: scene.ActorsFor(scene.State.PlacedSpawns),
+            SpawnSprites: scene.TerrainSpawnSpritesFor(scene.State.PlacedSpawns));
 
     /// <summary>For the drawing thread. Gives true if it should be called again soon, since not all is drawn yet.</summary>
     public bool Draw(SKCanvas canvas, MapWindow window, MapLayers layers, ImmutableHashSet<int> hidden, long time)

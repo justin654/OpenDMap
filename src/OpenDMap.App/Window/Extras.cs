@@ -203,6 +203,7 @@ internal sealed class Extras
                 CoverObject c => (c.X, c.Y),
                 SceneObject s => (s.X, s.Y),
                 Exit ex => (ex.X, ex.Y),
+                ServerSpawn sp => (sp.X, sp.Y),
                 _ => map.State.Places.CellAt((p.Thing as EffectObject)?.X ?? 0, (p.Thing as EffectObject)?.Y ?? 0),
             }).ToArray();
             area = new(coords.Min(c => c.X), coords.Min(c => c.Y), coords.Max(c => c.X), coords.Max(c => c.Y));
@@ -216,7 +217,9 @@ internal sealed class Extras
             area,
             (cx, cy) => window.View.LookAtCell(Math.Clamp(cx, 0, map.State.Cells.Width - 1), Math.Clamp(cy, 0, map.State.Cells.Height - 1)),
             addInitial,
-            window.Installing.ExportForServerFrom);
+            window.Installing.ExportForServerFrom,
+            window.Things.Library,
+            map.Thumbnails);
 
         if (await window.Dialogs.EditServerSpawns(window, dialog) is not { } updated)
             return;

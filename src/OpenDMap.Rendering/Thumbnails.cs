@@ -30,8 +30,14 @@ public sealed partial class Thumbnails(GameFiles files) : IDisposable
         try { return files.Read(p); }
         catch { return null; }
     }));
+    private readonly Lazy<NpcTable> npcTable = new(() => NpcTable.Read(p =>
+    {
+        try { return files.Read(p); }
+        catch { return null; }
+    }));
     private readonly ConcurrentDictionary<string, C3File?> c3Cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ResolvedEffect?> resolvedEffects = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, ResolvedActor?> resolvedActors = new(StringComparer.OrdinalIgnoreCase);
     [ThreadStatic]
     private static PictureStore? workerPictures;
     private long uses, pixels;
@@ -174,5 +180,6 @@ public sealed partial class Thumbnails(GameFiles files) : IDisposable
         Task.WaitAll(last);
         c3Cache.Clear();
         resolvedEffects.Clear();
+        resolvedActors.Clear();
     }
 }
