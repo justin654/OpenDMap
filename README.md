@@ -90,7 +90,7 @@ OpenDMap --picture <client folder> <map> <out.png> [width height [x y zoom]] [la
 | 7878 | read and written | not tried yet |
 | 5016 | maps read | not tried yet |
 
-*"Read and written"* means every map in these clients opens cleanly and round-trips back identically. Only Windows has a download for now. Linux and macOS should build from source but are untested.
+*Only Windows has a download for now. Linux and macOS should build from source but are untested.
 
 - New maps support `8` to `2028` cells per side; ground stamps copy up to `100 × 100` cells.
 - Custom imported sprites support up to `1024 × 1024` px and up to `16` animation frames.
