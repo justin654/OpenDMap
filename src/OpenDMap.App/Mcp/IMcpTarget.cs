@@ -47,6 +47,7 @@ internal interface IMcpTarget
         (double X, double Y, double Zoom)? view,
         MapLayers layers,
         (int StartX, int StartY)? jumpReachOrigin,
+        long timeMs,
         CancellationToken stop);
     Task SaveProjectAsync(string path, CancellationToken stop);
 }
@@ -251,13 +252,14 @@ internal sealed class HeadlessMcpTarget : IMcpTarget, IDisposable
         (double X, double Y, double Zoom)? view,
         MapLayers layers,
         (int StartX, int StartY)? jumpReachOrigin,
+        long timeMs,
         CancellationToken stop)
     {
         await mutex.WaitAsync(stop);
         try
         {
             var snap = EnsureSnapshotLocked() ?? throw new InvalidOperationException("No map is open. Call open_map first.");
-            return RenderSceneToPng(snap.Files, snap.Scene, width, height, view, layers, jumpReachOrigin);
+            return RenderSceneToPng(snap.Files, snap.Scene, width, height, view, layers, jumpReachOrigin, timeMs);
         }
         finally
         {
@@ -314,7 +316,8 @@ internal sealed class HeadlessMcpTarget : IMcpTarget, IDisposable
         int height,
         (double X, double Y, double Zoom)? view,
         MapLayers layers,
-        (int StartX, int StartY)? jumpReachOrigin)
+        (int StartX, int StartY)? jumpReachOrigin,
+        long timeMs = 1200)
     {
         var ground = scene.GroundPlace;
         double wholeZoom = Math.Min((double)width / Math.Max(1, ground.Width), (double)height / Math.Max(1, ground.Height));
@@ -331,7 +334,7 @@ internal sealed class HeadlessMcpTarget : IMcpTarget, IDisposable
         using var painter = new MapPainter(pictures);
         using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
         surface.Canvas.Clear(new SKColor(0x14, 0x14, 0x17));
-        painter.Draw(surface.Canvas, mapWin, frame, layers, time: 0);
+        painter.Draw(surface.Canvas, mapWin, frame, layers, time: Math.Max(0, timeMs));
         using var img = surface.Snapshot();
         using var png = img.Encode(SKEncodedImageFormat.Png, 90);
         return png.ToArray();
@@ -470,6 +473,7 @@ internal sealed class LiveWindowMcpTarget(MainWindow window, Settings settings) 
         (double X, double Y, double Zoom)? view,
         MapLayers layers,
         (int StartX, int StartY)? jumpReachOrigin,
+        long timeMs,
         CancellationToken stop)
     {
         var (files, state, pieceSize) = await Dispatcher.UIThread.InvokeAsync(() =>
@@ -481,7 +485,7 @@ internal sealed class LiveWindowMcpTarget(MainWindow window, Settings settings) 
         return await Task.Run(() =>
         {
             var freshScene = MapScene.Build(state, files, pieceSize);
-            return HeadlessMcpTarget.RenderSceneToPng(files, freshScene, width, height, view, layers, jumpReachOrigin);
+            return HeadlessMcpTarget.RenderSceneToPng(files, freshScene, width, height, view, layers, jumpReachOrigin, timeMs);
         }, stop);
     }
 

@@ -351,7 +351,7 @@ public sealed partial class MapPainter
     private void DrawServerSpawns(SKCanvas canvas, MapWindow window, MapLayers layers)
     {
         var spawns = scene.State.Spawns;
-        if (spawns.IsEmpty || layers == MapLayers.None)
+        if (spawns.IsEmpty || !layers.HasFlag(MapLayers.Exits))
             return;
 
         using var font = new SKFont(SKTypeface.Default, 11.5f);

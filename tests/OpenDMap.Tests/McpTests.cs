@@ -163,6 +163,20 @@ public sealed class McpTests
             }, ct);
             Assert.Equal(1, transformed["transformed"]?.GetValue<int>());
 
+            // 3b. modify_objects supports nameFilter/kindFilter and never deletes BackgroundObject layers
+            await CallJson(exec, "place_objects", new JsonObject
+            {
+                ["items"] = new JsonArray(
+                    new JsonObject { ["kind"] = "Effect", ["name"] = "tmp-spark-fx", ["x"] = 6, ["y"] = 6 }),
+            }, ct);
+            var deletedByFilter = await CallJson(exec, "modify_objects", new JsonObject
+            {
+                ["action"] = "Delete",
+                ["nameFilter"] = "tmp-spark",
+                ["kindFilter"] = "Effect",
+            }, ct);
+            Assert.Equal(1, deletedByFilter["deleted"]?.GetValue<int>());
+
             // 4. Build a 1-cell blocked ring around (10, 8) and verify audit_map catches the 16-cell Conquer jump leak!
             await CallJson(exec, "edit_cells", new JsonObject
             {

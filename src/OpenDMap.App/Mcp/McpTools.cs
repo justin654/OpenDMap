@@ -70,6 +70,8 @@ internal static class McpToolCatalog
                 ("width", Int("Output PNG width in pixels (256..2048, default 1024).")),
                 ("height", Int("Output PNG height in pixels (256..2048, default 640).")),
                 ("overlays", ArrStr("Optional diagnostic overlays: Blocked, Heights, GroundTypes, Exits, Effects, Sounds, Grid.")),
+                ("hideMarkers", Bool("If true, hides Exit and Server Spawn marker labels for a cleaner map render.")),
+                ("timeMs", Int("Optional animation timestamp in milliseconds for 3D .c3 effects and animated sprites (default 1200).")),
                 ("jumpStartX", Int("Optional cell X from which to compute and draw the Conquer 16-cell walk/jump reachability overlay.")),
                 ("jumpStartY", Int("Optional cell Y for the 16-cell jump reachability overlay.")))),
 
@@ -170,8 +172,10 @@ internal static class McpToolCatalog
             "Moves, deletes, transforms (flipHorizontal, flipVertical, rotateDegrees, scale), or compiles selected objects into a walkable .scene.",
             WithReq(Obj(
                 ("action", EnumStr("Operation to perform.", "Delete", "Move", "Transform", "MakeScene")),
-                ("ids", ArrInt("Explicit placed object IDs (from inspect_area or place_objects).")),
+                ("ids", ArrInt("Explicit placed object IDs (from inspect_area or place_objects). Note: IDs renumber when reopening a .odmap/.DMap file.")),
                 ("inRect", RectSchema("Alternative cell rectangle selecting matching objects inside { left, top, right, bottom }.")),
+                ("nameFilter", Str("Optional case-insensitive substring filter on object key/file/effect name (e.g. 'c-city20', 'tree'). Can be used alone or combined with ids/inRect.")),
+                ("kindFilter", EnumStr("Optional object kind filter (can be used alone or combined with ids/inRect).", "Picture", "LyingPicture", "Scene", "Effect", "Sound", "Exit")),
                 ("deltaX", Int("Cell X offset for Move.")),
                 ("deltaY", Int("Cell Y offset for Move.")),
                 ("flipHorizontal", Bool("For Transform: mirror horizontally (bakes deduplicated odm-* client sprite).")),
@@ -533,7 +537,10 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         int width = Math.Clamp(GetInt(args, "width") ?? 1024, 256, 2048);
         int height = Math.Clamp(GetInt(args, "height") ?? 640, 256, 2048);
 
-        MapLayers layers = MapLayers.Pictures | MapLayers.Water | MapLayers.Exits;
+        bool hideMarkers = GetBool(args, "hideMarkers") ?? false;
+        MapLayers layers = hideMarkers
+            ? (MapLayers.Pictures | MapLayers.Water)
+            : (MapLayers.Pictures | MapLayers.Water | MapLayers.Exits);
         if (args["overlays"] is JsonArray ovArr)
             foreach (var node in ovArr)
                 if (node?.GetValue<string>() is { } ovName && Enum.TryParse<MapLayers>(ovName, ignoreCase: true, out var parsed))
@@ -551,7 +558,8 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         if (GetInt(args, "jumpStartX") is { } jx && GetInt(args, "jumpStartY") is { } jy)
             jumpOrigin = (jx, jy);
 
-        byte[] png = await target.RenderPreviewPngAsync(width, height, view, layers, jumpOrigin, stop);
+        long timeMs = Math.Clamp(GetInt(args, "timeMs") ?? 1200, 0, 600_000);
+        byte[] png = await target.RenderPreviewPngAsync(width, height, view, layers, jumpOrigin, timeMs, stop);
         return McpToolResult.Json(new
         {
             map = snap.Project.Info.Name,
@@ -689,8 +697,12 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             }
             else
             {
-                var entry = textures?.Items.FirstOrDefault(t => t.Name.Equals(texName, StringComparison.OrdinalIgnoreCase))
-                    ?? textures?.Items.FirstOrDefault(t => t.Name.Contains(texName, StringComparison.OrdinalIgnoreCase))
+                var entry = textures?.Items.FirstOrDefault(t =>
+                        t.Paths.Any(p => GameText.PathKey(p) == GameText.PathKey(texName))
+                        || $"{t.Group}/{t.Name}".Equals(texName, StringComparison.OrdinalIgnoreCase))
+                    ?? textures?.Items.FirstOrDefault(t => t.Name.Equals(texName, StringComparison.OrdinalIgnoreCase))
+                    ?? textures?.Items.FirstOrDefault(t => t.Name.Contains(texName, StringComparison.OrdinalIgnoreCase)
+                        || $"{t.Group}/{t.Name}".Contains(texName, StringComparison.OrdinalIgnoreCase))
                     ?? throw new GameFileException($"No ground texture matching '{texName}'. Call search_textures first.");
                 source = new PaintSource(PaintKind.Texture, entry.Paths);
                 texName = entry.Name;
@@ -1282,7 +1294,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
 
         if (GetStr(args, "pngPath") is { Length: > 0 } pngPath)
         {
-            byte[] png = await target.RenderPreviewPngAsync(1600, 1000, null, MapLayers.Pictures | MapLayers.Water, null, stop);
+            byte[] png = await target.RenderPreviewPngAsync(1600, 1000, null, MapLayers.Pictures | MapLayers.Water, null, 1200, stop);
             UserFiles.SaveAtomic(pngPath, png);
             written.Add(Path.GetFullPath(pngPath));
         }
@@ -1330,35 +1342,89 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         _ => (0, 0),
     };
 
-    private static object DescribePlaced(MapGeometry places, Placed p) => p.Thing switch
+    private static object DescribePlaced(MapGeometry places, Placed p)
     {
-        CoverObject c => new { id = p.Id, kind = c.OnGround ? "LyingPicture" : "Picture", ani = c.Ani.Value, key = c.Key.Value, x = c.X, y = c.Y, baseW = c.BaseWidth, baseH = c.BaseHeight },
-        SceneObject s => new { id = p.Id, kind = "Scene", file = s.File.Value, x = s.X, y = s.Y },
-        EffectObject e => new { id = p.Id, kind = "Effect", name = e.Name.Value, cell = places.CellAt(e.X, e.Y), worldX = e.X, worldY = e.Y },
-        SoundObject s => new { id = p.Id, kind = "Sound", file = s.File.Value, cell = places.CellAt(s.X, s.Y), worldX = s.X, worldY = s.Y, range = s.Range, volume = s.Volume },
-        Exit ex => new { id = p.Id, kind = "Exit", number = ex.Number, x = ex.X, y = ex.Y },
-        _ => new { id = p.Id, kind = p.Thing.GetType().Name },
-    };
+        switch (p.Thing)
+        {
+            case CoverObject c:
+                return new { id = p.Id, kind = c.OnGround ? "LyingPicture" : "Picture", ani = c.Ani.Value, key = c.Key.Value, x = c.X, y = c.Y, baseW = c.BaseWidth, baseH = c.BaseHeight };
+            case SceneObject s:
+                return new { id = p.Id, kind = "Scene", file = s.File.Value, x = s.X, y = s.Y };
+            case EffectObject e:
+                var (ex, ey) = places.CellAt(e.X, e.Y);
+                return new { id = p.Id, kind = "Effect", name = e.Name.Value, cell = new { x = ex, y = ey }, worldX = e.X, worldY = e.Y };
+            case SoundObject s:
+                var (sx, sy) = places.CellAt(s.X, s.Y);
+                return new { id = p.Id, kind = "Sound", file = s.File.Value, cell = new { x = sx, y = sy }, worldX = s.X, worldY = s.Y, range = s.Range, volume = s.Volume };
+            case Exit exi:
+                return new { id = p.Id, kind = "Exit", number = exi.Number, x = exi.X, y = exi.Y };
+            default:
+                return new { id = p.Id, kind = p.Thing.GetType().Name };
+        }
+    }
 
     private static ImmutableHashSet<int> ResolveTargetObjectIds(JsonObject args, MapState state)
     {
-        var ids = ImmutableHashSet.CreateBuilder<int>();
+        var allPlaceables = state.Lying.Concat(state.Objects).Concat(state.Exits).ToArray();
+        var byId = allPlaceables.ToDictionary(p => p.Id);
+
+        string? nameFilter = GetStr(args, "nameFilter");
+        string? kindFilter = GetStr(args, "kindFilter");
+        bool hasExplicitSelector = args["ids"] is JsonArray { Count: > 0 } || ParseRect(args["inRect"]) is not null;
+
+        var candidates = new HashSet<int>();
         if (args["ids"] is JsonArray idArr)
             foreach (var n in idArr)
-                if (n?.GetValue<int>() is { } id)
-                    ids.Add(id);
+                if (n?.GetValue<int>() is { } id && byId.ContainsKey(id))
+                    candidates.Add(id);
 
         if (ParseRect(args["inRect"]) is { } rect)
         {
-            foreach (var p in state.Lying.Concat(state.Objects).Concat(state.Exits))
+            foreach (var p in allPlaceables)
             {
                 var (cx, cy) = CellOfThing(state.Places, p.Thing);
                 if (cx >= rect.Left && cx <= rect.Right && cy >= rect.Top && cy <= rect.Bottom)
-                    ids.Add(p.Id);
+                    candidates.Add(p.Id);
             }
         }
-        return ids.ToImmutable();
+
+        if (!hasExplicitSelector && (!string.IsNullOrWhiteSpace(nameFilter) || !string.IsNullOrWhiteSpace(kindFilter)))
+            foreach (var p in allPlaceables)
+                candidates.Add(p.Id);
+
+        var matched = ImmutableHashSet.CreateBuilder<int>();
+        foreach (int id in candidates)
+        {
+            var p = byId[id];
+            if (!string.IsNullOrWhiteSpace(kindFilter) && !ThingKindName(p.Thing).Equals(kindFilter, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!string.IsNullOrWhiteSpace(nameFilter) && !ThingLabel(p.Thing).Contains(nameFilter, StringComparison.OrdinalIgnoreCase))
+                continue;
+            matched.Add(id);
+        }
+        return matched.ToImmutable();
     }
+
+    private static string ThingKindName(MapThing thing) => thing switch
+    {
+        CoverObject { OnGround: true } => "LyingPicture",
+        CoverObject => "Picture",
+        SceneObject => "Scene",
+        EffectObject => "Effect",
+        SoundObject => "Sound",
+        Exit => "Exit",
+        _ => thing.GetType().Name,
+    };
+
+    private static string ThingLabel(MapThing thing) => thing switch
+    {
+        CoverObject c => $"{c.Ani.Value}:{c.Key.Value}",
+        SceneObject s => s.File.Value,
+        EffectObject e => e.Name.Value,
+        SoundObject s => s.File.Value,
+        Exit ex => ex.Number.ToString(CultureInfo.InvariantCulture),
+        _ => "",
+    };
 
     private static MapState MovePlacedByCells(MapState state, ImmutableHashSet<int> ids, int dx, int dy)
     {
