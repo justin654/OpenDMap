@@ -4,85 +4,29 @@ using System.Text;
 
 namespace OpenDMap.Formats;
 
-public readonly record struct C3Vertex(
-    Vector3 Position,
-    Vector3 Morph1,
-    Vector3 Morph2,
-    Vector3 Morph3,
-    Vector2 UV,
-    uint Colour,
-    uint Bone0,
-    uint Bone1,
-    float Weight0,
-    float Weight1);
-
+public readonly record struct C3Vertex(Vector3 Position, Vector3 Morph1, Vector3 Morph2, Vector3 Morph3, Vector2 UV, uint Colour, uint Bone0, uint Bone1, float Weight0, float Weight1);
 public readonly record struct C3AlphaKey(int Frame, float Alpha);
 public readonly record struct C3DrawKey(int Frame, bool Visible);
 public readonly record struct C3TextureKey(int Frame, int Tile);
+public sealed record C3MotionKey(uint Frame, Matrix4x4[] Bones);
+public readonly record struct C3ParticleItem(Vector3 Position, float Age, float Size);
+public sealed record C3ParticleFrame(C3ParticleItem[] Items, Matrix4x4 Matrix);
 
 /// <summary>A 3D mesh block (PHY / PHY3 / PHY4 / PHY5) inside a Conquer .c3 model or effect file.</summary>
 public sealed record C3Mesh(
-    string Name,
-    bool HasMorphTargets,
-    C3Vertex[] Vertices,
-    ushort[] OpaqueIndices,
-    ushort[] AlphaIndices,
-    string TextureName,
-    Matrix4x4 InitialMatrix,
-    int TextureRows,
-    C3AlphaKey[] AlphaKeys,
-    C3DrawKey[] DrawKeys,
-    C3TextureKey[] TextureKeys)
+    string Name, bool HasMorphTargets, C3Vertex[] Vertices, ushort[] OpaqueIndices, ushort[] AlphaIndices,
+    string TextureName, Matrix4x4 InitialMatrix, int TextureRows, C3AlphaKey[] AlphaKeys, C3DrawKey[] DrawKeys, C3TextureKey[] TextureKeys)
 {
     public float AlphaAt(float frame)
     {
-        if (AlphaKeys.Length == 0)
-            return 1f;
-        C3AlphaKey before = AlphaKeys[0], after = AlphaKeys[^1];
-        foreach (var key in AlphaKeys)
-        {
-            if (key.Frame <= frame)
-                before = key;
-            if (key.Frame >= frame)
-            {
-                after = key;
-                break;
-            }
-        }
-        if (before.Frame == after.Frame)
-            return Math.Clamp(before.Alpha, 0f, 1f);
-        float t = (frame - before.Frame) / (after.Frame - before.Frame);
-        return Math.Clamp(before.Alpha + (after.Alpha - before.Alpha) * t, 0f, 1f);
+        if (AlphaKeys.Length == 0) return 1f;
+        var (b, a) = C3File.Bracket(AlphaKeys, frame, static k => k.Frame);
+        return b.Frame == a.Frame ? Math.Clamp(b.Alpha, 0f, 1f) : Math.Clamp(b.Alpha + (a.Alpha - b.Alpha) * ((frame - b.Frame) / (a.Frame - b.Frame)), 0f, 1f);
     }
 
-    public bool VisibleAt(float frame)
-    {
-        if (DrawKeys.Length == 0)
-            return true;
-        bool visible = DrawKeys[0].Visible;
-        foreach (var key in DrawKeys)
-            if (key.Frame <= frame)
-                visible = key.Visible;
-            else
-                break;
-        return visible;
-    }
-
-    public int TileAt(float frame)
-    {
-        if (TextureKeys.Length == 0)
-            return 0;
-        int tile = TextureKeys[0].Tile;
-        foreach (var key in TextureKeys)
-            if (key.Frame <= frame)
-                tile = key.Tile;
-            else
-                break;
-        return Math.Max(0, tile);
-    }
+    public bool VisibleAt(float frame) => C3File.StepAt(DrawKeys, frame, static k => k.Frame, static k => k.Visible, true);
+    public int TileAt(float frame) => Math.Max(0, C3File.StepAt(TextureKeys, frame, static k => k.Frame, static k => k.Tile, 0));
 }
-
-public sealed record C3MotionKey(uint Frame, Matrix4x4[] Bones);
 
 /// <summary>A keyframe animation block (MOTI) paired with a mesh inside a Conquer .c3 file.</summary>
 public sealed record C3Motion(int BoneCount, int FrameCount, C3MotionKey[] Keys, int MorphCount, float[] MorphValues)
@@ -91,47 +35,24 @@ public sealed record C3Motion(int BoneCount, int FrameCount, C3MotionKey[] Keys,
 
     public Matrix4x4 MatrixAt(uint bone, float frame)
     {
-        if (bone >= (uint)BoneCount || Keys.Length == 0)
-            return Matrix4x4.Identity;
-        float wrapped = FrameCount > 0 ? ((frame % FrameCount) + FrameCount) % FrameCount : frame;
-        C3MotionKey before = Keys[0], after = Keys[^1];
-        foreach (var key in Keys)
-        {
-            if (key.Frame <= wrapped)
-                before = key;
-            if (key.Frame >= wrapped)
-            {
-                after = key;
-                break;
-            }
-        }
-        if (bone >= (uint)before.Bones.Length)
-            return Matrix4x4.Identity;
-        Matrix4x4 left = before.Bones[bone];
-        if (before.Frame == after.Frame || bone >= (uint)after.Bones.Length)
-            return left;
-        float t = (wrapped - before.Frame) / (after.Frame - before.Frame);
-        return Matrix4x4.Lerp(left, after.Bones[bone], t);
+        if (bone >= (uint)BoneCount || Keys.Length == 0) return Matrix4x4.Identity;
+        float wrapped = FrameCount > 0 ? (frame % FrameCount + FrameCount) % FrameCount : frame;
+        var (b, a) = C3File.Bracket(Keys, wrapped, static k => k.Frame);
+        if (bone >= (uint)b.Bones.Length) return Matrix4x4.Identity;
+        return b.Frame == a.Frame || bone >= (uint)a.Bones.Length ? b.Bones[bone]
+            : Matrix4x4.Lerp(b.Bones[bone], a.Bones[bone], (wrapped - b.Frame) / (a.Frame - b.Frame));
     }
 
     public Vector3 MorphVertex(in C3Vertex v, int frameIndex)
     {
-        if (MorphCount < 4 || FrameCount <= 0 || MorphValues.Length < 4 * FrameCount)
-            return v.Position;
-        int f = ((frameIndex % FrameCount) + FrameCount) % FrameCount;
-        int baseIdx = f * MorphCount;
-        float w0 = MorphValues[baseIdx], w1 = MorphValues[baseIdx + 1], w2 = MorphValues[baseIdx + 2], w3 = MorphValues[baseIdx + 3];
-        float sum = w0 + w1 + w2 + w3;
-        return MathF.Abs(sum) < 1e-5f
-            ? v.Position
-            : v.Position * w0 + v.Morph1 * w1 + v.Morph2 * w2 + v.Morph3 * w3;
+        if (MorphCount < 4 || FrameCount <= 0 || MorphValues.Length < 4 * FrameCount) return v.Position;
+        int i = (frameIndex % FrameCount + FrameCount) % FrameCount * MorphCount;
+        float w0 = MorphValues[i], w1 = MorphValues[i + 1], w2 = MorphValues[i + 2], w3 = MorphValues[i + 3];
+        return MathF.Abs(w0 + w1 + w2 + w3) < 1e-5f ? v.Position : v.Position * w0 + v.Morph1 * w1 + v.Morph2 * w2 + v.Morph3 * w3;
     }
 }
 
-public readonly record struct C3ParticleItem(Vector3 Position, float Age, float Size);
-public sealed record C3ParticleFrame(C3ParticleItem[] Items, Matrix4x4 Matrix);
-
-/// <summary>A particle emitter block (PTCL) inside a Conquer .c3 effect file.</summary>
+/// <summary>A particle emitter block (PTCL / PTC3) inside a Conquer .c3 effect file.</summary>
 public sealed record C3Particle(string Name, string TextureName, int TextureRows, int FrameCount, C3ParticleFrame[] Frames);
 
 /// <summary>A 3D swept ribbon/trail shape block (SHAP) paired with a shape motion block (SMOT) inside a Conquer .c3 effect file.</summary>
@@ -140,30 +61,28 @@ public sealed record C3ShapeMotion(Matrix4x4[] Matrices);
 
 /// <summary>Reads Conquer Online .c3 3D effect and model files (MAXFILE C3 00001..00005).</summary>
 public sealed record C3File(
-    ImmutableArray<C3Mesh> Meshes,
-    ImmutableArray<C3Motion> Motions,
-    ImmutableArray<C3Particle> Particles,
-    ImmutableArray<C3Shape> Shapes = default,
-    ImmutableArray<C3ShapeMotion> ShapeMotions = default)
+    ImmutableArray<C3Mesh> Meshes, ImmutableArray<C3Motion> Motions, ImmutableArray<C3Particle> Particles,
+    ImmutableArray<C3Shape> Shapes = default, ImmutableArray<C3ShapeMotion> ShapeMotions = default)
 {
+    private abstract record Chunk;
+    private sealed record MeshChunk(C3Mesh Value) : Chunk;
+    private sealed record MotionChunk(C3Motion Value) : Chunk;
+    private sealed record ParticleChunk(C3Particle Value) : Chunk;
+    private sealed record ShapeChunk(C3Shape Value) : Chunk;
+    private sealed record ShapeMotionChunk(C3ShapeMotion Value) : Chunk;
+
     public int TotalFrames
     {
         get
         {
             int max = 1;
-            foreach (var m in Motions)
-                max = Math.Max(max, m.FrameCount);
-            foreach (var p in Particles)
-                max = Math.Max(max, p.FrameCount);
-            if (!ShapeMotions.IsDefaultOrEmpty)
-                foreach (var sm in ShapeMotions)
-                    max = Math.Max(max, sm.Matrices.Length);
+            foreach (var m in Motions) max = Math.Max(max, m.FrameCount);
+            foreach (var p in Particles) max = Math.Max(max, p.FrameCount);
+            if (!ShapeMotions.IsDefaultOrEmpty) foreach (var sm in ShapeMotions) max = Math.Max(max, sm.Matrices.Length);
             foreach (var mesh in Meshes)
             {
-                if (mesh.AlphaKeys.Length > 0)
-                    max = Math.Max(max, mesh.AlphaKeys[^1].Frame + 1);
-                if (mesh.TextureKeys.Length > 0)
-                    max = Math.Max(max, mesh.TextureKeys[^1].Frame + 1);
+                if (mesh.AlphaKeys.Length > 0) max = Math.Max(max, mesh.AlphaKeys[^1].Frame + 1);
+                if (mesh.TextureKeys.Length > 0) max = Math.Max(max, mesh.TextureKeys[^1].Frame + 1);
             }
             return max;
         }
@@ -171,456 +90,273 @@ public sealed record C3File(
 
     public static C3File? TryRead(byte[] data, string name = "effect.c3")
     {
-        try
-        {
-            return Read(data, name);
-        }
-        catch (GameFileException)
-        {
-            return null;
-        }
+        try { return Read(data, name); }
+        catch (GameFileException) { return null; }
     }
 
     public static C3File Read(byte[] data, string name = "effect.c3")
     {
         var r = new ByteReader(data, name);
-        var header = r.Take(16);
-        if (!header[..11].SequenceEqual("MAXFILE C3 "u8))
-            throw r.Error("missing MAXFILE C3 header");
-
-        var meshes = ImmutableArray.CreateBuilder<C3Mesh>();
-        var motions = ImmutableArray.CreateBuilder<C3Motion>();
-        var particles = ImmutableArray.CreateBuilder<C3Particle>();
-        var shapes = ImmutableArray.CreateBuilder<C3Shape>();
-        var shapeMotions = ImmutableArray.CreateBuilder<C3ShapeMotion>();
+        if (!r.Take(16)[..11].SequenceEqual("MAXFILE C3 "u8)) throw r.Error("missing MAXFILE C3 header");
+        ImmutableArray<C3Mesh>.Builder meshes = ImmutableArray.CreateBuilder<C3Mesh>();
+        ImmutableArray<C3Motion>.Builder motions = ImmutableArray.CreateBuilder<C3Motion>();
+        ImmutableArray<C3Particle>.Builder particles = ImmutableArray.CreateBuilder<C3Particle>();
+        ImmutableArray<C3Shape>.Builder shapes = ImmutableArray.CreateBuilder<C3Shape>();
+        ImmutableArray<C3ShapeMotion>.Builder shapeMotions = ImmutableArray.CreateBuilder<C3ShapeMotion>();
 
         while (r.Remaining >= 8)
         {
             string tag = Encoding.ASCII.GetString(r.Take(4));
             uint len = r.U32();
-            if (len > (uint)r.Remaining)
-                break;
-            byte[] payload = r.Take((int)len).ToArray();
-            switch (tag)
+            if (len > (uint)r.Remaining) break;
+            if (TryReadChunk(tag, r.Take((int)len).ToArray(), name) is not { } chunk) continue;
+            switch (chunk)
             {
-                case "PHY ":
-                case "PHY3":
-                case "PHY4":
-                case "PHY5":
-                    if (TryMesh(tag, payload, name) is { } mesh)
-                        meshes.Add(mesh);
-                    break;
-                case "MOTI":
-                    if (TryMotion(payload, name) is { } motion)
-                        motions.Add(motion);
-                    break;
-                case "PTCL":
-                    if (TryParticle(payload, name) is { } ptcl)
-                        particles.Add(ptcl);
-                    break;
-                case "PTC3":
-                    if (TryParticleV3(payload, name) is { } ptc3)
-                        particles.Add(ptc3);
-                    break;
-                case "SHAP":
-                    if (TryShape(payload, name) is { } shape)
-                        shapes.Add(shape);
-                    break;
-                case "SMOT":
-                    if (TryShapeMotion(payload, name) is { } smot)
-                        shapeMotions.Add(smot);
-                    break;
+                case MeshChunk m: meshes.Add(m.Value); break;
+                case MotionChunk m: motions.Add(m.Value); break;
+                case ParticleChunk p: particles.Add(p.Value); break;
+                case ShapeChunk s: shapes.Add(s.Value); break;
+                case ShapeMotionChunk sm: shapeMotions.Add(sm.Value); break;
             }
         }
-
         return new(meshes.ToImmutable(), motions.ToImmutable(), particles.ToImmutable(), shapes.ToImmutable(), shapeMotions.ToImmutable());
     }
 
-    private static C3Mesh? TryMesh(string tag, byte[] bytes, string file)
+    private static Chunk? TryReadChunk(string tag, byte[] payload, string file)
     {
         try
         {
-            var r = new ByteReader(bytes, file);
-            string meshName = ReadSizedString(r);
-            _ = r.U32(); // blendCount
-            uint opaqueVerts = r.U32();
-            uint alphaVerts = r.U32();
-            long totalVertsLong = (long)opaqueVerts + alphaVerts;
-            bool morph = tag == "PHY ";
-            int morphPositions = morph ? 4 : 1;
-            int extra = tag switch { "PHY3" => 12, "PHY5" => 20, _ => 0 };
-            int vertexBytes = morphPositions * 12 + 28 + extra;
-            if (totalVertsLong < 0 || totalVertsLong > 100_000 || totalVertsLong * vertexBytes > r.Remaining)
-                return null;
-            int totalVerts = (int)totalVertsLong;
-            var vertices = new C3Vertex[totalVerts];
-            for (int i = 0; i < totalVerts; i++)
+            var r = new ByteReader(payload, file);
+            return tag switch
             {
-                Vector3 p0 = ReadVec3(r);
-                Vector3 p1 = morph ? ReadVec3(r) : p0;
-                Vector3 p2 = morph ? ReadVec3(r) : p0;
-                Vector3 p3 = morph ? ReadVec3(r) : p0;
-                Vector2 uv = ReadVec2(r);
-                uint col = r.U32();
-                uint b0 = r.U32(), b1 = r.U32();
-                float w0 = r.F32(), w1 = r.F32();
-                if (extra > 0)
-                    r.Take(extra);
-                vertices[i] = new(p0, p1, p2, p3, uv, col, b0, b1, w0, w1);
-            }
-
-            uint opaqueTris = r.U32();
-            uint alphaTris = r.U32();
-            ushort[] opaqueIndices = ReadIndices(r, opaqueTris);
-            ushort[] alphaIndices = ReadIndices(r, alphaTris);
-            string texName = ReadSizedString(r);
-            _ = ReadVec3(r); // boundsMin
-            _ = ReadVec3(r); // boundsMax
-            Matrix4x4 initMatrix = ReadMatrix(r);
-
-            int texRows = 1;
-            C3AlphaKey[] alphaKeys = [];
-            C3DrawKey[] drawKeys = [];
-            C3TextureKey[] texKeys = [];
-            try
-            {
-                if (r.Remaining >= 4)
-                    texRows = Math.Clamp((int)r.U32(), 1, 64);
-                if (r.Remaining >= 4)
-                    alphaKeys = ReadAlphaKeys(r);
-                if (r.Remaining >= 4)
-                    drawKeys = ReadDrawKeys(r);
-                if (r.Remaining >= 4)
-                    texKeys = ReadTextureKeys(r);
-            }
-            catch (GameFileException)
-            {
-                // Character meshes with extra trailing metadata keep their already-parsed geometry and initial matrix
-            }
-
-            return new(meshName, morph, vertices, opaqueIndices, alphaIndices, texName, initMatrix, texRows, alphaKeys, drawKeys, texKeys);
+                "PHY " or "PHY3" or "PHY4" or "PHY5" => ReadMesh(tag, r) is { } m ? new MeshChunk(m) : null,
+                "MOTI" => ReadMotion(r, payload) is { } mo ? new MotionChunk(mo) : null,
+                "PTCL" => ReadParticle(r, payload, file, v3: false) is { } p ? new ParticleChunk(p) : null,
+                "PTC3" => ReadParticle(r, payload, file, v3: true) is { } p3 ? new ParticleChunk(p3) : null,
+                "SHAP" => ReadShape(r) is { } s ? new ShapeChunk(s) : null,
+                "SMOT" => ReadShapeMotion(r) is { } sm ? new ShapeMotionChunk(sm) : null,
+                _ => null,
+            };
         }
-        catch (GameFileException)
+        catch (GameFileException) { return null; }
+    }
+
+    private static C3Mesh? ReadMesh(string tag, ByteReader r)
+    {
+        string meshName = ReadStr(r);
+        _ = r.U32();
+        long total = (long)r.U32() + r.U32();
+        bool morph = tag == "PHY ";
+        int extra = tag switch { "PHY3" => 12, "PHY5" => 20, _ => 0 };
+        if (total < 0 || total > 100_000 || total * ((morph ? 4 : 1) * 12 + 28 + extra) > r.Remaining) return null;
+
+        var verts = new C3Vertex[(int)total];
+        for (int i = 0; i < verts.Length; i++)
         {
-            return null;
+            Vector3 p0 = Vec3(r);
+            verts[i] = new(p0, morph ? Vec3(r) : p0, morph ? Vec3(r) : p0, morph ? Vec3(r) : p0, new(r.F32(), r.F32()), r.U32(), r.U32(), r.U32(), r.F32(), r.F32());
+            if (extra > 0) r.Take(extra);
         }
+        uint opaqueTris = r.U32(), alphaTris = r.U32();
+        ushort[] opaque = ReadIndices(r, opaqueTris), alpha = ReadIndices(r, alphaTris);
+        string texName = ReadStr(r);
+        _ = Vec3(r); _ = Vec3(r);
+        Matrix4x4 init = Mat4(r);
+        var (rows, alphaKeys, drawKeys, texKeys) = ReadMeshExtras(r);
+        return new(meshName, morph, verts, opaque, alpha, texName, init, rows, alphaKeys, drawKeys, texKeys);
+    }
+
+    private static (int Rows, C3AlphaKey[] Alpha, C3DrawKey[] Draw, C3TextureKey[] Tex) ReadMeshExtras(ByteReader r)
+    {
+        int rows = 1;
+        C3AlphaKey[] alpha = []; C3DrawKey[] draw = []; C3TextureKey[] tex = [];
+        try
+        {
+            if (r.Remaining >= 4) rows = Math.Clamp((int)r.U32(), 1, 64);
+            if (r.Remaining >= 4) alpha = ReadKeys(r, "alpha keys", static b => { var k = new C3AlphaKey(b.I32(), b.F32()); b.Take(8); return k; });
+            if (r.Remaining >= 4) draw = ReadKeys(r, "draw keys", static b => { int f = b.I32(); b.Take(4); bool v = b.I32() != 0; b.Take(4); return new C3DrawKey(f, v); });
+            if (r.Remaining >= 4) tex = ReadKeys(r, "texture keys", static b => { int f = b.I32(); b.Take(8); return new C3TextureKey(f, b.I32()); });
+        }
+        catch (GameFileException) { }
+        return (rows, alpha, draw, tex);
+    }
+
+    private static T[] ReadKeys<T>(ByteReader r, string what, Func<ByteReader, T> readOne)
+    {
+        var keys = new T[r.Count(16, what)];
+        for (int i = 0; i < keys.Length; i++) keys[i] = readOne(r);
+        return keys;
     }
 
     private static ushort[] ReadIndices(ByteReader r, uint triCount)
     {
         long count = (long)triCount * 3;
-        if (count < 0 || count * 2 > r.Remaining)
-            throw r.Error("triangle indices out of bounds");
+        if (count < 0 || count * 2 > r.Remaining) throw r.Error("triangle indices out of bounds");
         var indices = new ushort[(int)count];
-        for (int i = 0; i < indices.Length; i++)
-            indices[i] = r.U16();
+        for (int i = 0; i < indices.Length; i++) indices[i] = r.U16();
         return indices;
     }
 
-    private static C3AlphaKey[] ReadAlphaKeys(ByteReader r)
+    private static C3Motion? ReadMotion(ByteReader r, byte[] bytes)
     {
-        int count = r.Count(16, "alpha keys");
-        var keys = new C3AlphaKey[count];
-        for (int i = 0; i < count; i++)
+        uint boneCount = r.U32(), frameCount = r.U32();
+        if (boneCount > 4096 || frameCount > 100_000 || r.Remaining < 4) return null;
+        int bones = (int)boneCount, frames = (int)frameCount;
+        var keys = Encoding.ASCII.GetString(bytes, r.Position, 4) switch
         {
-            int frame = r.I32();
-            float alpha = r.F32();
-            r.Take(8);
-            keys[i] = new(frame, alpha);
+            "KKEY" => ReadKeyedMotion(r, bones, 4 + bones * 64, "KKEY frames", static b => b.U32(), Mat4),
+            "ZKEY" => ReadKeyedMotion(r, bones, 2 + bones * 28, "ZKEY frames", static b => b.U16(), QuatMat),
+            "XKEY" => ReadKeyedMotion(r, bones, 2 + bones * 48, "XKEY frames", static b => b.U16(), AffineMat),
+            _ => ReadRawMotion(r, bones, frames),
+        };
+        if (keys is null) return null;
+        int morphCount = 0;
+        float[] morphValues = [];
+        if (r.Remaining >= 4 && r.U32() is <= 16 and var mc && (long)mc * frames * 4 <= r.Remaining)
+        {
+            morphCount = (int)mc;
+            morphValues = new float[(int)((long)mc * frames)];
+            for (int i = 0; i < morphValues.Length; i++) morphValues[i] = r.F32();
+        }
+        return new(bones, frames, keys, morphCount, morphValues);
+    }
+
+    private static C3MotionKey[] ReadKeyedMotion(ByteReader r, int bones, int recSize, string what, Func<ByteReader, uint> readFrame, Func<ByteReader, Matrix4x4> readMat)
+    {
+        r.Take(4);
+        var keys = new C3MotionKey[r.Count(recSize, what)];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            uint frame = readFrame(r);
+            var mats = new Matrix4x4[bones];
+            for (int b = 0; b < bones; b++) mats[b] = readMat(r);
+            keys[i] = new(frame, mats);
         }
         return keys;
     }
 
-    private static C3DrawKey[] ReadDrawKeys(ByteReader r)
+    private static C3MotionKey[]? ReadRawMotion(ByteReader r, int bones, int frames)
     {
-        int count = r.Count(16, "draw keys");
-        var keys = new C3DrawKey[count];
-        for (int i = 0; i < count; i++)
-        {
-            int frame = r.I32();
-            r.Take(4);
-            bool vis = r.I32() != 0;
-            r.Take(4);
-            keys[i] = new(frame, vis);
-        }
+        if ((long)bones * frames * 64 > r.Remaining) return null;
+        var keys = new C3MotionKey[frames];
+        for (int f = 0; f < frames; f++) keys[f] = new((uint)f, new Matrix4x4[bones]);
+        for (int b = 0; b < bones; b++)
+            for (int f = 0; f < frames; f++) keys[f].Bones[b] = Mat4(r);
         return keys;
     }
 
-    private static C3TextureKey[] ReadTextureKeys(ByteReader r)
+    private static C3Particle? ReadParticle(ByteReader r, byte[] bytes, string file, bool v3)
     {
-        int count = r.Count(16, "texture keys");
-        var keys = new C3TextureKey[count];
-        for (int i = 0; i < count; i++)
+        string ptclName = ReadStr(r), texName = ReadStr(r);
+        int texRows = v3 ? Math.Clamp((int)r.U32(), 1, 64) : Math.Max(1, (int)r.U32());
+        if (v3)
         {
-            int frame = r.I32();
-            r.Take(8);
-            int tile = r.I32();
-            keys[i] = new(frame, tile);
+            if (r.Remaining < 58) return null;
+            r.Take(50);
         }
-        return keys;
+        _ = r.U32();
+        uint frameCount = r.U32();
+        if (frameCount == 0 || frameCount > 50_000) return null;
+        foreach (int mode in (ReadOnlySpan<int>)(v3 ? [1, 0] : [1, 2, 0]))
+            if (TryReadParticleFrames(bytes, r.Position, (int)frameCount, mode, file, v3) is { } frames)
+                return new(ptclName, texName, texRows, (int)frameCount, frames);
+        return null;
     }
 
-    private static C3Motion? TryMotion(byte[] bytes, string file)
-    {
-        try
-        {
-            var r = new ByteReader(bytes, file);
-            uint boneCount = r.U32();
-            uint frameCount = r.U32();
-            if (boneCount > 4096 || frameCount > 100_000 || r.Remaining < 4)
-                return null;
-            int bones = (int)boneCount, frames = (int)frameCount;
-            string marker = Encoding.ASCII.GetString(bytes, r.Position, 4);
-            C3MotionKey[] keys;
-            if (marker == "KKEY")
-            {
-                r.Take(4);
-                int count = r.Count(4 + bones * 64, "KKEY frames");
-                keys = new C3MotionKey[count];
-                for (int i = 0; i < count; i++)
-                {
-                    uint frame = r.U32();
-                    var mats = new Matrix4x4[bones];
-                    for (int b = 0; b < bones; b++)
-                        mats[b] = ReadMatrix(r);
-                    keys[i] = new(frame, mats);
-                }
-            }
-            else if (marker == "ZKEY")
-            {
-                r.Take(4);
-                int count = r.Count(2 + bones * 28, "ZKEY frames");
-                keys = new C3MotionKey[count];
-                for (int i = 0; i < count; i++)
-                {
-                    uint frame = r.U16();
-                    var mats = new Matrix4x4[bones];
-                    for (int b = 0; b < bones; b++)
-                    {
-                        var q = new Quaternion(r.F32(), r.F32(), r.F32(), r.F32());
-                        var t = ReadVec3(r);
-                        var m = Matrix4x4.CreateFromQuaternion(q);
-                        m.Translation = t;
-                        mats[b] = m;
-                    }
-                    keys[i] = new(frame, mats);
-                }
-            }
-            else if (marker == "XKEY")
-            {
-                r.Take(4);
-                int count = r.Count(2 + bones * 48, "XKEY frames");
-                keys = new C3MotionKey[count];
-                for (int i = 0; i < count; i++)
-                {
-                    uint frame = r.U16();
-                    var mats = new Matrix4x4[bones];
-                    for (int b = 0; b < bones; b++)
-                    {
-                        float m11 = r.F32(), m12 = r.F32(), m13 = r.F32();
-                        float m21 = r.F32(), m22 = r.F32(), m23 = r.F32();
-                        float m31 = r.F32(), m32 = r.F32(), m33 = r.F32();
-                        float tx = r.F32(), ty = r.F32(), tz = r.F32();
-                        mats[b] = new(m11, m12, m13, 0, m21, m22, m23, 0, m31, m32, m33, 0, tx, ty, tz, 1);
-                    }
-                    keys[i] = new(frame, mats);
-                }
-            }
-            else
-            {
-                if ((long)bones * frames * 64 > r.Remaining)
-                    return null;
-                keys = new C3MotionKey[frames];
-                for (int f = 0; f < frames; f++)
-                    keys[f] = new((uint)f, new Matrix4x4[bones]);
-                for (int b = 0; b < bones; b++)
-                    for (int f = 0; f < frames; f++)
-                        keys[f].Bones[b] = ReadMatrix(r);
-            }
-
-            int morphCount = 0;
-            float[] morphValues = [];
-            if (r.Remaining >= 4)
-            {
-                uint mc = r.U32();
-                long totalMorph = (long)mc * frames;
-                if (mc <= 16 && totalMorph * 4 <= r.Remaining)
-                {
-                    morphCount = (int)mc;
-                    morphValues = new float[(int)totalMorph];
-                    for (int i = 0; i < morphValues.Length; i++)
-                        morphValues[i] = r.F32();
-                }
-            }
-
-            return new(bones, frames, keys, morphCount, morphValues);
-        }
-        catch (GameFileException)
-        {
-            return null;
-        }
-    }
-
-    private static C3Particle? TryParticle(byte[] bytes, string file)
-    {
-        try
-        {
-            var r = new ByteReader(bytes, file);
-            string ptclName = ReadSizedString(r);
-            string texName = ReadSizedString(r);
-            int texRows = Math.Max(1, (int)r.U32());
-            _ = r.U32(); // maxParticles
-            uint frameCount = r.U32();
-            if (frameCount == 0 || frameCount > 50_000)
-                return null;
-
-            // Real Conquer .c3 PTCL blocks only write a 64-byte frame matrix when particle count > 0
-            var frames = TryReadParticleFrames(bytes, r.Position, (int)frameCount, matrixMode: 1, file)
-                ?? TryReadParticleFrames(bytes, r.Position, (int)frameCount, matrixMode: 2, file)
-                ?? TryReadParticleFrames(bytes, r.Position, (int)frameCount, matrixMode: 0, file);
-            return frames is null ? null : new(ptclName, texName, texRows, (int)frameCount, frames);
-        }
-        catch (GameFileException)
-        {
-            return null;
-        }
-    }
-
-    private static C3Particle? TryParticleV3(byte[] bytes, string file)
-    {
-        try
-        {
-            var r = new ByteReader(bytes, file);
-            string ptclName = ReadSizedString(r);
-            string texName = ReadSizedString(r);
-            int texRows = Math.Clamp((int)r.U32(), 1, 64);
-            if (r.Remaining < 58)
-                return null;
-            r.Take(50); // PTC3 emitter material header
-            _ = r.U32(); // maxParticles
-            uint frameCount = r.U32();
-            if (frameCount == 0 || frameCount > 50_000)
-                return null;
-
-            var frames = TryReadParticleFrames(bytes, r.Position, (int)frameCount, matrixMode: 1, file, hasIds: true)
-                ?? TryReadParticleFrames(bytes, r.Position, (int)frameCount, matrixMode: 0, file, hasIds: true);
-            return frames is null ? null : new(ptclName, texName, texRows, (int)frameCount, frames);
-        }
-        catch (GameFileException)
-        {
-            return null;
-        }
-    }
-
-    private static C3Shape? TryShape(byte[] bytes, string file)
-    {
-        try
-        {
-            var r = new ByteReader(bytes, file);
-            string name = ReadSizedString(r);
-            uint lineCount = r.U32();
-            if (lineCount == 0 || lineCount > 256)
-                return null;
-            var lines = new Vector3[lineCount][];
-            for (uint l = 0; l < lineCount; l++)
-            {
-                uint ptCount = r.U32();
-                if (ptCount < 2 || ptCount > 1024 || (long)ptCount * 12 > r.Remaining)
-                    return null;
-                var pts = new Vector3[ptCount];
-                for (uint p = 0; p < ptCount; p++)
-                    pts[p] = ReadVec3(r);
-                lines[l] = pts;
-            }
-            string texName = r.Remaining >= 4 ? ReadSizedString(r) : "";
-            int segCount = r.Remaining >= 4 ? Math.Clamp((int)r.U32(), 1, 128) : 4;
-            return new(name, lines, texName, segCount);
-        }
-        catch (GameFileException)
-        {
-            return null;
-        }
-    }
-
-    private static C3ShapeMotion? TryShapeMotion(byte[] bytes, string file)
-    {
-        try
-        {
-            var r = new ByteReader(bytes, file);
-            uint frameCount = r.U32();
-            if (frameCount == 0 || frameCount > 50_000 || (long)frameCount * 64 > r.Remaining)
-                return null;
-            var mats = new Matrix4x4[frameCount];
-            for (uint f = 0; f < frameCount; f++)
-                mats[f] = ReadMatrix(r);
-            return new(mats);
-        }
-        catch (GameFileException)
-        {
-            return null;
-        }
-    }
-
-    /// <param name="matrixMode">0 = never, 1 = when count &gt; 0 (standard Conquer PTCL), 2 = always.</param>
-    private static C3ParticleFrame[]? TryReadParticleFrames(
-        byte[] bytes,
-        int startPos,
-        int frameCount,
-        int matrixMode,
-        string file,
-        bool hasIds = false)
+    private static C3ParticleFrame[]? TryReadParticleFrames(byte[] bytes, int startPos, int frameCount, int matrixMode, string file, bool hasIds)
     {
         var r = new ByteReader(bytes, file);
         r.Take(startPos);
         var frames = new C3ParticleFrame[frameCount];
-        int perItem = hasIds ? 22 : 20;
         for (int f = 0; f < frameCount; f++)
-        {
-            if (r.Remaining < 4)
-                return null;
-            uint count = r.U32();
-            bool hasMat = matrixMode == 2 || (matrixMode == 1 && count > 0);
-            long needed = (long)count * perItem + (hasMat ? 64 : 0);
-            if (count > 50_000 || needed > r.Remaining)
-                return null;
-            int n = (int)count;
-            if (hasIds && n > 0)
-                r.Take(n * 2); // ushort[n] particle slot IDs
-            var pos = new Vector3[n];
-            for (int i = 0; i < n; i++)
-                pos[i] = ReadVec3(r);
-            var ages = new float[n];
-            for (int i = 0; i < n; i++)
-            {
-                uint rawAge = r.U32();
-                ages[i] = rawAge > 0 && rawAge < 0x00800000 ? rawAge : BitConverter.UInt32BitsToSingle(rawAge);
-            }
-            var sizes = new float[n];
-            for (int i = 0; i < n; i++)
-                sizes[i] = r.F32();
-            Matrix4x4 mat = hasMat ? ReadMatrix(r) : Matrix4x4.Identity;
-            var items = new C3ParticleItem[n];
-            for (int i = 0; i < n; i++)
-                items[i] = new(pos[i], float.IsFinite(ages[i]) ? ages[i] : 0f, float.IsFinite(sizes[i]) ? sizes[i] : 8f);
-            frames[f] = new(items, mat);
-        }
+            if (TryReadParticleFrame(r, matrixMode, hasIds) is not { } frame) return null;
+            else frames[f] = frame;
         return r.Remaining == 0 ? frames : null;
     }
 
-    private static string ReadSizedString(ByteReader r)
+    private static C3ParticleFrame? TryReadParticleFrame(ByteReader r, int matrixMode, bool hasIds)
     {
-        uint len = r.U32();
-        if (len > 4096)
-            throw r.Error($"string length {len} exceeds 4096");
-        return GameText.Encoding.GetString(r.Take((int)len)).TrimEnd('\0').Trim();
+        if (r.Remaining < 4) return null;
+        uint count = r.U32();
+        bool hasMat = matrixMode == 2 || (matrixMode == 1 && count > 0);
+        if (count > 50_000 || (long)count * (hasIds ? 22 : 20) + (hasMat ? 64 : 0) > r.Remaining) return null;
+        return ReadParticleFrameBody(r, (int)count, hasIds, hasMat);
     }
 
-    private static Vector2 ReadVec2(ByteReader r) => new(r.F32(), r.F32());
-    private static Vector3 ReadVec3(ByteReader r) => new(r.F32(), r.F32(), r.F32());
+    private static C3ParticleFrame ReadParticleFrameBody(ByteReader r, int n, bool hasIds, bool hasMat)
+    {
+        if (hasIds && n > 0) r.Take(n * 2);
+        var pos = new Vector3[n];
+        for (int i = 0; i < n; i++) pos[i] = Vec3(r);
+        var ages = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            uint raw = r.U32();
+            ages[i] = raw is > 0 and < 0x00800000 ? raw : BitConverter.UInt32BitsToSingle(raw);
+        }
+        var items = new C3ParticleItem[n];
+        for (int i = 0; i < n; i++)
+        {
+            float size = r.F32();
+            items[i] = new(pos[i], float.IsFinite(ages[i]) ? ages[i] : 0f, float.IsFinite(size) ? size : 8f);
+        }
+        return new(items, hasMat ? Mat4(r) : Matrix4x4.Identity);
+    }
 
-    private static Matrix4x4 ReadMatrix(ByteReader r) => new(
-        r.F32(), r.F32(), r.F32(), r.F32(),
-        r.F32(), r.F32(), r.F32(), r.F32(),
-        r.F32(), r.F32(), r.F32(), r.F32(),
-        r.F32(), r.F32(), r.F32(), r.F32());
+    private static C3Shape? ReadShape(ByteReader r)
+    {
+        string name = ReadStr(r);
+        uint lineCount = r.U32();
+        if (lineCount == 0 || lineCount > 256) return null;
+        var lines = new Vector3[lineCount][];
+        for (uint l = 0; l < lineCount; l++)
+        {
+            uint ptCount = r.U32();
+            if (ptCount < 2 || ptCount > 1024 || (long)ptCount * 12 > r.Remaining) return null;
+            var pts = new Vector3[ptCount];
+            for (uint p = 0; p < ptCount; p++) pts[p] = Vec3(r);
+            lines[l] = pts;
+        }
+        return new(name, lines, r.Remaining >= 4 ? ReadStr(r) : "", r.Remaining >= 4 ? Math.Clamp((int)r.U32(), 1, 128) : 4);
+    }
+
+    private static C3ShapeMotion? ReadShapeMotion(ByteReader r)
+    {
+        uint frameCount = r.U32();
+        if (frameCount == 0 || frameCount > 50_000 || (long)frameCount * 64 > r.Remaining) return null;
+        var mats = new Matrix4x4[frameCount];
+        for (uint f = 0; f < frameCount; f++) mats[f] = Mat4(r);
+        return new(mats);
+    }
+
+    internal static (T Before, T After) Bracket<T>(T[] keys, float frame, Func<T, float> frameOf)
+    {
+        T before = keys[0], after = keys[^1];
+        foreach (var key in keys)
+        {
+            float kf = frameOf(key);
+            if (kf <= frame) before = key;
+            if (kf >= frame) { after = key; break; }
+        }
+        return (before, after);
+    }
+
+    internal static TValue StepAt<TKey, TValue>(TKey[] keys, float frame, Func<TKey, int> frameOf, Func<TKey, TValue> valueOf, TValue fallback)
+    {
+        if (keys.Length == 0) return fallback;
+        TValue value = valueOf(keys[0]);
+        foreach (var key in keys)
+        {
+            if (frameOf(key) <= frame) value = valueOf(key);
+            else break;
+        }
+        return value;
+    }
+
+    private static string ReadStr(ByteReader r) =>
+        r.U32() is var len && len > 4096 ? throw r.Error($"string length {len} exceeds 4096") : GameText.Encoding.GetString(r.Take((int)len)).TrimEnd('\0').Trim();
+    private static Vector3 Vec3(ByteReader r) => new(r.F32(), r.F32(), r.F32());
+    private static Matrix4x4 QuatMat(ByteReader r) { var m = Matrix4x4.CreateFromQuaternion(new(r.F32(), r.F32(), r.F32(), r.F32())); m.Translation = Vec3(r); return m; }
+    private static Matrix4x4 AffineMat(ByteReader r) => new(r.F32(), r.F32(), r.F32(), 0, r.F32(), r.F32(), r.F32(), 0, r.F32(), r.F32(), r.F32(), 0, r.F32(), r.F32(), r.F32(), 1);
+    private static Matrix4x4 Mat4(ByteReader r) => new(r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32(), r.F32());
 }

@@ -1,27 +1,17 @@
-using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using static OpenDMap.Formats.EffectTable;
 
 namespace OpenDMap.Formats;
 
 /// <summary>One 3D mesh + texture part of a Conquer Online NPC or Monster.</summary>
-public sealed record ActorMeshPart(
-    string ShapeId,
-    string TextureId,
-    int Asb = 5,
-    int Adb = 6);
+public sealed record ActorMeshPart(string ShapeId, string TextureId, int Asb = 5, int Adb = 6);
 
 /// <summary>A Conquer Online NPC definition from ini/npc (.ini/.json), ini/NpcX.ini, or ini/TerrainNpc (.ini/.json).</summary>
 public sealed record NpcDefinition(
-    int TypeId,
-    string Name,
-    int SimpleObjId,
-    string? StandbyMotionId,
-    int ZoomPercent = 100,
-    ImmutableArray<string> TerrainScenes = default,
-    string? EffectName = null,
-    ImmutableArray<ActorMeshPart> CustomParts = default)
+    int TypeId, string Name, int SimpleObjId, string? StandbyMotionId, int ZoomPercent = 100,
+    ImmutableArray<string> TerrainScenes = default, string? EffectName = null, ImmutableArray<ActorMeshPart> CustomParts = default)
 {
     public bool IsTerrainScene => !TerrainScenes.IsDefaultOrEmpty;
     public bool IsDummyClickBox => SimpleObjId is 9970 or 9971;
@@ -29,27 +19,13 @@ public sealed record NpcDefinition(
 
 /// <summary>A Conquer Online 3D Monster model definition correlated from ini/armor (.ini/.dbc) and ini/monster (.ini/.json).</summary>
 public sealed record MonsterDefinition(
-    int MonsterTypeId,
-    int Lookface,
-    string Name,
-    int Level,
-    int ZoomPercent,
-    ImmutableArray<ActorMeshPart> Parts,
-    string? StandbyMotionId);
+    int MonsterTypeId, int Lookface, string Name, int Level, int ZoomPercent, ImmutableArray<ActorMeshPart> Parts, string? StandbyMotionId);
 
-/// <summary>
-/// Reads Conquer Online's 3D NPC and Monster mesh catalogs across classic (.ini), modern (.dbc: RSDB/SIMO/MESH), and JSON clients:
-/// ini/npc (.ini/.json), ini/NpcX.ini, ini/TerrainNpc (.ini/.json), ini/monster (.ini/.json),
-/// ini/3DSimpleObj (.ini/.dbc/.json), ini/armor (.ini/.dbc), ini/armet (.ini/.dbc), ini/head (.ini/.dbc),
-/// ini/3DObj (.ini/.dbc/.json), ini/3DTexture (.ini/.dbc/.json), and ini/3DMotion (.ini/.dbc/.json).
-/// </summary>
+/// <summary>Reads Conquer Online's 3D NPC and Monster mesh catalogs across classic (.ini), modern (.dbc: RSDB/SIMO/MESH), and JSON clients.</summary>
 public sealed class NpcTable
 {
-    private readonly Dictionary<int, NpcDefinition> npcsByType = [];
-    private readonly Dictionary<int, NpcDefinition> npcsBySimpleObj = [];
-    private readonly Dictionary<int, NpcDefinition> terrainNpcs = [];
-    private readonly Dictionary<int, MonsterDefinition> monstersByType = [];
-    private readonly Dictionary<int, MonsterDefinition> monstersByLook = [];
+    private readonly Dictionary<int, NpcDefinition> npcsByType = [], npcsBySimpleObj = [], terrainNpcs = [];
+    private readonly Dictionary<int, MonsterDefinition> monstersByType = [], monstersByLook = [];
     private readonly Dictionary<int, ImmutableArray<ActorMeshPart>> simpleObjs = [];
     private readonly Dictionary<string, string> shapes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> textures = new(StringComparer.OrdinalIgnoreCase);
@@ -61,876 +37,267 @@ public sealed class NpcTable
     public string? FindShape(string id) => shapes.GetValueOrDefault(NormalizeId(id));
     public string? FindTexture(string id) => textures.GetValueOrDefault(NormalizeId(id));
     public string? FindMotion(string? id) => string.IsNullOrWhiteSpace(id) ? null : motions.GetValueOrDefault(NormalizeId(id));
-    public ImmutableArray<ActorMeshPart> FindSimpleObjParts(int simpleObjId) =>
-        simpleObjs.TryGetValue(simpleObjId, out var parts) ? parts : [];
+    public ImmutableArray<ActorMeshPart> FindSimpleObjParts(int simpleObjId) => simpleObjs.TryGetValue(simpleObjId, out var parts) ? parts : [];
 
     /// <summary>Resolves an NPC by its NpcType ID (or TerrainNpc negative/offset ID, or raw SimpleObjID fallback).</summary>
     public NpcDefinition? FindNpc(int typeOrLook, int subType = 0)
     {
-        if (typeOrLook < 0 && terrainNpcs.TryGetValue(-typeOrLook, out var negTerrain))
-            return negTerrain;
-        if (subType is 16 or 17 or 21 or 26 && terrainNpcs.TryGetValue(typeOrLook, out var byTerrainSub))
-            return byTerrainSub;
-        if (npcsByType.TryGetValue(typeOrLook, out var direct))
-            return direct;
-        if (typeOrLook >= 10 && npcsByType.TryGetValue(typeOrLook / 10, out var fromLookface))
-            return fromLookface;
-        if (npcsBySimpleObj.TryGetValue(typeOrLook, out var bySimple))
-            return bySimple;
-        if (terrainNpcs.TryGetValue(typeOrLook, out var terrainFallback))
-            return terrainFallback;
-        return null;
+        if (typeOrLook < 0 && terrainNpcs.TryGetValue(-typeOrLook, out var neg)) return neg;
+        if (subType is 16 or 17 or 21 or 26 && terrainNpcs.TryGetValue(typeOrLook, out var sub)) return sub;
+        if (npcsByType.TryGetValue(typeOrLook, out var direct)) return direct;
+        if (typeOrLook >= 10 && npcsByType.TryGetValue(typeOrLook / 10, out var fromLook)) return fromLook;
+        return npcsBySimpleObj.GetValueOrDefault(typeOrLook) ?? terrainNpcs.GetValueOrDefault(typeOrLook);
     }
 
-    /// <summary>Resolves a Monster by either its cq_monstertype ID (e.g. 1 = Pheasant) or its 3-digit Lookface (e.g. 201 = Pheasant).</summary>
-    public MonsterDefinition? FindMonster(int typeOrLook)
-    {
-        if (monstersByType.TryGetValue(typeOrLook, out var byType))
-            return byType;
-        if (monstersByLook.TryGetValue(typeOrLook, out var byLook))
-            return byLook;
-        if (typeOrLook is > 0 and < 100 && monstersByLook.TryGetValue(200 + typeOrLook, out var plus200))
-            return plus200;
-        return null;
-    }
+    /// <summary>Resolves a Monster by either its cq_monstertype ID or its 3-digit Lookface.</summary>
+    public MonsterDefinition? FindMonster(int typeOrLook) =>
+        monstersByType.GetValueOrDefault(typeOrLook)
+        ?? monstersByLook.GetValueOrDefault(typeOrLook)
+        ?? (typeOrLook is > 0 and < 100 ? monstersByLook.GetValueOrDefault(200 + typeOrLook) : null);
 
     public static NpcTable Read(Func<string, byte[]?> read)
     {
         var table = new NpcTable();
-
         ReadCatalog(read, ["ini/3DObj.ini", "ini/3DObj.dbc", "ini/3DObj.json"], table.shapes);
         ReadCatalog(read, ["ini/3DTexture.ini", "ini/3DTexture.dbc", "ini/3DTexture.json"], table.textures);
         ReadCatalog(read, ["ini/3DMotion.ini", "ini/3DMotion.dbc", "ini/3DMotion.json"], table.motions);
+        ReadSimpleObjs(read, table.simpleObjs);
+        ReadNpcs(read, table.npcsByType);
 
-        if (read("ini/3DSimpleObj.ini") is { } simpleIni)
-            ReadSimpleObjIni(simpleIni, table.simpleObjs);
-        if (read("ini/3DSimpleObj.dbc") is { } simpleDbc)
-            ReadSimoDbc(simpleDbc, table.simpleObjs);
-        if (read("ini/3DSimpleObj.json") is { } simpleJson)
-            ReadSimpleObjJson(simpleJson, table.simpleObjs);
-
-        if (read("ini/npc.ini") is { } npcIni)
-            ReadNpcIni(npcIni, table.npcsByType);
-        if (read("ini/npc.json") is { } npcJson)
-            ReadNpcJson(npcJson, table.npcsByType);
-
-        // Read armor / armet / head mesh tables (.ini + .dbc + Conquer 7000+ ini/c3.wdb) for Monsters and NpcX dressed NPCs
-        var armorTable = new Dictionary<long, ImmutableArray<ActorMeshPart>>();
-        if (read("ini/armor.ini") is { } armorIni)
-            ReadMeshTableIni(armorIni, armorTable);
-        if (read("ini/armor.dbc") is { } armorDbc)
-            ReadMeshTableDbc(armorDbc, armorTable);
-
-        var armetTable = new Dictionary<long, ImmutableArray<ActorMeshPart>>();
-        var headTable = new Dictionary<long, ImmutableArray<ActorMeshPart>>();
-
+        Dictionary<long, ImmutableArray<ActorMeshPart>> armor = [], armet = [], head = [];
+        ReadMeshTable(read, "ini/armor", armor);
         if (read("ini/c3.wdb") is { } wdb)
-            WdbArchive.ReadForActors(wdb, table.shapes, table.textures, table.motions, table.simpleObjs,
-                armorTable, armetTable, headTable);
+            WdbArchive.ReadForActors(wdb, table.shapes, table.textures, table.motions, table.simpleObjs, armor, armet, head);
 
-        var npcXLooks = new HashSet<int>();
-        if (read("ini/NpcX.ini") is { } npcXIni)
-        {
-            if (read("ini/armet.ini") is { } armetIni)
-                ReadMeshTableIni(armetIni, armetTable);
-            if (read("ini/armet.dbc") is { } armetDbc)
-                ReadMeshTableDbc(armetDbc, armetTable);
-
-            if (read("ini/head.ini") is { } headIni)
-                ReadMeshTableIni(headIni, headTable);
-            if (read("ini/head.dbc") is { } headDbc)
-                ReadMeshTableDbc(headDbc, headTable);
-
-            ReadNpcXIni(npcXIni, armorTable, armetTable, headTable, table, npcXLooks);
-        }
-
+        var npcXLooks = ReadNpcX(read, table, armor, armet, head);
         foreach (var npc in table.npcsByType.Values)
             if (npc.SimpleObjId > 0 && !npc.IsDummyClickBox)
                 table.npcsBySimpleObj.TryAdd(npc.SimpleObjId, npc);
 
-        if (read("ini/TerrainNpc.ini") is { } tNpcIni)
-            ReadTerrainNpcIni(tNpcIni, table.terrainNpcs);
-        if (read("ini/TerrainNpc.json") is { } tNpcJson)
-            ReadTerrainNpcJson(tNpcJson, table.terrainNpcs);
-
-        var allNpcs = new List<NpcDefinition>(table.npcsByType.Count + table.terrainNpcs.Count);
-        allNpcs.AddRange(table.npcsByType.Values.OrderBy(n => n.TypeId));
-        foreach (var tn in table.terrainNpcs.Values.OrderBy(t => t.TypeId))
-            allNpcs.Add(table.npcsByType.ContainsKey(tn.TypeId) ? tn with { TypeId = -tn.TypeId } : tn);
-        table.Npcs = allNpcs;
-
-        // Build Monster catalog from 9-digit >= 100_000_000 entries in armorTable + 3DObj
-        var armorMonsters = new Dictionary<int, ImmutableArray<ActorMeshPart>>();
-        foreach (var (fullId, parts) in armorTable)
-            if (fullId >= 100_000_000L && fullId % 1_000_000L == 0)
-                armorMonsters[(int)(fullId / 1_000_000L)] = parts;
-
-        foreach (var (shapeKey, shapePath) in table.shapes)
-        {
-            if (shapeKey.Length == 9 && shapeKey.EndsWith("000000", StringComparison.Ordinal)
-                && long.TryParse(shapeKey, NumberStyles.Integer, CultureInfo.InvariantCulture, out long fullId)
-                && fullId >= 100_000_000L
-                && shapePath.Contains("monster", StringComparison.OrdinalIgnoreCase))
-            {
-                int look = (int)(fullId / 1_000_000L);
-                if (!armorMonsters.ContainsKey(look))
-                    armorMonsters[look] = [new(shapeKey, shapeKey)];
-            }
-        }
-
-        var monsterInfos = new Dictionary<int, (string Name, int Level, int Zoom)>();
-        if (read("ini/Monster.ini") is { } monIni)
-            ReadMonsterInfoIni(monIni, monsterInfos);
-        if (read("ini/monster.json") is { } monJson)
-            ReadMonsterInfoJson(monJson, monsterInfos);
-
-        var allMonsters = new List<MonsterDefinition>(armorMonsters.Count);
-        foreach (var (look, parts) in armorMonsters.OrderBy(kv => kv.Key))
-        {
-            if (!parts.Any(p => table.FindShape(p.ShapeId) is not null))
-                continue;
-
-            // Skip NpcX statue/human body templates (e.g. Look=500..520 pointing to human armor shapes) unless explicitly in monsterInfos
-            if (npcXLooks.Contains(look) && !monsterInfos.ContainsKey(look)
-                && !parts.Any(p => table.FindShape(p.ShapeId) is { } sp
-                    && (sp.Contains("monster", StringComparison.OrdinalIgnoreCase) || sp.Contains("ghost", StringComparison.OrdinalIgnoreCase))))
-                continue;
-
-            int monTypeId = look;
-            string name = $"Monster {look}";
-            int level = 1, zoom = 100;
-
-            if (monsterInfos.TryGetValue(look, out var directInfo))
-            {
-                monTypeId = look;
-                (name, level, zoom) = directInfo;
-            }
-            else if (look is > 200 and < 300 && !monsterInfos.ContainsKey(200) && monsterInfos.TryGetValue(look - 200, out var classicInfo))
-            {
-                monTypeId = look - 200;
-                (name, level, zoom) = classicInfo;
-            }
-
-            string standbyKey = (look * 1_000_000L + 100L).ToString(CultureInfo.InvariantCulture);
-            string? motionId = table.FindMotion(standbyKey) is not null ? standbyKey : null;
-            var def = new MonsterDefinition(monTypeId, look, name, level, Math.Clamp(zoom, 25, 300), parts, motionId);
-            allMonsters.Add(def);
-            table.monstersByLook[look] = def;
-            table.monstersByType.TryAdd(monTypeId, def);
-        }
-
-        table.Monsters = allMonsters;
+        ReadTerrainNpcs(read, table.terrainNpcs);
+        table.Npcs =
+        [
+            .. table.npcsByType.Values.OrderBy(n => n.TypeId),
+            .. table.terrainNpcs.Values.OrderBy(t => t.TypeId).Select(tn => table.npcsByType.ContainsKey(tn.TypeId) ? tn with { TypeId = -tn.TypeId } : tn),
+        ];
+        table.Monsters = BuildMonsters(read, table, armor, npcXLooks);
         return table;
     }
 
-    private static void ReadCatalog(Func<string, byte[]?> read, ReadOnlySpan<string> paths, Dictionary<string, string> target)
+    /// <summary>Reads Conquer Online RSDB binary string tables, auto-detecting 8-byte vs 12-byte entry strides.</summary>
+    public static void ReadRsdb(byte[] data, Dictionary<string, string> target) =>
+        WdbArchive.TryReadRsdbBlock(data, 0, data.Length, forceWide: false, target, out _, out _, strictOffset: false);
+
+    private static void ReadSimpleObjs(Func<string, byte[]?> read, Dictionary<int, ImmutableArray<ActorMeshPart>> target)
     {
-        foreach (string path in paths)
-            if (read(path) is { } data)
-            {
-                if (path.EndsWith(".dbc", StringComparison.OrdinalIgnoreCase))
-                    ReadRsdb(data, target);
-                else
-                    ReadIdMap(data, path.EndsWith(".json", StringComparison.OrdinalIgnoreCase), target);
-            }
+        if (read("ini/3DSimpleObj.ini") is { } ini)
+            foreach (var (sec, fields) in ReadIniSections(ini))
+                if ((ParseTrailingInt(sec, "ObjIDType") ?? ParseBareInt(sec)) is { } id
+                    && ReadPartsFromIni(fields, ["PartAmount", "Part", "Amount"], "Part", "Mesh", "Texture", "Tex", false) is { IsEmpty: false } parts)
+                    target[id] = parts;
+        if (read("ini/3DSimpleObj.dbc") is { } dbc && dbc.Length >= 8 && dbc.AsSpan(0, 4).SequenceEqual("SIMO"u8))
+            WdbArchive.TryReadSimoBlock(dbc, 0, dbc.Length, target, out _, strict: false);
+        if (read("ini/3DSimpleObj.json") is { } json)
+            ReadSimpleObjJson(json, target);
     }
 
-    /// <summary>
-    /// Reads Conquer Online RSDB binary string tables (3DObj.dbc, 3DTexture.dbc, 3DEffectObj.dbc, 3DMotion.dbc),
-    /// auto-detecting 8-byte (uint32 ID) vs 12-byte (uint64 ID) entry strides.
-    /// </summary>
-    public static void ReadRsdb(byte[] data, Dictionary<string, string> target)
+    private static void ReadSimpleObjJson(byte[] data, Dictionary<int, ImmutableArray<ActorMeshPart>> target) => ForEachJsonObject(data, item =>
     {
-        if (data.Length < 16 || !data.AsSpan(0, 4).SequenceEqual("RSDB"u8))
-            return;
-        uint count = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4));
-        if (count == 0)
-            return;
+        int id = JsonInt(item, -1, "id", "Id", "type", "ObjIDType");
+        if (id < 0) return;
+        var parts = ImmutableArray.CreateBuilder<ActorMeshPart>();
+        if (TryProp(item, "parts", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            foreach (var p in arr.EnumerateArray())
+                if (JsonStr(p, "part", "mesh", "shape") is { Length: > 0 } shape)
+                    parts.Add(new(NormalizeId(shape), NormalizeId(JsonStr(p, "texture", "tex") ?? shape)));
+        else if (JsonStr(item, "part0", "Part0", "mesh0") is { Length: > 0 } p0)
+            parts.Add(new(NormalizeId(p0), NormalizeId(JsonStr(item, "texture0", "Texture0") ?? p0)));
+        if (parts.Count > 0) target[id] = parts.ToImmutable();
+    });
 
-        long tableEnd8 = 8L + (long)count * 8L;
-        long tableEnd12 = 8L + (long)count * 12L;
-        bool wide64;
-        if (data.Length >= 20 && tableEnd12 <= data.Length
-            && BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(16)) == (uint)tableEnd12)
-            wide64 = true;
-        else if (tableEnd8 <= data.Length)
-            wide64 = false;
-        else
-            return;
-
-        int stride = wide64 ? 12 : 8;
-        int pos = 8;
-        for (uint i = 0; i < count; i++, pos += stride)
-        {
-            ulong id = wide64
-                ? BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(pos))
-                : BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos));
-            uint strOff = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos + (wide64 ? 8 : 4)));
-            if (strOff >= (uint)data.Length)
-                continue;
-            int start = (int)strOff;
-            int nul = Array.IndexOf(data, (byte)0, start);
-            int len = (nul < 0 ? data.Length : nul) - start;
-            if (len <= 0 || len > 512)
-                continue;
-            string path = CleanPath(GameText.Encoding.GetString(data, start, len));
-            if (path.Length > 0)
-                target[id.ToString(CultureInfo.InvariantCulture)] = path;
-        }
+    private static void ReadNpcs(Func<string, byte[]?> read, Dictionary<int, NpcDefinition> target)
+    {
+        if (read("ini/npc.ini") is { } ini)
+            foreach (var (sec, f) in ReadIniSections(ini))
+                if (ParseTrailingInt(sec, "NpcType") is { } id)
+                    AddNpc(target, id, Int(f, 0, "SimpleObjID", "3DSimpleObjID", "SimpleObject"), Field(f, "Effect", "3DEffect"),
+                        Field(f, "Name"), Field(f, "StandByMotion", "3DStandByMotion"), Int(f, 100, "ZoomPercent"));
+        if (read("ini/npc.json") is { } json)
+            ForEachJsonObject(json, i => AddNpc(target, JsonInt(i, -1, "type", "id", "npcType"),
+                JsonInt(i, 0, "simple_object", "simpleObjId", "SimpleObjID"), JsonStr(i, "effect", "Effect", "3DEffect"),
+                JsonStr(i, "name", "Name"), JsonStr(i, "standby_motion", "standbyMotion", "StandByMotion"), JsonInt(i, 100, "zoomPercent", "zoom_percent")));
     }
 
-    /// <summary>Reads Conquer Online SIMO binary simple-object tables (ini/3DSimpleObj.dbc).</summary>
-    private static void ReadSimoDbc(byte[] data, Dictionary<int, ImmutableArray<ActorMeshPart>> target)
+    private static void AddNpc(Dictionary<int, NpcDefinition> target, int id, int simpleObj, string? rawEffect, string? rawName, string? standby, int zoom)
     {
-        if (data.Length < 8 || !data.AsSpan(0, 4).SequenceEqual("SIMO"u8))
-            return;
-        uint count = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4));
-        int pos = 8;
-        for (uint i = 0; i < count && pos + 8 <= data.Length; i++)
-        {
-            int objId = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(pos));
-            uint partCount = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos + 4));
-            pos += 8;
-            if (partCount > 32 || pos + (long)partCount * 8 > data.Length)
-                break;
-            var parts = ImmutableArray.CreateBuilder<ActorMeshPart>((int)partCount);
-            for (uint p = 0; p < partCount; p++, pos += 8)
-            {
-                uint shape = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos));
-                uint tex = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos + 4));
-                if (shape != 0)
-                    parts.Add(new(
-                        shape.ToString(CultureInfo.InvariantCulture),
-                        (tex != 0 ? tex : shape).ToString(CultureInfo.InvariantCulture)));
-            }
-            if (objId > 0 && parts.Count > 0)
-                target[objId] = parts.ToImmutable();
-        }
+        string? effect = CleanEffectName(rawEffect);
+        if (id < 0 || (simpleObj <= 0 && effect is null)) return;
+        target[id] = new(id, CleanDisplayName(rawName, $"NPC {id}"), simpleObj, standby is not null ? NormalizeId(standby) : null, Math.Clamp(zoom, 25, 300), EffectName: effect);
     }
 
-    /// <summary>Reads Conquer Online MESH binary equipment/monster tables (ini/armor.dbc, ini/armet.dbc, ini/head.dbc).</summary>
-    private static void ReadMeshTableDbc(byte[] data, Dictionary<long, ImmutableArray<ActorMeshPart>> target)
+    private static void ReadMeshTable(Func<string, byte[]?> read, string basePath, Dictionary<long, ImmutableArray<ActorMeshPart>> target)
     {
-        if (data.Length < 8 || !data.AsSpan(0, 4).SequenceEqual("MESH"u8))
-            return;
-        uint count = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4));
-        int pos = 8;
-        for (uint i = 0; i < count && pos + 8 <= data.Length; i++)
-        {
-            uint id = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos));
-            uint partCount = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos + 4));
-            pos += 8;
-            if (partCount > 32 || pos + (long)partCount * 16 > data.Length)
-                break;
-            var parts = ImmutableArray.CreateBuilder<ActorMeshPart>((int)partCount);
-            for (uint p = 0; p < partCount; p++, pos += 16)
-            {
-                uint mesh = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos));
-                uint tex = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(pos + 4));
-                int asb = data[pos + 13] > 0 ? data[pos + 13] : 5;
-                int adb = data[pos + 14] > 0 ? data[pos + 14] : 6;
-                if (mesh != 0)
-                    parts.Add(new(
-                        mesh.ToString(CultureInfo.InvariantCulture),
-                        (tex != 0 ? tex : mesh).ToString(CultureInfo.InvariantCulture),
-                        asb,
-                        adb));
-            }
-            if (id > 0 && parts.Count > 0)
-                target[id] = parts.ToImmutable();
-        }
+        if (read($"{basePath}.ini") is { } ini)
+            foreach (var (sec, fields) in ReadIniSections(ini))
+                if (long.TryParse(sec, NumberStyles.Integer, CultureInfo.InvariantCulture, out long id) && id > 0
+                    && ReadPartsFromIni(fields, ["Part", "PartAmount"], "Mesh", "Part", "Texture", "Tex", true) is { IsEmpty: false } parts)
+                    target[id] = parts;
+        if (read($"{basePath}.dbc") is { } dbc && dbc.Length >= 8 && dbc.AsSpan(0, 4).SequenceEqual("MESH"u8))
+            WdbArchive.TryReadMeshBlock(dbc, 0, dbc.Length, 16, target, out _, out _, out _, strict: false);
     }
 
-    private static void ReadMeshTableIni(byte[] data, Dictionary<long, ImmutableArray<ActorMeshPart>> target)
+    private static ImmutableArray<ActorMeshPart> ReadPartsFromIni(
+        Dictionary<string, string> f, ReadOnlySpan<string> countKeys, string s0, string s1, string t0, string t1, bool blend)
     {
-        long? currentId = null;
-        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string raw in GameText.Encoding.GetString(data).Split('\n'))
+        var parts = ImmutableArray.CreateBuilder<ActorMeshPart>();
+        for (int i = 0, count = Math.Clamp(Int(f, 1, countKeys), 1, 16); i < count; i++)
         {
-            string line = StripComment(raw).Trim();
-            if (line.Length == 0)
-                continue;
-            if (line.StartsWith('['))
-            {
-                Flush();
-                int end = line.IndexOf(']');
-                string sec = (end < 0 ? line[1..] : line[1..end]).Trim();
-                currentId = long.TryParse(sec, NumberStyles.Integer, CultureInfo.InvariantCulture, out long full) && full > 0
-                    ? full : null;
-                continue;
-            }
-            if (currentId is null)
-                continue;
-            int eq = line.IndexOf('=');
-            if (eq > 0)
-                fields[line[..eq].Trim()] = line[(eq + 1)..].Trim();
+            if (Field(f, $"{s0}{i}", $"{s1}{i}") is not { } shape || string.IsNullOrWhiteSpace(shape)) continue;
+            string tex = Field(f, $"{t0}{i}", $"{t1}{i}") ?? shape;
+            parts.Add(new(NormalizeId(shape), NormalizeId(tex), blend ? Int(f, 5, $"Asb{i}", "Asb") : 5, blend ? Int(f, 6, $"Adb{i}", "Adb") : 6));
         }
-        Flush();
-
-        void Flush()
-        {
-            if (currentId is { } id)
-            {
-                int count = Math.Clamp(IntField(fields, 1, "Part", "PartAmount"), 1, 16);
-                var parts = ImmutableArray.CreateBuilder<ActorMeshPart>();
-                for (int i = 0; i < count; i++)
-                {
-                    string? mesh = StringField(fields, $"Mesh{i}", $"Part{i}");
-                    if (string.IsNullOrWhiteSpace(mesh))
-                        continue;
-                    string tex = StringField(fields, $"Texture{i}", $"Tex{i}") ?? mesh;
-                    int asb = IntField(fields, 5, $"Asb{i}", "Asb");
-                    int adb = IntField(fields, 6, $"Adb{i}", "Adb");
-                    parts.Add(new(NormalizeId(mesh), NormalizeId(tex), asb, adb));
-                }
-                if (parts.Count > 0)
-                    target[id] = parts.ToImmutable();
-            }
-            fields.Clear();
-        }
+        return parts.ToImmutable();
     }
 
-    private static void ReadNpcXIni(
-        byte[] data,
-        Dictionary<long, ImmutableArray<ActorMeshPart>> armorTable,
-        Dictionary<long, ImmutableArray<ActorMeshPart>> armetTable,
-        Dictionary<long, ImmutableArray<ActorMeshPart>> headTable,
-        NpcTable table,
-        HashSet<int> npcXLooks)
+    private static HashSet<int> ReadNpcX(
+        Func<string, byte[]?> read, NpcTable table,
+        Dictionary<long, ImmutableArray<ActorMeshPart>> armor, Dictionary<long, ImmutableArray<ActorMeshPart>> armet, Dictionary<long, ImmutableArray<ActorMeshPart>> head)
     {
-        int? currentType = null;
-        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string raw in GameText.Encoding.GetString(data).Split('\n'))
+        var looks = new HashSet<int>();
+        if (read("ini/NpcX.ini") is not { } npcXIni) return looks;
+        ReadMeshTable(read, "ini/armet", armet);
+        ReadMeshTable(read, "ini/head", head);
+        foreach (var (sec, f) in ReadIniSections(npcXIni))
         {
-            string line = StripComment(raw).Trim();
-            if (line.Length == 0)
-                continue;
-            if (line.StartsWith('['))
-            {
-                Flush();
-                int end = line.IndexOf(']');
-                string sec = (end < 0 ? line[1..] : line[1..end]).Trim();
-                currentType = ParseTrailingInt(sec, "NpcType")
-                    ?? (int.TryParse(sec, NumberStyles.Integer, CultureInfo.InvariantCulture, out int direct) ? direct : null);
-                continue;
-            }
-            if (currentType is null)
-                continue;
-            int eq = line.IndexOf('=');
-            if (eq > 0)
-                fields[line[..eq].Trim()] = line[(eq + 1)..].Trim();
+            if ((ParseTrailingInt(sec, "NpcType") ?? ParseBareInt(sec)) is not { } typeId || table.npcsByType.ContainsKey(typeId)) continue;
+            int look = Int(f, 0, "Look", "Lookface");
+            if (look > 0) looks.Add(look);
+            var parts = ImmutableArray.CreateBuilder<ActorMeshPart>();
+            AddEquip(armor, look, Int(f, 0, "Armor"), allowZero: true, parts);
+            if (Int(f, 0, "Armet") is > 0 and var armetId) AddEquip(armet, look, armetId, false, parts);
+            else if (Int(f, 0, "Head", "Hair") is > 0 and var headId) AddEquip(head, look, headId, false, parts);
+            string? effect = CleanEffectName(Field(f, "Effect"));
+            if (parts.Count == 0 && effect is null) continue;
+            table.npcsByType[typeId] = new(typeId, CleanDisplayName(Field(f, "Name"), $"NPC {typeId}"), 0,
+                ResolveNpcXStandby(look, parts, table), Math.Clamp(Int(f, 100, "Scale", "ZoomPercent"), 25, 300), EffectName: effect, CustomParts: parts.ToImmutable());
         }
-        Flush();
+        return looks;
+    }
 
-        void Flush()
-        {
-            if (currentType is { } typeId && !table.npcsByType.ContainsKey(typeId))
+    private static void AddEquip(Dictionary<long, ImmutableArray<ActorMeshPart>> equip, int look, int item, bool allowZero, ImmutableArray<ActorMeshPart>.Builder into)
+    {
+        if (look <= 0 || (!allowZero && item <= 0)) return;
+        int baseItem = item / 10 * 10, sex = look % 10;
+        foreach (long k in (ReadOnlySpan<long>)[look * 1_000_000L + item, look * 1_000_000L + baseItem, sex * 1_000_000L + item, sex * 1_000_000L + baseItem, look * 1_000_000L])
+            if (k > 0 && equip.TryGetValue(k, out var found))
             {
-                int look = IntField(fields, 0, "Look", "Lookface");
-                if (look > 0)
-                    npcXLooks.Add(look);
-
-                var parts = ImmutableArray.CreateBuilder<ActorMeshPart>();
-                int armor = IntField(fields, 0, "Armor");
-                int armet = IntField(fields, 0, "Armet");
-                int head = IntField(fields, 0, "Head", "Hair");
-
-                AddEquipmentParts(armorTable, look, armor, allowZeroItem: true, parts);
-                if (armet > 0)
-                    AddEquipmentParts(armetTable, look, armet, allowZeroItem: false, parts);
-                else if (head > 0)
-                    AddEquipmentParts(headTable, look, head, allowZeroItem: false, parts);
-
-                string? effect = CleanEffectName(StringField(fields, "Effect"));
-                if (parts.Count > 0 || effect is not null)
-                {
-                    string name = CleanDisplayName(StringField(fields, "Name"), $"NPC {typeId}");
-                    int zoom = Math.Clamp(IntField(fields, 100, "Scale", "ZoomPercent"), 25, 300);
-                    string? standby = ResolveNpcXStandbyMotion(look, parts, table);
-                    table.npcsByType[typeId] = new(typeId, name, 0, standby, zoom, EffectName: effect, CustomParts: parts.ToImmutable());
-                }
-            }
-            fields.Clear();
-        }
-
-        static void AddEquipmentParts(
-            Dictionary<long, ImmutableArray<ActorMeshPart>> equip,
-            int look,
-            int itemType,
-            bool allowZeroItem,
-            ImmutableArray<ActorMeshPart>.Builder into)
-        {
-            if (look <= 0 || (!allowZeroItem && itemType <= 0))
+                into.AddRange(found);
                 return;
-            int baseItem = (itemType / 10) * 10;
-            int bodySex = look % 10;
-            ReadOnlySpan<long> candidates =
-            [
-                look * 1_000_000L + itemType,
-                look * 1_000_000L + baseItem,
-                bodySex * 1_000_000L + itemType,
-                bodySex * 1_000_000L + baseItem,
-                look * 1_000_000L,
-            ];
-            foreach (long key in candidates)
-                if (key > 0 && equip.TryGetValue(key, out var found))
-                {
-                    into.AddRange(found);
-                    return;
-                }
-        }
-
-        static string? ResolveNpcXStandbyMotion(int look, ImmutableArray<ActorMeshPart>.Builder parts, NpcTable table)
-        {
-            int sex = look % 10;
-            if (parts.Count > 0 && long.TryParse(parts[0].ShapeId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long firstShape)
-                && firstShape >= 1_000_000L && firstShape < 10_000_000L)
-                sex = (int)(firstShape / 1_000_000L);
-
-            ReadOnlySpan<long> candidates =
-            [
-                look * 1_000_000L + 100L,
-                sex * 1_000_000_000L + 100L,
-                sex * 10_000_000L + 100L,
-                sex * 10_000_000L + 1L,
-            ];
-            foreach (long cand in candidates)
-            {
-                string key = cand.ToString(CultureInfo.InvariantCulture);
-                if (table.FindMotion(key) is not null)
-                    return key;
             }
-            return null;
-        }
     }
 
-    private static void ReadSimpleObjIni(byte[] data, Dictionary<int, ImmutableArray<ActorMeshPart>> target)
+    private static string? ResolveNpcXStandby(int look, ImmutableArray<ActorMeshPart>.Builder parts, NpcTable table)
     {
-        int? currentId = null;
-        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string raw in GameText.Encoding.GetString(data).Split('\n'))
-        {
-            string line = StripComment(raw).Trim();
-            if (line.Length == 0)
-                continue;
-            if (line.StartsWith('['))
-            {
-                Flush();
-                int end = line.IndexOf(']');
-                string sec = (end < 0 ? line[1..] : line[1..end]).Trim();
-                currentId = ParseTrailingInt(sec, "ObjIDType") ?? (int.TryParse(sec, out int direct) ? direct : null);
-                continue;
-            }
-            int eq = line.IndexOf('=');
-            if (eq > 0)
-                fields[line[..eq].Trim()] = line[(eq + 1)..].Trim();
-        }
-        Flush();
-
-        void Flush()
-        {
-            if (currentId is { } id)
-            {
-                int count = Math.Clamp(IntField(fields, 1, "PartAmount", "Part", "Amount"), 1, 16);
-                var parts = ImmutableArray.CreateBuilder<ActorMeshPart>();
-                for (int i = 0; i < count; i++)
-                {
-                    string? shape = StringField(fields, $"Part{i}", $"Mesh{i}");
-                    if (string.IsNullOrWhiteSpace(shape))
-                        continue;
-                    string tex = StringField(fields, $"Texture{i}", $"Tex{i}") ?? shape;
-                    parts.Add(new(NormalizeId(shape), NormalizeId(tex)));
-                }
-                if (parts.Count > 0)
-                    target[id] = parts.ToImmutable();
-            }
-            fields.Clear();
-        }
+        int sex = parts.Count > 0 && long.TryParse(parts[0].ShapeId, NumberStyles.Integer, CultureInfo.InvariantCulture, out long s)
+            && s is >= 1_000_000L and < 10_000_000L ? (int)(s / 1_000_000L) : look % 10;
+        foreach (long k in (ReadOnlySpan<long>)[look * 1_000_000L + 100L, sex * 1_000_000_000L + 100L, sex * 10_000_000L + 100L, sex * 10_000_000L + 1L])
+            if (k.ToString(CultureInfo.InvariantCulture) is var key && table.FindMotion(key) is not null)
+                return key;
+        return null;
     }
 
-    private static void ReadSimpleObjJson(byte[] data, Dictionary<int, ImmutableArray<ActorMeshPart>> target)
+    private static void ReadTerrainNpcs(Func<string, byte[]?> read, Dictionary<int, NpcDefinition> target)
     {
-        try
-        {
-            using var doc = JsonDocument.Parse(GameText.WithoutByteOrderMark(data));
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-                return;
-            foreach (var item in doc.RootElement.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object)
-                    continue;
-                int id = GetInt(item, -1, "id", "Id", "type", "ObjIDType");
-                if (id < 0)
-                    continue;
-                var parts = ImmutableArray.CreateBuilder<ActorMeshPart>();
-                if (TryProp(item, "parts", out var arr) && arr.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var p in arr.EnumerateArray())
-                    {
-                        string? shape = GetString(p, "part", "mesh", "shape");
-                        if (!string.IsNullOrWhiteSpace(shape))
-                            parts.Add(new(NormalizeId(shape), NormalizeId(GetString(p, "texture", "tex") ?? shape)));
-                    }
-                }
-                else if (GetString(item, "part0", "Part0", "mesh0") is { Length: > 0 } p0)
-                {
-                    parts.Add(new(NormalizeId(p0), NormalizeId(GetString(item, "texture0", "Texture0") ?? p0)));
-                }
-                if (parts.Count > 0)
-                    target[id] = parts.ToImmutable();
-            }
-        }
-        catch (JsonException)
-        {
-        }
+        if (read("ini/TerrainNpc.ini") is { } ini) ReadTerrainNpcIni(ini, target);
+        if (read("ini/TerrainNpc.json") is { } json) ReadTerrainNpcJson(json, target);
     }
 
-    private static void ReadNpcIni(byte[] data, Dictionary<int, NpcDefinition> target)
+    private static void ReadTerrainNpcIni(byte[] ini, Dictionary<int, NpcDefinition> target)
     {
-        int? currentType = null;
-        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string raw in GameText.Encoding.GetString(data).Split('\n'))
-        {
-            string line = StripComment(raw).Trim();
-            if (line.Length == 0)
-                continue;
-            if (line.StartsWith('['))
+        foreach (var (sec, f) in ReadIniSections(ini))
+            if ((ParseTrailingInt(sec, "TerrainNpc") ?? ParseTrailingInt(sec, "NpcType")) is { } id)
             {
-                Flush();
-                int end = line.IndexOf(']');
-                string sec = (end < 0 ? line[1..] : line[1..end]).Trim();
-                currentType = ParseTrailingInt(sec, "NpcType");
-                continue;
+                var dirs = Enumerable.Range(0, 8).Select(d => Field(f, $"Dir{d}", $"Direction{d}")).OfType<string>().Select(CleanPath).ToImmutableArray();
+                if (!dirs.IsEmpty)
+                    target[id] = new(id, CleanDisplayName(Field(f, "Name"), $"Structure {Path.GetFileNameWithoutExtension(dirs[0])}"), 0, null, 100, dirs);
             }
-            int eq = line.IndexOf('=');
-            if (eq > 0)
-                fields[line[..eq].Trim()] = line[(eq + 1)..].Trim();
-        }
-        Flush();
-
-        void Flush()
-        {
-            if (currentType is { } typeId)
-            {
-                int simpleObj = IntField(fields, 0, "SimpleObjID", "3DSimpleObjID", "SimpleObject");
-                string? effect = CleanEffectName(StringField(fields, "Effect", "3DEffect"));
-                if (simpleObj > 0 || effect is not null)
-                {
-                    string name = StringField(fields, "Name") ?? $"NPC {typeId}";
-                    string? standby = StringField(fields, "StandByMotion", "3DStandByMotion");
-                    int zoom = Math.Clamp(IntField(fields, 100, "ZoomPercent"), 25, 300);
-                    target[typeId] = new(typeId, CleanDisplayName(name, $"NPC {typeId}"), simpleObj,
-                        standby is not null ? NormalizeId(standby) : null, zoom, EffectName: effect);
-                }
-            }
-            fields.Clear();
-        }
     }
 
-    private static void ReadNpcJson(byte[] data, Dictionary<int, NpcDefinition> target)
+    private static void ReadTerrainNpcJson(byte[] json, Dictionary<int, NpcDefinition> target) => ForEachJsonObject(json, item =>
     {
-        try
+        int id = JsonInt(item, -1, "type", "id");
+        if (id < 0 || !TryProp(item, "directions", out var arr) || arr.ValueKind != JsonValueKind.Array) return;
+        var dirs = arr.EnumerateArray().Where(el => el.ValueKind == JsonValueKind.String && el.GetString() is { Length: > 0 })
+            .Select(el => CleanPath(el.GetString()!)).ToImmutableArray();
+        if (!dirs.IsEmpty)
+            target[id] = new(id, CleanDisplayName(JsonStr(item, "name"), $"Structure {Path.GetFileNameWithoutExtension(dirs[0])}"), 0, null, 100, dirs);
+    });
+
+    private static List<MonsterDefinition> BuildMonsters(Func<string, byte[]?> read, NpcTable table, Dictionary<long, ImmutableArray<ActorMeshPart>> armor, HashSet<int> npcXLooks)
+    {
+        var byLook = armor.Where(kv => kv.Key >= 100_000_000L && kv.Key % 1_000_000L == 0).ToDictionary(kv => (int)(kv.Key / 1_000_000L), kv => kv.Value);
+        foreach (var (key, path) in table.shapes)
+            if (key.Length == 9 && key.EndsWith("000000", StringComparison.Ordinal)
+                && long.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out long fullId) && fullId >= 100_000_000L
+                && path.Contains("monster", StringComparison.OrdinalIgnoreCase))
+                byLook.TryAdd((int)(fullId / 1_000_000L), [new(key, key)]);
+
+        var infos = ReadMonsterInfos(read);
+        var list = new List<MonsterDefinition>(byLook.Count);
+        foreach (var (look, parts) in byLook.OrderBy(kv => kv.Key))
         {
-            using var doc = JsonDocument.Parse(GameText.WithoutByteOrderMark(data));
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-                return;
-            foreach (var item in doc.RootElement.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object)
-                    continue;
-                int typeId = GetInt(item, -1, "type", "id", "npcType");
-                int simpleObj = GetInt(item, 0, "simple_object", "simpleObjId", "SimpleObjID");
-                string? effect = CleanEffectName(GetString(item, "effect", "Effect", "3DEffect"));
-                if (typeId < 0 || (simpleObj <= 0 && effect is null))
-                    continue;
-                string rawName = GetString(item, "name", "Name") ?? $"NPC {typeId}";
-                string? standby = GetString(item, "standby_motion", "standbyMotion", "StandByMotion");
-                int zoom = Math.Clamp(GetInt(item, 100, "zoomPercent", "zoom_percent"), 25, 300);
-                target[typeId] = new(typeId, CleanDisplayName(rawName, $"NPC {typeId}"), simpleObj,
-                    standby is not null ? NormalizeId(standby) : null, zoom, EffectName: effect);
-            }
+            if (IsSkippedMonster(table, npcXLooks, infos, look, parts)) continue;
+            var (typeId, name, level, zoom) = ResolveMonsterInfo(infos, look);
+            string standbyKey = (look * 1_000_000L + 100L).ToString(CultureInfo.InvariantCulture);
+            var def = new MonsterDefinition(typeId, look, name, level, Math.Clamp(zoom, 25, 300), parts, table.FindMotion(standbyKey) is not null ? standbyKey : null);
+            list.Add(def);
+            table.monstersByLook[look] = def;
+            table.monstersByType.TryAdd(typeId, def);
         }
-        catch (JsonException)
-        {
-        }
+        return list;
     }
 
-    private static void ReadTerrainNpcIni(byte[] data, Dictionary<int, NpcDefinition> target)
+    private static (int TypeId, string Name, int Level, int Zoom) ResolveMonsterInfo(Dictionary<int, (string Name, int Level, int Zoom)> infos, int look) =>
+        infos.TryGetValue(look, out var direct) ? (look, direct.Name, direct.Level, direct.Zoom)
+        : look is > 200 and < 300 && !infos.ContainsKey(200) && infos.TryGetValue(look - 200, out var classic)
+            ? (look - 200, classic.Name, classic.Level, classic.Zoom) : (look, $"Monster {look}", 1, 100);
+
+    private static bool IsSkippedMonster(NpcTable table, HashSet<int> npcXLooks, Dictionary<int, (string Name, int Level, int Zoom)> infos, int look, ImmutableArray<ActorMeshPart> parts) =>
+        !parts.Any(p => table.FindShape(p.ShapeId) is not null)
+        || (npcXLooks.Contains(look) && !infos.ContainsKey(look)
+            && !parts.Any(p => table.FindShape(p.ShapeId) is { } sp && (sp.Contains("monster", StringComparison.OrdinalIgnoreCase) || sp.Contains("ghost", StringComparison.OrdinalIgnoreCase))));
+
+    private static Dictionary<int, (string Name, int Level, int Zoom)> ReadMonsterInfos(Func<string, byte[]?> read)
     {
-        int? currentType = null;
-        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string raw in GameText.Encoding.GetString(data).Split('\n'))
-        {
-            string line = StripComment(raw).Trim();
-            if (line.Length == 0)
-                continue;
-            if (line.StartsWith('['))
+        var infos = new Dictionary<int, (string Name, int Level, int Zoom)>();
+        if (read("ini/Monster.ini") is { } ini)
+            foreach (var (sec, f) in ReadIniSections(ini))
+                if ((ParseTrailingInt(sec, "Monster") ?? ParseBareInt(sec)) is { } id)
+                    infos[id] = (CleanDisplayName(Field(f, "Name"), $"Monster {id}"), Math.Max(1, Int(f, 1, "Level")), Math.Clamp(Int(f, 100, "ZoomPercent"), 25, 300));
+        if (read("ini/monster.json") is { } json)
+            ForEachJsonObject(json, i =>
             {
-                Flush();
-                int end = line.IndexOf(']');
-                string sec = (end < 0 ? line[1..] : line[1..end]).Trim();
-                currentType = ParseTrailingInt(sec, "TerrainNpc") ?? ParseTrailingInt(sec, "NpcType");
-                continue;
-            }
-            int eq = line.IndexOf('=');
-            if (eq > 0)
-                fields[line[..eq].Trim()] = line[(eq + 1)..].Trim();
-        }
-        Flush();
-
-        void Flush()
-        {
-            if (currentType is { } typeId)
-            {
-                var dirs = ImmutableArray.CreateBuilder<string>();
-                for (int d = 0; d < 8; d++)
-                    if (StringField(fields, $"Dir{d}", $"Direction{d}") is { } scene)
-                        dirs.Add(CleanPath(scene));
-                if (dirs.Count > 0)
-                {
-                    string fallback = Path.GetFileNameWithoutExtension(dirs[0]);
-                    string name = CleanDisplayName(StringField(fields, "Name"), $"Structure {fallback}");
-                    target[typeId] = new(typeId, name, 0, null, 100, dirs.ToImmutable());
-                }
-            }
-            fields.Clear();
-        }
-    }
-
-    private static void ReadTerrainNpcJson(byte[] data, Dictionary<int, NpcDefinition> target)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(GameText.WithoutByteOrderMark(data));
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-                return;
-            foreach (var item in doc.RootElement.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object)
-                    continue;
-                int typeId = GetInt(item, -1, "type", "id");
-                if (typeId < 0 || !TryProp(item, "directions", out var arr) || arr.ValueKind != JsonValueKind.Array)
-                    continue;
-                var dirs = ImmutableArray.CreateBuilder<string>();
-                foreach (var el in arr.EnumerateArray())
-                    if (el.ValueKind == JsonValueKind.String && el.GetString() is { Length: > 0 } s)
-                        dirs.Add(CleanPath(s));
-                if (dirs.Count > 0)
-                {
-                    string fallback = $"Structure {Path.GetFileNameWithoutExtension(dirs[0])}";
-                    string name = CleanDisplayName(GetString(item, "name"), fallback);
-                    target[typeId] = new(typeId, name, 0, null, 100, dirs.ToImmutable());
-                }
-            }
-        }
-        catch (JsonException)
-        {
-        }
-    }
-
-    private static void ReadMonsterInfoIni(byte[] data, Dictionary<int, (string Name, int Level, int Zoom)> target)
-    {
-        int? currentType = null;
-        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (string raw in GameText.Encoding.GetString(data).Split('\n'))
-        {
-            string line = StripComment(raw).Trim();
-            if (line.Length == 0)
-                continue;
-            if (line.StartsWith('['))
-            {
-                Flush();
-                int end = line.IndexOf(']');
-                string sec = (end < 0 ? line[1..] : line[1..end]).Trim();
-                currentType = ParseTrailingInt(sec, "Monster") ?? (int.TryParse(sec, out int direct) ? direct : null);
-                continue;
-            }
-            int eq = line.IndexOf('=');
-            if (eq > 0)
-                fields[line[..eq].Trim()] = line[(eq + 1)..].Trim();
-        }
-        Flush();
-
-        void Flush()
-        {
-            if (currentType is { } t)
-            {
-                string name = CleanDisplayName(StringField(fields, "Name"), $"Monster {t}");
-                int level = Math.Max(1, IntField(fields, 1, "Level"));
-                int zoom = Math.Clamp(IntField(fields, 100, "ZoomPercent"), 25, 300);
-                target[t] = (name, level, zoom);
-            }
-            fields.Clear();
-        }
-    }
-
-    private static void ReadMonsterInfoJson(byte[] data, Dictionary<int, (string Name, int Level, int Zoom)> target)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(GameText.WithoutByteOrderMark(data));
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
-                return;
-            foreach (var item in doc.RootElement.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object)
-                    continue;
-                int t = GetInt(item, -1, "type", "id");
-                if (t <= 0)
-                    continue;
-                string name = CleanDisplayName(GetString(item, "name", "Name"), $"Monster {t}");
-                int level = Math.Max(1, GetInt(item, 1, "level", "Level"));
-                int zoom = Math.Clamp(GetInt(item, 100, "zoomPercent", "ZoomPercent"), 25, 300);
-                target[t] = (name, level, zoom);
-            }
-        }
-        catch (JsonException)
-        {
-        }
+                int id = JsonInt(i, -1, "type", "id");
+                if (id > 0) infos[id] = (CleanDisplayName(JsonStr(i, "name", "Name"), $"Monster {id}"), Math.Max(1, JsonInt(i, 1, "level", "Level")), Math.Clamp(JsonInt(i, 100, "zoomPercent", "ZoomPercent"), 25, 300));
+            });
+        return infos;
     }
 
     private static string? CleanEffectName(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw))
-            return null;
-        string trimmed = raw.Trim();
-        return trimmed is "0" or "." or "-" || trimmed.Equals("none", StringComparison.OrdinalIgnoreCase)
-            || trimmed.Equals("null", StringComparison.OrdinalIgnoreCase)
-            ? null
-            : trimmed;
+        string t = raw?.Trim() ?? "";
+        return t.Length == 0 || t is "0" or "." or "-" || t.Equals("none", StringComparison.OrdinalIgnoreCase) || t.Equals("null", StringComparison.OrdinalIgnoreCase) ? null : t;
     }
 
     private static string CleanDisplayName(string? raw, string fallback)
     {
-        if (string.IsNullOrWhiteSpace(raw))
-            return fallback;
-        string trimmed = raw.Trim();
-        if (trimmed is "." or "-" or "_" || trimmed.Equals("none", StringComparison.OrdinalIgnoreCase))
-            return fallback;
-        int questionCount = trimmed.Count(c => c is '?' or '\uFFFD');
-        if (questionCount > 0 && questionCount * 2 >= trimmed.Length)
-            return fallback;
-        return trimmed;
+        string t = raw?.Trim() ?? "";
+        if (t.Length == 0 || t is "." or "-" or "_" || t.Equals("none", StringComparison.OrdinalIgnoreCase)) return fallback;
+        int q = t.Count(c => c is '?' or '\uFFFD');
+        return q > 0 && q * 2 >= t.Length ? fallback : t;
     }
 
     private static int? ParseTrailingInt(string section, string prefix) =>
-        section.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-        && int.TryParse(section.AsSpan(prefix.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v)
-            ? v
-            : null;
-
-    private static string NormalizeId(string raw)
-    {
-        string trimmed = raw.Trim();
-        if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
-            && long.TryParse(trimmed.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out long hex))
-            return hex.ToString(CultureInfo.InvariantCulture);
-        if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out long num))
-            return num.ToString(CultureInfo.InvariantCulture);
-        return trimmed;
-    }
-
-    private static void ReadIdMap(byte[] data, bool isJson, Dictionary<string, string> target)
-    {
-        if (isJson)
-        {
-            try
-            {
-                using var doc = JsonDocument.Parse(GameText.WithoutByteOrderMark(data));
-                if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var prop in doc.RootElement.EnumerateObject())
-                        if (prop.Value.ValueKind == JsonValueKind.String && prop.Value.GetString() is { Length: > 0 } val)
-                            target[NormalizeId(prop.Name)] = CleanPath(val);
-                }
-                else if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var item in doc.RootElement.EnumerateArray())
-                    {
-                        if (item.ValueKind != JsonValueKind.Object)
-                            continue;
-                        string? id = GetString(item, "Id", "ID", "ShapeId", "TextureId", "MotionId");
-                        string? file = GetString(item, "File", "FileName", "Path", "Value");
-                        if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(file))
-                            target[NormalizeId(id)] = CleanPath(file);
-                    }
-                }
-            }
-            catch (JsonException)
-            {
-            }
-            return;
-        }
-
-        foreach (string raw in GameText.Encoding.GetString(data).Split('\n'))
-        {
-            string line = StripComment(raw).Trim();
-            if (line.Length == 0 || line.StartsWith('['))
-                continue;
-            int eq = line.IndexOf('=');
-            if (eq <= 0)
-                continue;
-            string key = line[..eq].Trim();
-            string val = CleanPath(line[(eq + 1)..]);
-            if (key.Length > 0 && val.Length > 0)
-                target[NormalizeId(key)] = val;
-        }
-    }
-
-    private static bool TryProp(JsonElement obj, string wanted, out JsonElement value)
-    {
-        foreach (var prop in obj.EnumerateObject())
-            if (prop.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
-            {
-                value = prop.Value;
-                return true;
-            }
-        value = default;
-        return false;
-    }
-
-    private static string? GetString(JsonElement obj, params ReadOnlySpan<string> names)
-    {
-        foreach (string name in names)
-            if (TryProp(obj, name, out var val))
-            {
-                if (val.ValueKind == JsonValueKind.String)
-                    return val.GetString()?.Trim();
-                if (val.ValueKind == JsonValueKind.Number)
-                    return val.ToString();
-            }
-        return null;
-    }
-
-    private static int GetInt(JsonElement obj, int fallback, params ReadOnlySpan<string> names) =>
-        GetString(obj, names) is { } s && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : fallback;
-
-    private static string? StringField(Dictionary<string, string> fields, params ReadOnlySpan<string> keys)
-    {
-        foreach (string k in keys)
-            if (fields.TryGetValue(k, out string? v) && !string.IsNullOrWhiteSpace(v))
-                return v;
-        return null;
-    }
-
-    private static int IntField(Dictionary<string, string> fields, int fallback, params ReadOnlySpan<string> keys) =>
-        StringField(fields, keys) is { } s && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v)
-            ? v : fallback;
-
-    private static string StripComment(string line)
-    {
-        int semi = line.IndexOf(';');
-        if (semi >= 0)
-            line = line[..semi];
-        int slash = line.IndexOf("//", StringComparison.Ordinal);
-        return slash >= 0 ? line[..slash] : line;
-    }
-
-    private static string CleanPath(string path) => path.Trim().Trim('"').Replace('\\', '/');
+        section.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && int.TryParse(section.AsSpan(prefix.Length), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : null;
+    private static int? ParseBareInt(string section) => int.TryParse(section, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : null;
 }
