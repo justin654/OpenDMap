@@ -17,6 +17,7 @@ internal enum CursorGlyph
     Area,
     Fill,
     Stamp,
+    Spline,
     Pick,
     Block,
     Raise,
@@ -106,6 +107,7 @@ internal static class ToolCursors
                     {
                         PaintShape.Area => new(StandardCursorType.Cross, CursorGlyph.Area, CursorSubCue.BlockSlash, eraseCol),
                         PaintShape.Fill => new(StandardCursorType.Cross, CursorGlyph.Fill, CursorSubCue.BlockSlash, eraseCol),
+                        PaintShape.Spline => new(StandardCursorType.Cross, CursorGlyph.Spline, CursorSubCue.BlockSlash, eraseCol),
                         _ => new(StandardCursorType.Cross, CursorGlyph.Erase, cue, eraseCol),
                     };
                 }
@@ -115,6 +117,7 @@ internal static class ToolCursors
                     PaintShape.Area => new(StandardCursorType.Cross, CursorGlyph.Area, cue, col),
                     PaintShape.Fill => new(StandardCursorType.Cross, CursorGlyph.Fill, cue, col),
                     PaintShape.Stamp => new(StandardCursorType.Cross, CursorGlyph.Stamp, cue, col),
+                    PaintShape.Spline => new(StandardCursorType.Cross, CursorGlyph.Spline, cue, col),
                     _ when !water && p.Blended && p.Fine => new(StandardCursorType.Cross, CursorGlyph.Fine, CursorSubCue.None, col),
                     _ => new(StandardCursorType.Cross, CursorGlyph.Brush, cue, col),
                 };
@@ -547,6 +550,28 @@ internal static class ToolCursors
                     DrawWaterDroplet(22.8f, 8.5f, 2.5f);
 
                 return (14.0f, 23.0f);
+            }
+
+            case CursorGlyph.Spline:
+            {
+                // Precision target crosshair at (6, 6) + smooth S-curve road/river spline with two white control nodes
+                DrawCrosshair(6.0f, 6.0f, arm: 4.3f, gap: 1.2f);
+                using var curve = new SKPath();
+                curve.MoveTo(10.5f * s, 22.5f * s);
+                curve.CubicTo(10.5f * s, 13.5f * s, 23.0f * s, 18.5f * s, 23.0f * s, 9.5f * s);
+                DrawStrokedPath(curve, SKColors.White, innerWidth: 3.4f, darkWidth: 5.8f);
+                DrawStrokedPath(curve, accent, innerWidth: 2.2f, darkWidth: 0f);
+
+                foreach (var (nx, ny) in (ReadOnlySpan<(float, float)>)[(10.5f, 22.5f), (23.0f, 9.5f)])
+                {
+                    using var node = new SKPath();
+                    node.AddCircle(nx * s, ny * s, 2.4f * s);
+                    DrawFilledShape(node, SKColors.White, darkWidth: 2.2f);
+                }
+                if (cue == CursorSubCue.WaterDrop)
+                    DrawWaterDroplet(22.5f, 20.5f, 2.4f);
+
+                return (6.0f, 6.0f);
             }
 
             case CursorGlyph.Area:

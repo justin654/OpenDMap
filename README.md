@@ -16,11 +16,11 @@ Grab the latest `OpenDMap-*-win-x64.zip` from [**Releases**](https://github.com/
 
 ## Features
 
-- **Ground, water & 2.5D world cliffs:** Paint with client textures or custom images, wrap strokes in automatic **Edge / Shore** border materials (with shallow-water shelves and extruded 2.5D vertical world cliffs in `Rocky`, `Spire`, `Mesa`, and `Podium` profiles), sample ground/cliff textures from any map (`Alt+Shift+Click`), feather edges with a soft **Erase** brush, or stamp regions across maps.
+- **Ground, water, curved splines & 2.5D world cliffs:** Paint with client textures or custom images, lay smooth curved roads, trails, and rivers with the **Spline** tool (`8`, with optional automatic roadside/riverbank prop scattering), wrap strokes in **Edge / Shore** border materials (with shallow-water shelves and extruded 2.5D vertical world cliffs in `Rocky`, `Spire`, `Mesa`, and `Podium` profiles), sample ground/cliff textures from any map (`Alt+Shift+Click`), feather edges with a soft **Erase** brush, or stamp regions across maps.
 - **Autotile walls, fences & floors:** Draw `Line`, `Path`, and `Room` enclosures with sub-cell pixel stitching, auto-discover kits from client assets (`Ctrl+Alt+K`), and scatter foliage families in one click.
-- **Objects & Free Transform:** Place, flip, rotate, and scale (`Ctrl+T`) 2D sprites, walkable `.scene` bridges/buildings, looping 3D `.c3` effects (meshes, `SHAP`/`SMOT` ribbon trails, and `PTCL`/`PTC3` particle emitters across `.ini`, `.dbc`, `.json`, and `ini/c3.wdb`), spatial `.wav` audio, and exits.
+- **Objects, `.OtherData` tinting & Free Transform:** Place, flip, rotate, and scale (`Ctrl+T`) 2D sprites (with visual `.OtherData` per-sprite ARGB colour tint & opacity plus map-wide `cq_map` ambient lighting presets in **Properties**), walkable `.scene` bridges/buildings, looping 3D `.c3` effects (meshes, `SHAP`/`SMOT` ribbon trails, and `PTCL`/`PTC3` particle emitters across `.ini`, `.dbc`, `.json`, and `ini/c3.wdb`), spatial `.wav` audio, and exits.
 - **PvP symmetry & 16-cell jump audit:** Live 2-way, 4-way, and 180° mirror editing (`Ctrl+Shift+Y`) plus Conquer 16-cell jump reachability & wall-leak checking (`Ctrl+J`).
-- **3D NPC & Monster library + server planner:** Browse & place live 3D `.c3` **NPCs** (`npc`, `NpcX` dressed human NPCs, `TerrainNpc` structures, and effect-driven NPCs) and **Monsters** directly on the map (with 3D thumbnails, 8-way facing rotation, idle animations, `.dbc`/`c3.wdb` support, and zero `.DMap` pollution), export MySQL SQL (`cq_npc`, `cq_generator`, `cq_passway`), JSON, or CSV (`Ctrl+Shift+M`), and generate `ani/MiniMap` `.dds` radars.
+- **3D NPC & Monster library, portal graph + server planner:** Browse & place live 3D `.c3` **NPCs** (`npc`, `NpcX` dressed human NPCs, `TerrainNpc` structures, and effect-driven NPCs) and **Monsters** directly on the map (with 3D thumbnails, 8-way facing rotation, idle animations, `.dbc`/`c3.wdb` support, and zero `.DMap` pollution), explore and link world maps in the interactive **Portal graph** (`Ctrl+Shift+G`, with `cq_passway.sql` import and double-click exit navigation), export/import MySQL SQL (`cq_npc`, `cq_generator`, `cq_passway`), JSON, or CSV (`Ctrl+Shift+M`), and generate `ani/MiniMap` `.dds` radars.
 - **Built-in MCP server (`--mcp`):** Connect Claude, Cursor, Antigravity, or VS Code directly to `OpenDMap.exe --mcp` (configurable under **Tools → MCP server…**, `Ctrl+Alt+M`) with live undoable window bridging, Read-Only / Export safety permissions, and inline PNG visual previews.
 - **Safe install & export:** Validate maps (`F8`), install with automatic rollback backups, or export standalone client packages and server `.DMap` files.
 
@@ -89,7 +89,8 @@ OpenDMap --mcp [--client <client folder>] [--project <project.odmap>] [--read-on
 | Make preset, Auto-find autotile kits | `Ctrl+Shift+K`, `Ctrl+Alt+K` |
 | Scatter brush (while placing) | `4` |
 | Symmetry mode, 16-cell Jump reachability | `Ctrl+Shift+Y`, `Ctrl+J` |
-| Make walkable `.scene`, Server spawns & SQL | `Ctrl+Shift+L`, `Ctrl+Shift+M` |
+| Curved road / river spline (in Paint or Water) | `8` (`Enter` to apply) |
+| Make walkable `.scene`, Server spawns, Portal graph | `Ctrl+Shift+L`, `Ctrl+Shift+M`, `Ctrl+Shift+G` |
 | MCP server & live AI bridge settings | `Ctrl+Alt+M` |
 | Animate 3D effects, Play ambient sounds | `Shift+5`, `Shift+9` |
 | Full keyboard reference & guide | `F1` ([docs/guide.md](docs/guide.md)) |

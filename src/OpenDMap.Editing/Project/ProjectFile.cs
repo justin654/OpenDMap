@@ -28,6 +28,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
     public byte[]? Flooded { get; init; }
     public ImmutableArray<OwnThing> Own { get; init; } = [];
     public ImmutableArray<ServerSpawn> Spawns { get; init; } = [];
+    public uint AmbientLight { get; init; } = 0xFFFFFFFF;
 
     /// <summary>What this version doesn't know is kept when saving.</summary>
     public ImmutableDictionary<string, byte[]> UnknownEntries { get; init; } = ImmutableDictionary<string, byte[]>.Empty;
@@ -42,6 +43,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
         public required string File { get; init; }
         public uint? Number { get; init; }
         [JsonRequired] public int PieceSize { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? AmbientLight { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public OwnThing[]? Own { get; init; }
         [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; init; }
     }
@@ -54,7 +56,9 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
         {
             Format = Paint?.Water is null ? 2 : Format,
             Id = Info.Id, Kind = Info.Kind.ToString().ToLowerInvariant(), Name = Info.Name, File = Info.File,
-            Number = Info.Number, PieceSize = Info.PieceSize, Own = Own.IsEmpty ? null : [.. Own], Unknown = UnknownFields,
+            Number = Info.Number, PieceSize = Info.PieceSize,
+            AmbientLight = (AmbientLight & 0xFFFFFFu) == 0xFFFFFFu ? null : $"#{AmbientLight & 0xFFFFFFu:X6}",
+            Own = Own.IsEmpty ? null : [.. Own], Unknown = UnknownFields,
         }, Options));
         Add("map.dmap", Map);
         Add("map.otherdata", OtherData);
@@ -161,6 +165,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             return new(info, map, otherData, original, originalOther, files.ToImmutable())
             {
                 Paint = paint, Flooded = flooded, Own = [.. head.Own ?? []], Spawns = spawns,
+                AmbientLight = ParseAmbientHex(head.AmbientLight),
                 UnknownEntries = entries.ToImmutableDictionary(), UnknownFields = head.Unknown,
             };
 
@@ -264,6 +269,18 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
 
     public static byte[] Load(string path) => new FileInfo(path).Length <= MaxTotal ? File.ReadAllBytes(path)
         : throw new GameFileException($"{Path.GetFileName(path)} can't be opened: it is too large.");
+
+    private static uint ParseAmbientHex(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex))
+            return 0xFFFFFFFFu;
+        string clean = hex.Trim().TrimStart('#');
+        if (clean.Length == 6 && uint.TryParse(clean, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out uint rgb))
+            return 0xFF000000u | rgb;
+        if (clean.Length == 8 && uint.TryParse(clean, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out uint argb))
+            return 0xFF000000u | (argb & 0xFFFFFFu);
+        return 0xFFFFFFFFu;
+    }
 
     public static ProjectInfo? TryInfo(string path)
     {

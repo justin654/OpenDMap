@@ -122,11 +122,11 @@ public sealed class MapTools
         : Kind == ToolKind.Place && Place.Thing is null && Place.Preset is null ? "Choose something to place"
         : Kind == ToolKind.Paint && !at.Alt && Paint is { Erase: false, Shape: not PaintShape.Stamp, Source: null, SourceName: "" } ? NoTexture : null;
 
-    /// <summary>The mouse left the map. The outline under it goes, but a drag goes on.</summary>
+    /// <summary>The mouse left the map. The outline under it goes, but a drag or multi-click spline goes on.</summary>
     public void Leave()
     {
         if (!Active)
-            Current?.Finish();
+            Current?.Leave();
     }
 
     /// <summary>What is selected and still on the map.</summary>

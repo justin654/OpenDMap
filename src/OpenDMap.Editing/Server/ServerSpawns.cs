@@ -80,19 +80,29 @@ public static class ServerExporter
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public static string Format(IReadOnlyList<ServerSpawn> spawns, uint mapId, string mapName, ServerExportFormat format) =>
+    public static string Format(IReadOnlyList<ServerSpawn> spawns, uint mapId, string mapName, ServerExportFormat format,
+        uint ambientLight = 0xFFFFFFFF) =>
         format switch
         {
-            ServerExportFormat.Json => ToJson(spawns, mapId, mapName),
+            ServerExportFormat.Json => ToJson(spawns, mapId, mapName, ambientLight),
             ServerExportFormat.Csv => ToCsv(spawns, mapId),
-            _ => ToSql(spawns, mapId, mapName),
+            _ => ToSql(spawns, mapId, mapName, ambientLight),
         };
 
-    public static string ToSql(IReadOnlyList<ServerSpawn> spawns, uint mapId, string mapName)
+    public static string ToSql(IReadOnlyList<ServerSpawn> spawns, uint mapId, string mapName, uint ambientLight = 0xFFFFFFFF)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"-- OpenDMap Server Export for {SqlSafe(mapName)} (MapId {mapId})");
         sb.AppendLine();
+
+        if ((ambientLight & 0xFFFFFFu) != 0xFFFFFFu)
+        {
+            uint cqColor = 0xFF000000u | (ambientLight & 0xFFFFFFu);
+            sb.AppendLine("-- Map Ambient Lighting (cq_map)");
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture,
+                $"UPDATE `cq_map` SET `color` = 0x{cqColor:X8} WHERE `id` = {mapId};"));
+            sb.AppendLine();
+        }
 
         var npcs = spawns.Where(s => s.Kind == ServerSpawnKind.Npc).ToArray();
         if (npcs.Length > 0)
@@ -151,8 +161,10 @@ public static class ServerExporter
         return sb.ToString().TrimEnd() + Environment.NewLine;
     }
 
-    public static string ToJson(IReadOnlyList<ServerSpawn> spawns, uint mapId, string mapName) =>
-        JsonSerializer.Serialize(new { MapId = mapId, MapName = mapName, Spawns = spawns }, JsonOpts);
+    public static string ToJson(IReadOnlyList<ServerSpawn> spawns, uint mapId, string mapName, uint ambientLight = 0xFFFFFFFF) =>
+        (ambientLight & 0xFFFFFFu) == 0xFFFFFFu
+            ? JsonSerializer.Serialize(new { MapId = mapId, MapName = mapName, Spawns = spawns }, JsonOpts)
+            : JsonSerializer.Serialize(new { MapId = mapId, MapName = mapName, AmbientLight = $"#{ambientLight & 0xFFFFFFu:X6}", Spawns = spawns }, JsonOpts);
 
     public static string ToCsv(IReadOnlyList<ServerSpawn> spawns, uint mapId)
     {

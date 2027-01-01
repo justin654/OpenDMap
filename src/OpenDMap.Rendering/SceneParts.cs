@@ -5,7 +5,7 @@ using SkiaSharp;
 namespace OpenDMap.Rendering;
 
 /// <summary>A picture standing or lying on the map, in map pixels. A scene has one for each part, all with the scene's Id.</summary>
-public sealed record Sprite(int Id, string[] Frames, int FrameInterval, SKRectI Place, Footprint Feet);
+public sealed record Sprite(int Id, string[] Frames, int FrameInterval, SKRectI Place, Footprint Feet, uint Tint = 0xFFFFFFFF);
 
 /// <summary>An effect, a sound, or something whose picture is missing. X and Y are map pixels.</summary>
 public sealed record Marker(int Id, MapLayers Kind, int X, int Y, string Text);

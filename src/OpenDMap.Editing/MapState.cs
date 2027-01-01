@@ -58,6 +58,8 @@ public sealed record MapState
         get => placedSpawns.IsEmpty ? [] : [.. placedSpawns.Select(p => (ServerSpawn)p.Thing)];
         init => placedSpawns = value.IsEmpty ? [] : Number(value);
     }
+    /// <summary>Map-wide Conquer ambient lighting tint (0xFFRRGGBB, matching cq_map.color; 0xFFFFFFFF = full daylight).</summary>
+    public uint AmbientLight { get; init; } = 0xFFFFFFFF;
     /// <summary>The open client sorts lying pictures instead of drawing them in the file's order. Never written to a file.</summary>
     public bool SortsLying { get; init; }
 
@@ -99,6 +101,7 @@ public sealed record MapState
         && ReferenceEquals(Looks, other.Looks) && ReferenceEquals(Files, other.Files) && ReferenceEquals(Paint, other.Paint)
         && ReferenceEquals(Flooded, other.Flooded)
         && Own == other.Own
+        && AmbientLight == other.AmbientLight
         && (placedSpawns == other.placedSpawns
             || placedSpawns.Length == other.placedSpawns.Length && Spawns.SequenceEqual(other.Spawns))
         && SortsLying == other.SortsLying;

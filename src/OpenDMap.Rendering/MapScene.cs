@@ -103,7 +103,9 @@ public sealed partial class MapScene
 
     private Sprite[] SpritesOf(Placed item, MapLayers kind, MapScene? previous, List<Marker> markers)
     {
-        if (previous?.made.GetValueOrDefault(item) is not { } sprites)
+        uint wantTint = item.Thing is CoverObject cover ? (State.Looks?.TintOf(item.Id, cover.OnGround) ?? 0xFFFFFFFFu) : 0xFFFFFFFFu;
+        if (previous?.made.GetValueOrDefault(item) is not { } sprites
+            || (sprites.Length > 0 && sprites[0].Tint != wantTint))
         {
             bool whole = true;
             sprites = [.. SpritesOf(item.Id, item.Thing, (problem, x, y, name) =>
@@ -138,7 +140,7 @@ public sealed partial class MapScene
 
     internal static bool SameObjects(MapState one, MapState other) =>
         other.SameAs(one with { Cells = other.Cells, Exits = other.Exits, PlacedSpawns = other.PlacedSpawns, Paint = other.Paint,
-            Flooded = other.Flooded, Own = other.Own });
+            Flooded = other.Flooded, Own = other.Own, AmbientLight = other.AmbientLight });
 
     /// <summary>
     /// In drawing order, for things that aren't on the map (yet). The Id of each is the place of its thing among <paramref name="things"/>.

@@ -113,11 +113,12 @@ public sealed class ServerDialog : Dialog
         var addNpc = ButtonFor("+ NPC", () => AddNew(ServerSpawnKind.Npc, defaultCell, selectedArea));
         var addGen = ButtonFor("+ Monster zone", () => AddNew(ServerSpawnKind.Generator, defaultCell, selectedArea));
         var importExits = ButtonFor("+ From exits", ImportMapExits);
+        var importSqlBtn = ButtonFor("Import…", ImportFileAsync);
         var deleteBtn = ButtonFor("Delete", DeleteSelected);
-        foreach (var b in (Button[])[addNpc, addGen, importExits, deleteBtn])
+        foreach (var b in (Button[])[addNpc, addGen, importExits, importSqlBtn, deleteBtn])
             b.Classes.Add("tool");
 
-        var leftToolbar = new WrapPanel { Orientation = Orientation.Horizontal, Children = { addNpc, addGen, importExits, deleteBtn } };
+        var leftToolbar = new WrapPanel { Orientation = Orientation.Horizontal, Children = { addNpc, addGen, importExits, importSqlBtn, deleteBtn } };
         leftToolbar.Margin = new(0, 0, 0, 6);
         DockPanel.SetDock(leftToolbar, Dock.Top);
         var leftPane = new DockPanel { Width = 260, Margin = new(0, 0, 16, 0), Children = { leftToolbar, listBox } };
@@ -340,6 +341,56 @@ public sealed class ServerDialog : Dialog
         }
     }
 
+    public ImmutableArray<PortalLink> ImportedWorldPortals { get; private set; } = [];
+
+    private async Task ImportFileAsync()
+    {
+        var picked = await StorageProvider.OpenFilePickerAsync(new()
+        {
+            Title = "Import server spawns / passways (.sql, .csv, .json)",
+            FileTypeFilter = [new("Server SQL / CSV / JSON") { Patterns = ["*.sql", "*.csv", "*.json", "*.txt"] }],
+        });
+        if (picked is not [var file, ..] || file.TryGetLocalPath() is not { } path)
+            return;
+
+        try
+        {
+            string text = await Task.Run(() => File.ReadAllText(path));
+            var forMap = ServerImporter.ParseSpawnsForMap(text, mapId);
+            var worldLinks = ServerImporter.ParsePortals(text, mapId);
+            if (!worldLinks.IsEmpty)
+                ImportedWorldPortals = worldLinks;
+
+            if (forMap.IsEmpty)
+            {
+                ShowMessage(!worldLinks.IsEmpty
+                    ? $"Loaded {worldLinks.Length} world portal links (none had source MapId {mapId})."
+                    : $"No spawns for MapId {mapId} found in {Path.GetFileName(path)}.", wrong: worldLinks.IsEmpty);
+                return;
+            }
+
+            // Align imported Passway coordinates with any matching Exit placed on this map
+            var exitCoords = state.Exits.Select(p => p.Thing).OfType<Exit>()
+                .GroupBy(e => e.Number).ToDictionary(g => g.Key, g => (g.First().X, g.First().Y));
+            foreach (var sp in forMap)
+            {
+                var adjusted = sp;
+                if (sp.Kind == ServerSpawnKind.Passway && exitCoords.TryGetValue(sp.TypeOrLook, out var pos))
+                    adjusted = sp with { X = pos.X, Y = pos.Y };
+                if (sp.Kind == ServerSpawnKind.Passway)
+                    items.RemoveAll(existing => existing.Kind == ServerSpawnKind.Passway && existing.TypeOrLook == adjusted.TypeOrLook);
+                items.Add(adjusted);
+            }
+
+            ShowMessage($"Imported {forMap.Length} {(forMap.Length == 1 ? "entry" : "entries")} for MapId {mapId}.", wrong: false);
+            RefreshList(selectIndex: items.Count - 1);
+        }
+        catch (Exception e) when (FileProblems.OnDisk(e))
+        {
+            ShowMessage(UserFiles.Why(e));
+        }
+    }
+
     private void DeleteSelected()
     {
         int idx = listBox.SelectedIndex;
@@ -452,7 +503,7 @@ public sealed class ServerDialog : Dialog
     };
 
     private void RefreshOutput() =>
-        outputBox.Text = ServerExporter.Format(items, mapId, mapName, CurrentFormat);
+        outputBox.Text = ServerExporter.Format(items, mapId, mapName, CurrentFormat, state.AmbientLight);
 
     private async Task CopyOutputAsync()
     {

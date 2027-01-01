@@ -46,6 +46,7 @@ internal sealed class WindowActs
     public Act Rotate90 { get; private set; } = null!;
     public Act JumpReach { get; private set; } = null!;
     public Act ServerSpawns { get; private set; } = null!;
+    public Act PortalGraph { get; private set; } = null!;
 
     private MapEditor Editor => window.Open!.Editor;
 
@@ -88,7 +89,7 @@ internal sealed class WindowActs
         foreach (var (button, mode) in cells.Modes)
             Number(button, $"{mode}", () => window.Open?.Tools.Kind == ToolKind.Heights, () => cells.Choose(mode), 4 + (int)mode);
         foreach (var (button, shape) in paint.Shapes)
-            Number(button, $"{shape}", Paints, () => paint.Choose(shape), 1 + (int)shape);
+            Number(button, $"{shape}", Paints, () => paint.Choose(shape), shape == PaintShape.Spline ? 8 : 1 + (int)shape);
         Number(paint.Erase, "Erase", () => Paints() && !paint.IsStamp, paint.SwitchErase, 7, () => paint.EraseMode);
         foreach (var (button, shape) in place.Shapes)
             Number(button, $"{shape}", PlacesKit, () => place.Choose(shape), 1 + (int)shape);
@@ -167,6 +168,8 @@ internal sealed class WindowActs
             () => window.Commands.Run(window.Extras.MakeScene), "Ctrl+Shift+L", inText: true);
         ServerSpawns = acts.Add(null, "Map", "Server spawns", NoOpenMap,
             () => window.Commands.Run(() => window.Extras.OpenServerPlanner()), "Ctrl+Shift+M", inText: true);
+        PortalGraph = acts.Add(null, "Map", "Portal graph", NoOpenMap,
+            () => window.Commands.Run(() => window.Extras.OpenPortalGraph()), "Ctrl+Shift+G", inText: true);
         JumpReach = acts.Add(window.MoveJump, "View", "Jump reachability", NoMap, () => window.Extras.ToggleJumpReach(), "Ctrl+J",
             inText: true, isOn: () => window.Extras.HasJumpOverlay);
         acts.Add(null, "Help", "Guide", () => null, () => window.Hint(GuidePage.Open()), "F1", inText: true);

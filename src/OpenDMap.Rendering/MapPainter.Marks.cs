@@ -115,6 +115,8 @@ public sealed partial class MapPainter
         }
         if (preview.Brush is { } brush && scene.Pixels?.Base is { } ground)
             PaintPreview.DrawBrush(canvas, window, ground.Place, brush);
+        if (preview.Spline is { } spline && scene.Pixels?.Base is { } splineGround)
+            PaintPreview.DrawSpline(canvas, window, places, splineGround.Place, spline);
         if (preview.Area is { } area)
         {
             using var paint = new SKPaint { Color = SKColors.White.WithAlpha(60), IsAntialias = true };
@@ -196,7 +198,7 @@ public sealed partial class MapPainter
     {
         return thing switch
         {
-            Exit exit => OnCell(exit.X, exit.Y, ExitColour, $"Exit {exit.Number}", false),
+            Exit exit => OnCell(exit.X, exit.Y, ExitColour, DescribeExit(exit), false),
             EffectObject effect => new(effect.X, effect.Y, EffectColour, effect.Name.Value),
             SoundObject sound => new(sound.X, sound.Y, SoundColour, MapScene.NameOf(sound.File.Value)),
             CoverObject picture => OnCell(picture.X, picture.Y, Missing, picture.Key.Value, true),
@@ -210,6 +212,17 @@ public sealed partial class MapPainter
             var (atX, atY) = places.CellMiddle(x, y);
             return new(atX, atY, colour, name, box);
         }
+    }
+
+    private string DescribeExit(Exit exit)
+    {
+        if (frame.ExitTargets?.TryGetValue(exit.Number, out string? targetText) == true && !string.IsNullOrEmpty(targetText))
+            return $"Exit {exit.Number} → {targetText}";
+        var spawns = frame.Spawns.IsDefault ? scene.State.PlacedSpawns : frame.Spawns;
+        foreach (var item in spawns)
+            if (item.Thing is ServerSpawn { Kind: ServerSpawnKind.Passway } sp && sp.TypeOrLook == exit.Number)
+                return $"Exit {exit.Number} → {sp.TargetMapId} ({sp.TargetX}, {sp.TargetY})";
+        return $"Exit {exit.Number}";
     }
 
     private void DrawSoundRanges(SKCanvas canvas, MapWindow window, ImmutableHashSet<int> selected, ImmutableHashSet<int> hidden)

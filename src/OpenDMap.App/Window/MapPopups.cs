@@ -38,6 +38,12 @@ internal sealed class MapPopups
         shown = menu;
         if (IsOnThing(map, at))
         {
+            if (map.Tools.Selected().Take(2).ToArray() is [var singlePortal]
+                && singlePortal.Thing is Formats.Exit or ServerSpawn { Kind: ServerSpawnKind.Passway })
+            {
+                Add("Follow / link portal…", () => window.Commands.Run(() => window.Extras.ActivatePortalThing(singlePortal.Id)));
+                menu.Items.Add(new Separator());
+            }
             foreach (var act in acts.ForThings)
                 Add(act.Name, act.Do, act.Keys[0]);
             menu.Items.Add(new Separator());

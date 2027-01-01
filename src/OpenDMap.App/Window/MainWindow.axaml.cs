@@ -92,6 +92,7 @@ public sealed partial class MainWindow : Window
         Layers.Changed += ShowLayers;
         ShowLayers();
         Overview.View = Zooms.View = View;
+        View.ThingActivated += id => Commands.Run(() => Extras.ActivatePortalThing(id));
         Area.Home = View;
         Area.Changing += Finish;
         Area.MiddleMoved += View.Stay;
@@ -282,6 +283,7 @@ public sealed partial class MainWindow : Window
         {
             Status.EndHint();
             Extras.RecomputeJumpReach();
+            Extras.RefreshExitLabels();
             UpdateState();
             Sounds.Sync();
         };
@@ -309,6 +311,7 @@ public sealed partial class MainWindow : Window
         Maps.Open = map.Item;
         Missing.Map = map;
         Extras.ApplySymmetryToTools();
+        Extras.RefreshExitLabels();
         Sounds.Sync();
         UpdateState();
     }
@@ -322,6 +325,14 @@ public sealed partial class MainWindow : Window
         LayerPanel.Files = map.Files;
         LayerPanel.Map = map.State;
         Painting.Map = map;
+        map.Tools.Paint.SplinePropPool = () =>
+        {
+            if (map.Tools.Place.EffectiveScatterPool is { Length: > 0 } pool)
+                return pool;
+            if (map.Tools.Place.Thing is MapObject single)
+                return [single];
+            return [];
+        };
         map.Tools.Cells.Picked += CellOptions.Choose;
         map.Tools.Wait = () => Slow.Runs;
         map.Tools.Stopped += () => ToolChoice.Choose(ToolKind.Select);

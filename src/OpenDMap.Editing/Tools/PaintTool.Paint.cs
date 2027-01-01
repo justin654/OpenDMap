@@ -57,37 +57,37 @@ public sealed partial class PaintTool
         if (at.Shift && LastEnd<(double X, double Y)>() is { } from)
             Draw(from);
         Draw(OnGround(at));
+    }
 
-        PaintStroke LandBrushOn(Canvas c, int number)
-        {
-            bool use3dCliff = CliffStyle != CliffStyle.Flat;
-            if (c.ShoreUnderWater)
-                return new(c.Paint, Pixels!, number, (Size + 2.4 * EdgeSize) * MapGeometry.CellWidth, EdgeHard ? 0 : Soft, Strength,
-                    false, SquaresOn(c), hardOuter: EdgeHard, organic: EdgeOrganic, hardOnlyOverSky: use3dCliff);
-            double rimPx = c.RimSource >= 0 ? EdgeSize * MapGeometry.CellWidth : 0;
-            bool isCliffHole = number >= 0 && c.Paint.Sources[number].Kind == PaintKind.Empty
-                && (EdgeSource is not null || CliffEdits.ExistingCliffMaterial(c.Paint) is not null);
-            bool useHard = (c.RimSource >= 0 || isCliffHole) && EdgeHard;
-            bool org = (c.RimSource >= 0 || isCliffHole) && EdgeOrganic;
-            return new(c.Paint, Pixels!, number, Size * MapGeometry.CellWidth, Soft, Strength, c.OnCorners, SquaresOn(c),
-                c.RimSource, rimPx, useHard, organic: org, hardOnlyOverSky: c.RimSource >= 0 && use3dCliff);
-        }
+    private PaintStroke LandBrushOn(Canvas c, int number)
+    {
+        bool use3dCliff = CliffStyle != CliffStyle.Flat;
+        if (c.ShoreUnderWater)
+            return new(c.Paint, Pixels!, number, (Size + 2.4 * EdgeSize) * MapGeometry.CellWidth, EdgeHard ? 0 : Soft, Strength,
+                false, SquaresOn(c), hardOuter: EdgeHard, organic: EdgeOrganic, hardOnlyOverSky: use3dCliff);
+        double rimPx = c.RimSource >= 0 ? EdgeSize * MapGeometry.CellWidth : 0;
+        bool isCliffHole = number >= 0 && c.Paint.Sources[number].Kind == PaintKind.Empty
+            && (EdgeSource is not null || CliffEdits.ExistingCliffMaterial(c.Paint) is not null);
+        bool useHard = (c.RimSource >= 0 || isCliffHole) && EdgeHard;
+        bool org = (c.RimSource >= 0 || isCliffHole) && EdgeOrganic;
+        return new(c.Paint, Pixels!, number, Size * MapGeometry.CellWidth, Soft, Strength, c.OnCorners, SquaresOn(c),
+            c.RimSource, rimPx, useHard, organic: org, hardOnlyOverSky: c.RimSource >= 0 && use3dCliff);
+    }
 
-        PaintStroke WaterBrushOn(Canvas c, GroundPaint water)
+    private PaintStroke WaterBrushOn(Canvas c, GroundPaint water)
+    {
+        if (c.ShoreUnderWater)
         {
-            if (c.ShoreUnderWater)
-            {
-                // Natural shallow-water shelf over submerged shore pebbles/sand (reveals riverbed near the bank, dry shore lip outside)
-                double waterWidth = (Size + 0.55 * EdgeSize) * MapGeometry.CellWidth;
-                int shallowSoft = Math.Clamp(Math.Max(Soft, 42), 28, 68);
-                return new(water, Pixels!, c.WaterSource, waterWidth, shallowSoft, Strength, false, SquaresOn(c), organic: EdgeOrganic);
-            }
-            // When painting rimmed land over existing water, displace water out to the outer rim
-            double widthPx = (c.RimSource >= 0 ? Size + 2 * EdgeSize : Size) * MapGeometry.CellWidth;
-            bool crisp = c.RimSource >= 0 && EdgeHard;
-            return new(water, Pixels!, c.WaterSource, widthPx, crisp ? 0 : Soft, Strength, false, SquaresOn(c),
-                hardOuter: crisp, organic: c.RimSource >= 0 && EdgeOrganic);
+            // Natural shallow-water shelf over submerged shore pebbles/sand (reveals riverbed near the bank, dry shore lip outside)
+            double waterWidth = (Size + 0.55 * EdgeSize) * MapGeometry.CellWidth;
+            int shallowSoft = Math.Clamp(Math.Max(Soft, 42), 28, 68);
+            return new(water, Pixels!, c.WaterSource, waterWidth, shallowSoft, Strength, false, SquaresOn(c), organic: EdgeOrganic);
         }
+        // When painting rimmed land over existing water, displace water out to the outer rim
+        double widthPx = (c.RimSource >= 0 ? Size + 2 * EdgeSize : Size) * MapGeometry.CellWidth;
+        bool crisp = c.RimSource >= 0 && EdgeHard;
+        return new(water, Pixels!, c.WaterSource, widthPx, crisp ? 0 : Soft, Strength, false, SquaresOn(c),
+            hardOuter: crisp, organic: c.RimSource >= 0 && EdgeOrganic);
     }
 
     private void Draw((double X, double Y) to)

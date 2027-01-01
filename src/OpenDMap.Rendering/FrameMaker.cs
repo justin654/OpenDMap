@@ -13,7 +13,8 @@ public sealed record MapFrame(MapScene Scene, CellGrid Cells, ImmutableArray<Pla
     ImmutableArray<Sprite> Ghosts, ImmutableArray<PlacedEffect> GhostEffects = default,
     SymmetryMode Symmetry = SymmetryMode.Off, JumpReachResult? JumpReach = null,
     ImmutableArray<Placed> Spawns = default, ImmutableArray<PlacedActor> Actors = default,
-    ImmutableArray<PlacedActor> GhostActors = default, ImmutableArray<Sprite> SpawnSprites = default);
+    ImmutableArray<PlacedActor> GhostActors = default, ImmutableArray<Sprite> SpawnSprites = default,
+    uint AmbientLight = 0xFFFFFFFF, IReadOnlyDictionary<int, string>? ExitTargets = null);
 
 /// <summary>
 /// The scene comes a moment after an edit; until then the ghosts of a drop are held, so that the thing doesn't jump back. For the UI
@@ -54,7 +55,8 @@ public sealed class FrameMaker(MapScene first)
             : Together(ReferenceEquals(preview, dropped) ? preview with { Ghosts = [] } : preview, held);
         return new(Scene, state.Cells, state.Exits, state.Paint, selection, shown, Scene.SpritesFor(shown.Ghosts),
             Scene.EffectsFor(shown.Ghosts), Spawns: state.PlacedSpawns, Actors: Scene.ActorsFor(state.PlacedSpawns),
-            GhostActors: Scene.ActorsFor(shown.Ghosts), SpawnSprites: Scene.TerrainSpawnSpritesFor(state.PlacedSpawns));
+            GhostActors: Scene.ActorsFor(shown.Ghosts), SpawnSprites: Scene.TerrainSpawnSpritesFor(state.PlacedSpawns),
+            AmbientLight: state.AmbientLight);
     }
 
     /// <summary>One of the ghosts is on the map now. While the next thing hovers over the map an undo or Delete drops nothing.</summary>

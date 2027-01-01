@@ -91,6 +91,7 @@ public sealed class PaintToolLimitTests : PaintToolTestBase
                 tool.Up(At(400, 380));
                 Assert.Same(before, editor.State);
             }
+        tool.Shape = PaintShape.Stamp;
         tool.Cancel();
         Assert.Equal((null, 1), (tool.Pick, pickedUp.Count));
         tool.Cancel();

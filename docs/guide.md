@@ -46,6 +46,9 @@ its slider, or drag its name to the left or right, with Shift in steps of ten. A
 
 - **Area** paints a rectangle, **Fill** all ground of the same colour that touches. **Tolerance** says how much the colour may differ,
   and with Shift it fills everywhere on the map.
+- **Spline** (`8`) lays a smooth curved road, mountain trail, or winding river: click control points along the map, drag any point to
+  reshape the curve, tick **Banks** to scatter active **Library** / **Scatter** props along both shoulders or riverbanks, and press
+  Enter (Shift+Enter to close a loop) or **Apply** to paint it.
 - **Edge / Shore** wraps **Brush** and **Area** strokes in an outer border material (such as stone, canyon rock, cobble, or sand). Over
   existing terrain, the border feathers naturally into surrounding ground without leaving ring scars across overlapping strokes; over
   empty sky (or chasms cut with **Empty**), grass/floor extends right to the brink and extrudes a shaded 2.5D vertical cliff wall downward
@@ -144,6 +147,12 @@ With an **Autotile kit** in your hand:
   sightlines and market stalls on the map without polluting client `.DMap` files. Press Ctrl+Shift+M (**Map**, **Server spawns…**) to
   manage NPCs, monster generator zones, and portal targets and export ready-to-run MySQL SQL (`cq_npc`, `cq_generator`, `cq_passway`),
   JSON, or CSV.
+- **Ambient lighting & per-sprite tint:** With nothing selected, **Properties** lets you set a map-wide **Ambient light** (`cq_map`
+  colour, such as Moonlight Night or Sunset / Dusk, exported automatically in **Server spawns…** SQL). With pictures selected,
+  **Tint / alpha** in **Properties** sets per-sprite `.OtherData` ARGB colour modulation and translucency.
+- **Portal graph & exit navigation:** Press Ctrl+Shift+G (**Map**, **Portal graph…**) to view an interactive world map graph of exits
+  and `cq_passway` links, import a server `cq_passway.sql` dump, link exit destinations, or double-click any map node, portal arrow, or
+  placed **Exit** on the map canvas to jump straight to the destination map and cell.
 - **MCP server for AI tools:** Press Ctrl+Alt+M (**Tools**, **MCP server…**) to copy the `--mcp` configuration for Claude, Cursor or VS Code and toggle the live window bridge (with Read-Only and Disk-Export permission switches and full Ctrl+Z undo).
 
 ## Your own picture as an object
@@ -260,8 +269,8 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | **Paint and cells:** Brush, Area, Fill | 1, 2, 3 |
 | **Preset kit:** Line, Path, Room, Block | 1, 2, 3, 5 |
 | **Place:** Scatter, Block | 4, 5 |
-| **Paint:** Stamp, Fine, Squares, Erase | 4, 5, 6, 7 |
-| **Water:** Block, Squares, Erase | 5, 6, 7 |
+| **Paint:** Stamp, Fine, Squares, Erase, Spline | 4, 5, 6, 7, 8 |
+| **Water:** Block, Squares, Erase, Spline | 5, 6, 7, 8 |
 | **Blocked and Ground types:** Erase | 4 |
 | **Heights:** Set, Raise, Lower | 4, 5, 6 |
 | **Stamp from a map:** Ground, Cells, Things | 5, 6, 7 |
@@ -280,7 +289,7 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Jump reachability | Ctrl+J |
 | Symmetry | Ctrl+Shift+Y |
 | Make preset, Auto-find kits | Ctrl+Shift+K, Ctrl+Alt+K |
-| Make scene, Server spawns, MCP server | Ctrl+Shift+L, Ctrl+Shift+M, Ctrl+Alt+M |
+| Make scene, Server spawns, Portal graph, MCP server | Ctrl+Shift+L, Ctrl+Shift+M, Ctrl+Shift+G, Ctrl+Alt+M |
 | Save, Save as, Open project | Ctrl+S, Ctrl+Shift+S, Ctrl+O |
 | New map, Copy under a new number | Ctrl+N, Ctrl+Shift+N |
 | Check, Install, Installs | F8, Ctrl+I, Ctrl+Shift+I |

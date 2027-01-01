@@ -192,8 +192,165 @@ public sealed partial class PictureLooks
     public PictureLooks Remove(IReadOnlySet<int> ids) => !Understood || !sections.Any(s => s.Entries.Any(e => ids.Contains(e.Id))) ? this
         : new(raw, [.. sections.Select(s => s with { Entries = s.Entries.RemoveAll(e => ids.Contains(e.Id)) })]);
 
+    private static readonly ImmutableArray<string> DefaultColorLayerLines =
+    [
+        "Alpha=255", "Light=128", "Red=255", "Green=255", "Blue=255",
+        "PuzzleAlpha=255", "PuzzleLight=128", "PuzzleRed=255", "PuzzleGreen=255", "PuzzleBlue=255",
+    ];
+    private static readonly ImmutableArray<string> DefaultColorEntryKeys = ["Alpha", "Light", "Red", "Green", "Blue"];
+
+    /// <summary>Creates a standard Conquer .OtherData structure so maps without an existing .OtherData file can hold per-sprite tints.</summary>
+    public static PictureLooks CreateEmpty()
+    {
+        Section Sizes(string name) => new(name, [], true, [], [], true);
+        Section Colors(string name) => new(name, DefaultColorLayerLines, true, [], DefaultColorEntryKeys, true);
+        return new([],
+        [
+            new("Header", ["SenceLayerAmount=0", "TerrainLayerAmount=1", "InteractiveLayerAmount=1"], false, [], [], true),
+            Colors("TerrainLayer0"),
+            Colors("InteractiveLayer0"),
+            Sizes("TerrainLayerPicSize0"),
+            Sizes("InteractiveLayerPicSize0"),
+        ]);
+    }
+
+    /// <summary>Reads the per-sprite ARGB modulation tint (0xAARRGGBB, default 0xFFFFFFFF) from TerrainLayer0 or InteractiveLayer0.</summary>
+    public uint TintOf(int id, bool isLying)
+    {
+        if (!Understood)
+            return 0xFFFFFFFFu;
+        string targetSection = isLying ? "TerrainLayer0" : "InteractiveLayer0";
+        foreach (var s in sections)
+        {
+            if (s.Name != targetSection)
+                continue;
+            foreach (var e in s.Entries)
+            {
+                if (e.Id != id)
+                    continue;
+                int a = 255, r = 255, g = 255, b = 255;
+                foreach (var (k, v) in e.Values)
+                {
+                    if (!int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int num))
+                        continue;
+                    int clamped = Math.Clamp(num, 0, 255);
+                    switch (k)
+                    {
+                        case "Alpha": a = clamped; break;
+                        case "Red": r = clamped; break;
+                        case "Green": g = clamped; break;
+                        case "Blue": b = clamped; break;
+                    }
+                }
+                return ((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | (uint)b;
+            }
+        }
+        return 0xFFFFFFFFu;
+    }
+
+    /// <summary>
+    /// Sets or clears (when <paramref name="argb"/> is 0xFFFFFFFF) per-sprite ARGB tint &amp; alpha on the given <see cref="CoverObject"/> IDs.
+    /// </summary>
+    public PictureLooks WithTint(IReadOnlyList<Placed> lying, IReadOnlyList<Placed> objects, IReadOnlySet<int> ids, uint argb)
+    {
+        if (!Understood)
+            return this;
+
+        var lyingTargets = lying.Where(p => ids.Contains(p.Id) && p.Thing is CoverObject).Select(p => p.Id).ToHashSet();
+        var standingTargets = objects.Where(p => ids.Contains(p.Id) && p.Thing is CoverObject).Select(p => p.Id).ToHashSet();
+        if (lyingTargets.Count == 0 && standingTargets.Count == 0)
+            return this;
+
+        var list = sections.ToList();
+        if (argb != 0xFFFFFFFFu)
+        {
+            if (lyingTargets.Count > 0 && !list.Any(s => s.Name == "TerrainLayer0"))
+                InsertColorSection(list, "TerrainLayer0");
+            if (standingTargets.Count > 0 && !list.Any(s => s.Name == "InteractiveLayer0"))
+                InsertColorSection(list, "InteractiveLayer0");
+        }
+
+        string aStr = ((argb >> 24) & 0xFF).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string rStr = ((argb >> 16) & 0xFF).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string gStr = ((argb >> 8) & 0xFF).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string bStr = (argb & 0xFF).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        bool changed = list.Count != sections.Length;
+        for (int idx = 0; idx < list.Count; idx++)
+        {
+            var sec = list[idx];
+            var targets = sec.Name == "TerrainLayer0" ? lyingTargets : sec.Name == "InteractiveLayer0" ? standingTargets : null;
+            if (targets is null || targets.Count == 0)
+                continue;
+
+            if (argb == 0xFFFFFFFFu)
+            {
+                var pruned = sec.Entries.RemoveAll(e => targets.Contains(e.Id));
+                if (pruned != sec.Entries)
+                {
+                    list[idx] = sec with { Entries = pruned };
+                    changed = true;
+                }
+                continue;
+            }
+
+            var keys = sec.Keys.Length > 0 ? sec.Keys : DefaultColorEntryKeys;
+            // Ensure Alpha, Red, Green, Blue keys exist if an existing section only had a subset (e.g. Alpha + Red)
+            foreach (string req in (string[])["Alpha", "Red", "Green", "Blue"])
+                if (!keys.Contains(req))
+                    keys = keys.Add(req);
+
+            var existingById = sec.Entries.Where(e => targets.Contains(e.Id)).ToDictionary(e => e.Id);
+            var updatedEntries = sec.Entries.RemoveAll(e => targets.Contains(e.Id));
+            foreach (int id in targets)
+            {
+                var prev = existingById.GetValueOrDefault(id);
+                var vals = ImmutableArray.CreateBuilder<(string Key, string Value)>(keys.Length);
+                foreach (string k in keys)
+                {
+                    string prevVal = prev?.Values.FirstOrDefault(v => v.Key == k).Value ?? (k == "Light" ? "128" : "255");
+                    string val = k switch
+                    {
+                        "Alpha" => aStr,
+                        "Red" => rStr,
+                        "Green" => gStr,
+                        "Blue" => bStr,
+                        _ => prevVal,
+                    };
+                    vals.Add((k, val));
+                }
+                updatedEntries = updatedEntries.Add(new(id, vals.MoveToImmutable()));
+            }
+            list[idx] = sec with { Entries = updatedEntries, Keys = keys };
+            changed = true;
+        }
+
+        return changed ? new(raw, [.. list]) : this;
+
+        static void InsertColorSection(List<Section> sectionsList, string name)
+        {
+            int beforePicSize = sectionsList.FindIndex(s => s.Sizes);
+            var created = new Section(name, DefaultColorLayerLines, true, [], DefaultColorEntryKeys, true);
+            if (beforePicSize >= 0)
+                sectionsList.Insert(beforePicSize, created);
+            else
+                sectionsList.Add(created);
+        }
+    }
+
+    public static MapState SetPictureTint(MapState state, IReadOnlySet<int> ids, uint argb)
+    {
+        if (state.Looks is null && argb == 0xFFFFFFFFu)
+            return state;
+        var baseLooks = state.Looks ?? CreateEmpty();
+        if (!baseLooks.Understood)
+            return state;
+        var updated = baseLooks.WithTint(state.Lying, state.Objects, ids, argb);
+        return ReferenceEquals(updated, state.Looks) ? state : state with { Looks = updated };
+    }
+
     internal long Cost(PictureLooks before) => !Understood || !before.Understood ? 0
-        : sections.Zip(before.sections).Sum(s => MapEditor.Cost(s.Second.Entries, s.First.Entries));
+        : sections.Sum(s => MapEditor.Cost(before.sections.FirstOrDefault(b => b.Name == s.Name)?.Entries ?? [], s.Entries));
 
     /// <summary>Same count, kinds and picture names, so every picture still has its position.</summary>
     public static bool SamePositions(IReadOnlyList<Placed> before, IReadOnlyList<Placed> now) =>

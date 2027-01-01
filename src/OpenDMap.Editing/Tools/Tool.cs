@@ -29,10 +29,31 @@ public readonly record struct SquareRow(int Left, int Top, int Right)
 
 public readonly record struct StampShape(GroundPick Pick, int CellX, int CellY);
 
+/// <summary>
+/// Control points and sampled Catmull-Rom curve in ground pixels, with inner brush width, outer rim/shore width, active node index,
+/// and live material parameters for the world-space preview.
+/// </summary>
+public readonly record struct SplineShape(
+    ImmutableArray<(double X, double Y)> Nodes,
+    ImmutableArray<(double X, double Y)> Curve,
+    double Width,
+    double OuterWidth,
+    int ActiveNode = -1,
+    (double X, double Y)? HoverPoint = null,
+    ImmutableArray<(double X, double Y)> BankProps = default,
+    PaintSource? Material = null,
+    PaintSource? EdgeMaterial = null,
+    int Soft = 0,
+    int Strength = 100,
+    bool Erase = false,
+    bool HardEdge = true,
+    SymmetryMode Symmetry = SymmetryMode.Off);
+
 /// <param name="Hidden">Things whose ghosts are shown instead.</param>
 public sealed record ToolPreview(ImmutableArray<MapThing> Ghosts, ImmutableHashSet<int> Hidden,
     ImmutableArray<(int X, int Y)> Cells, CellRect? Area,
-    (double Left, double Top, double Right, double Bottom)? Box, BrushShape? Brush = null, StampShape? Stamp = null)
+    (double Left, double Top, double Right, double Bottom)? Box, BrushShape? Brush = null, StampShape? Stamp = null,
+    SplineShape? Spline = null)
 {
     public static readonly ToolPreview None = new([], [], [], null, null);
 }
@@ -52,6 +73,8 @@ public abstract class Tool(MapEditor editor)
     public abstract void Cancel();
     /// <summary>The mouse was lost, another tool was picked, or the map is being saved: keeps a brush stroke, cancels the rest.</summary>
     public abstract void Finish();
+    /// <summary>The mouse left the map while idle: hides hover outlines without discarding multi-click work in progress.</summary>
+    public virtual void Leave() => Finish();
     public bool Active { get; protected set; }
     public ToolPreview Preview { get; protected set; } = ToolPreview.None;
     public event Action? PreviewChanged;

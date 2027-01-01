@@ -11,6 +11,8 @@ namespace OpenDMap.App;
 internal sealed class Extras
 {
     private readonly MainWindow window;
+    private readonly List<PortalLink> worldPortals = [];
+    private (Client.GameClient? Client, ClientPortals.Data Data) cachedClientPortals;
     private SymmetryMode symmetry;
     private (int X, int Y)? jumpOrigin;
 
@@ -224,10 +226,225 @@ internal sealed class Extras
         if (await window.Dialogs.EditServerSpawns(window, dialog) is not { } updated)
             return;
 
+        if (!dialog.ImportedWorldPortals.IsEmpty)
+            MergeWorldPortals(dialog.ImportedWorldPortals);
+
         if (!updated.SequenceEqual(map.State.Spawns))
         {
             map.Editor.Apply("Update server spawns", s => s with { Spawns = updated });
             window.Hint(updated.IsEmpty ? "Cleared server spawns" : $"Saved {updated.Length} server {(updated.Length == 1 ? "spawn" : "spawns")} in project");
+        }
+        RefreshExitLabels();
+    }
+
+    public uint CurrentMapId(OpenMap map)
+    {
+        if (window.Client is { } client)
+        {
+            uint id = MinimapPlan.MapIdsFor(map.Project, client.Files).FirstOrDefault();
+            if (id != 0)
+                return id;
+        }
+        return map.Project.Info.Number ?? 1000;
+    }
+
+    public void MergeWorldPortals(IEnumerable<PortalLink> imported)
+    {
+        var byKey = worldPortals.ToDictionary(l => (l.SourceMapId, l.ExitNumber));
+        foreach (var l in imported)
+            byKey[(l.SourceMapId, l.ExitNumber)] = l;
+        worldPortals.Clear();
+        worldPortals.AddRange(byKey.Values);
+        RefreshExitLabels();
+    }
+
+    private ClientPortals.Data GetClientPortals()
+    {
+        if (window.Client is not { Files: var client })
+            return ClientPortals.Data.Empty;
+        if (ReferenceEquals(cachedClientPortals.Client, client))
+            return cachedClientPortals.Data;
+        var loaded = ClientPortals.Read(client);
+        cachedClientPortals = (client, loaded);
+        return loaded;
+    }
+
+    public void RefreshExitLabels()
+    {
+        if (window.Open is not { } map)
+            return;
+        uint mapId = CurrentMapId(map);
+        var builtIn = GetClientPortals();
+        var mapNames = new Dictionary<uint, string>();
+        if (window.Client is { } client)
+            foreach (var item in client.Maps)
+                foreach (uint num in item.Numbers)
+                    mapNames.TryAdd(num, builtIn.DisplayNames.GetValueOrDefault(num) ?? item.Name);
+        foreach (var (num, disp) in builtIn.DisplayNames)
+            mapNames.TryAdd(num, disp);
+
+        var mapExits = map.State.Exits.Select(p => p.Thing).OfType<Exit>().ToArray();
+        var targets = new Dictionary<int, string>();
+
+        string FormatDest(uint dstId, int tx, int ty)
+        {
+            string dstName = mapNames.TryGetValue(dstId, out string? nm) ? nm : dstId.ToString();
+            return $"{dstName} ({tx}, {ty})";
+        }
+
+        // 1. Built-in client MapRelationInfo.ini portals (matched by ExitNumber or proximity to placed .DMap Exit)
+        foreach (var l in builtIn.Portals.Where(p => p.SourceMapId == mapId))
+        {
+            int exitNum = MatchExitNumber(l, mapExits);
+            targets[exitNum] = FormatDest(l.TargetMapId, l.TargetX, l.TargetY);
+        }
+
+        // 2. Imported cq_passway portals
+        foreach (var l in worldPortals.Where(p => p.SourceMapId == mapId))
+            targets[l.ExitNumber] = FormatDest(l.TargetMapId, l.TargetX, l.TargetY);
+
+        // 3. Open .odmap project's explicit Passway spawns
+        foreach (var sp in map.State.Spawns.Where(s => s.Kind == ServerSpawnKind.Passway))
+            targets[sp.TypeOrLook] = FormatDest(sp.TargetMapId, sp.TargetX, sp.TargetY);
+
+        map.ExitTargets = targets.Count > 0 ? targets : null;
+        map.RefreshOverlay();
+        window.View.InvalidateVisual();
+    }
+
+    private static int MatchExitNumber(PortalLink link, IReadOnlyList<Exit> mapExits)
+    {
+        if (mapExits.Any(e => e.Number == link.ExitNumber))
+            return link.ExitNumber;
+        if (link.SourceX is { } sx && link.SourceY is { } sy)
+        {
+            var nearest = mapExits
+                .Select(e => (Exit: e, Dist: Math.Abs(e.X - sx) + Math.Abs(e.Y - sy)))
+                .Where(x => x.Dist <= 14)
+                .OrderBy(x => x.Dist)
+                .FirstOrDefault();
+            if (nearest.Exit is not null)
+                return nearest.Exit.Number;
+        }
+        return link.ExitNumber;
+    }
+
+    public async Task ActivatePortalThing(int placedId)
+    {
+        if (window.Open is not { } map)
+            return;
+        if (map.State.Find(placedId)?.Thing is ServerSpawn { Kind: ServerSpawnKind.Passway } passway)
+        {
+            await JumpToPortalTarget(new(passway.TargetMapId, passway.TargetX, passway.TargetY), $"Exit {passway.TypeOrLook}");
+            return;
+        }
+        if (map.State.Find(placedId)?.Thing is Exit exit)
+        {
+            if (map.State.Spawns.FirstOrDefault(s => s.Kind == ServerSpawnKind.Passway && s.TypeOrLook == exit.Number) is { } linked)
+            {
+                await JumpToPortalTarget(new(linked.TargetMapId, linked.TargetX, linked.TargetY), $"Exit {exit.Number}");
+                return;
+            }
+            uint curId = CurrentMapId(map);
+            if (worldPortals.FirstOrDefault(l => l.SourceMapId == curId && l.ExitNumber == exit.Number) is { } worldLink)
+            {
+                await JumpToPortalTarget(new(worldLink.TargetMapId, worldLink.TargetX, worldLink.TargetY), $"Exit {exit.Number}");
+                return;
+            }
+            var builtIn = GetClientPortals();
+            var mapExits = map.State.Exits.Select(p => p.Thing).OfType<Exit>().ToArray();
+            var relMatch = builtIn.Portals.FirstOrDefault(l => l.SourceMapId == curId && MatchExitNumber(l, mapExits) == exit.Number);
+            if (relMatch is not null)
+            {
+                await JumpToPortalTarget(new(relMatch.TargetMapId, relMatch.TargetX, relMatch.TargetY), $"Exit {exit.Number}");
+                return;
+            }
+            // Unlinked exit: open the Portal Graph so the user can wire its destination or import cq_passway.sql
+            await OpenPortalGraph();
+        }
+    }
+
+    public async Task OpenPortalGraph()
+    {
+        if (window.Open is not { } map || window.Client is not { } client)
+            return;
+
+        uint mapId = CurrentMapId(map);
+        var builtIn = GetClientPortals();
+        var clientMapInfos = client.Maps
+            .SelectMany(m => m.Numbers.Select(n => new PortalMapInfo(
+                n,
+                m.Name,
+                builtIn.DisplayNames.GetValueOrDefault(n) ?? m.Name,
+                m.File)))
+            .Concat(builtIn.DisplayNames.Select(kv => new PortalMapInfo(kv.Key, "", kv.Value, "")))
+            .GroupBy(m => m.MapId)
+            .Select(g => g.First())
+            .OrderBy(m => m.MapId)
+            .ToArray();
+
+        var dialog = new PortalGraphDialog(
+            map.State,
+            mapId,
+            map.Project.Info.Name,
+            clientMapInfos,
+            builtIn.Portals,
+            worldPortals,
+            client.Files,
+            map.Thumbnails);
+        if (await window.Dialogs.ShowPortalGraph(window, dialog) is not { } result)
+            return;
+
+        MergeWorldPortals(result.ImportedWorldPortals);
+
+        if (!result.UpdatedOpenMapSpawns.SequenceEqual(map.State.Spawns))
+        {
+            map.Editor.Apply("Update portal links", s => s with { Spawns = result.UpdatedOpenMapSpawns });
+            RefreshExitLabels();
+        }
+
+        if (result.JumpTo is { } jump)
+            await JumpToPortalTarget(jump);
+    }
+
+    public async Task JumpToPortalTarget(PortalJumpTarget target, string? viaLabel = null)
+    {
+        if (window.Client is not { } client)
+            return;
+
+        if (window.Open is { } current && CurrentMapId(current) == target.MapId)
+        {
+            if (target.CellX is { } cx && target.CellY is { } cy)
+                window.View.LookAtCell(
+                    Math.Clamp(cx, 0, current.State.Cells.Width - 1),
+                    Math.Clamp(cy, 0, current.State.Cells.Height - 1));
+            return;
+        }
+
+        var item = client.Maps.FirstOrDefault(m => m.Numbers.Contains(target.MapId));
+        if (item is null)
+        {
+            window.Hint($"Map #{target.MapId} is not listed in this client's GameMap table");
+            return;
+        }
+
+        if (!await window.Projects.OpenClientMap(item))
+            return;
+        if (window.Open is { } opened && opened.Item == item)
+        {
+            if (target.CellX is { } cx && target.CellY is { } cy)
+            {
+                int clampedX = Math.Clamp(cx, 0, opened.State.Cells.Width - 1);
+                int clampedY = Math.Clamp(cy, 0, opened.State.Cells.Height - 1);
+                window.View.LookAtCell(clampedX, clampedY);
+                window.Hint(viaLabel is not null
+                    ? $"{viaLabel} → {item.Name} ({clampedX}, {clampedY})"
+                    : $"Opened {item.Name} at ({clampedX}, {clampedY})");
+            }
+            else
+            {
+                window.Hint($"Opened {item.Name} (#{target.MapId})");
+            }
         }
     }
 

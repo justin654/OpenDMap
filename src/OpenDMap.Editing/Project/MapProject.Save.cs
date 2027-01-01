@@ -34,7 +34,7 @@ public sealed partial class MapProject
         var file = ProjectFile.Unpack(data, name, stop);
         var state = StateOf(file.Map, file.OtherData, name,
             sortsLying) with { Files = file.Files.Where(f => ProjectFile.IsGround(f.Key, file.Info)).ToImmutableDictionary(),
-            Paint = file.Paint, Own = file.Own, Spawns = file.Spawns };
+            Paint = file.Paint, Own = file.Own, Spawns = file.Spawns, AmbientLight = file.AmbientLight };
         if (state.Paint is { } paint && GameText.PathKey(paint.Under.Path) != GameText.PathKey(state.Ground.Value))
             throw new GameFileException($"{name} can't be opened: its paint belongs to another ground.");
         if (file.Flooded is { } bits)
@@ -96,7 +96,7 @@ public sealed partial class MapProject
         var ours = needed.RemoveRange(state.Files.Keys.Select(GameText.PathKey));
         var file = new ProjectFile(Info, map, state.OtherData(null), original, originalOtherData, ours.AddRange(state.Files))
         {
-            Paint = paint, Own = state.Own, Spawns = state.Spawns,
+            Paint = paint, Own = state.Own, Spawns = state.Spawns, AmbientLight = state.AmbientLight,
             Flooded = paint?.Water is not null && state.Flooded is { } flooded ? WaterCells.Pack(flooded) : null,
             UnknownEntries = unknownEntries, UnknownFields = unknownFields,
         };
@@ -110,6 +110,7 @@ public sealed partial class MapProject
                 || !PaintFile.Same(again.Paint, paint) || !Same(again.Flooded, file.Flooded)
                 || !again.Own.SequenceEqual(file.Own, SameThing)
                 || !again.Spawns.SequenceEqual(file.Spawns)
+                || (again.AmbientLight & 0xFFFFFFu) != (file.AmbientLight & 0xFFFFFFu)
                 || !Same(MapBytes(MapState.From(DMapFile.Read(map))), map))
                 throw new InvalidOperationException("it would not come back the same, which is a mistake in OpenDMap");
         }

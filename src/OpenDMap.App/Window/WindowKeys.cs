@@ -129,6 +129,10 @@ internal sealed class WindowKeys
         }
         if (e.Key == Key.Enter && map.Tools is { Kind: ToolKind.Place, Place.HasPathInProgress: true })
             return map.Tools.Place.FinishPath();
+        if (e.Key == Key.Enter && map.Tools is { Kind: ToolKind.Paint, Paint.HasSplineInProgress: true })
+            return map.Tools.Paint.CommitSpline(closed: keys.HasFlag(KeyModifiers.Shift));
+        if (e.Key is Key.Back or Key.Delete && map.Tools is { Kind: ToolKind.Paint, Paint.HasSplineInProgress: true })
+            return map.Tools.Paint.RemoveLastSplineNode();
         if (e.Key != Key.Space || e.Source is Button or TabItem)
             return false;
         return window.View.SpaceHeld = true;
@@ -176,6 +180,8 @@ internal sealed class WindowKeys
             tools.Place.CancelPath();
         else if (tools?.Kind == ToolKind.Place)
             window.ToolChoice.Choose(ToolKind.Select);
+        else if (tools is { Kind: ToolKind.Paint, Paint.HasSplineInProgress: true })
+            tools.Paint.ClearSpline();
         else if (tools is { Kind: ToolKind.Paint, Paint: { Shape: PaintShape.Stamp, Pick: not null } stamp })
             stamp.Cancel();
         else if (window.Open is { } map)

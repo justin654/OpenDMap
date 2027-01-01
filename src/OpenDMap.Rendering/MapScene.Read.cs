@@ -117,8 +117,9 @@ public sealed partial class MapScene
             if (Picture(cover.Ani.Value, cover.Key.Value, cover.X, cover.Y) is var (frames, size))
             {
                 var place = State.Places.Place(cover, size);
+                uint tint = State.Looks?.TintOf(id, cover.OnGround) ?? 0xFFFFFFFFu;
                 sprites.Add(new(id, frames, cover.FrameInterval, new(place.Left, place.Top, place.Right, place.Bottom),
-                    MapGeometry.Feet(cover)));
+                    MapGeometry.Feet(cover), tint));
             }
         }
         else if (thing is SceneObject scene)

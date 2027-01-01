@@ -58,6 +58,7 @@ public sealed class OpenMap : IDisposable
     public bool Moves { get; private set; }
     public SymmetryMode Symmetry { get; set; }
     public JumpReachResult? JumpReach { get; set; }
+    public IReadOnlyDictionary<int, string>? ExitTargets { get; set; }
 
     /// <summary>There is a new <see cref="Frame"/>.</summary>
     public event Action? FrameChanged;
@@ -150,7 +151,7 @@ public sealed class OpenMap : IDisposable
     {
         // the frame around a selected thing would only be in the way of painting
         frame = maker.Make(State, Tools.Kind >= ToolKind.Paint ? [] : Editor.Selection, Tools.Preview)
-            with { Symmetry = Symmetry, JumpReach = JumpReach };
+            with { Symmetry = Symmetry, JumpReach = JumpReach, ExitTargets = ExitTargets };
         Moves = AnyMoves(Scene) || (!frame.Actors.IsDefaultOrEmpty && frame.Actors.Any(a => a.Model.TotalFrames > 1));
         Hits.Frame = frame;
         Hits.State = State;
@@ -186,7 +187,8 @@ public sealed class OpenMap : IDisposable
         new(scene, scene.State.Cells, scene.State.Exits, paint, [], ToolPreview.None, [],
             Spawns: scene.State.PlacedSpawns,
             Actors: scene.ActorsFor(scene.State.PlacedSpawns),
-            SpawnSprites: scene.TerrainSpawnSpritesFor(scene.State.PlacedSpawns));
+            SpawnSprites: scene.TerrainSpawnSpritesFor(scene.State.PlacedSpawns),
+            AmbientLight: scene.State.AmbientLight);
 
     /// <summary>For the drawing thread. Gives true if it should be called again soon, since not all is drawn yet.</summary>
     public bool Draw(SKCanvas canvas, MapWindow window, MapLayers layers, ImmutableHashSet<int> hidden, long time)

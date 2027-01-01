@@ -118,11 +118,16 @@ internal static class McpToolCatalog
                 ("soft", Int("Soft edge feathering percent (0..100, default 55). When edgeTexture is set, blends inner material into the rim.")),
                 ("strength", Int("Opacity/strength percent (1..100, default 100).")),
                 ("squares", Bool("Snap to crisp 16px ground squares without feathering (default false).")),
+                ("fine", Bool("On blended .pux grounds, paint pixels so soft and strength apply, instead of whole cell corners (default true).")),
                 ("edgeTexture", Str("Optional outer border/rim texture name or sampled .dds path (e.g. 'canyon/canyon 01', 'desert/sand 10000') so islands/paths have a solid material rim instead of fading out.")),
                 ("edgeSize", Int("Outer border/rim thickness in cells around the brush (1..15, default 2).")),
                 ("cliffStyle", EnumStr("2.5D vertical world-cliff silhouette and rock relief shader over empty sky (default 'Rocky').", "Rocky", "Spire", "Mesa", "Podium", "Flat")),
                 ("hardEdge", Bool("Crisp non-faded outer cliff against empty sky while blending naturally into existing land (default true when edgeTexture is set).")),
                 ("organicEdge", Bool("World-space rocky/natural coastline irregularity so edges don't look like geometric ovals (default true when edgeTexture is set).")),
+                ("spline", Bool("If true, fits a smooth centripetal Catmull-Rom curve through 'points' for natural winding roads or mountain trails (default false).")),
+                ("closedSpline", Bool("If true with spline=true, closes the curve into a smooth continuous loop (default false).")),
+                ("bankPropSeed", Str("Optional library prop seed name (e.g. 'tree12', 'flower39', 'nin-rock54') to scatter along both left and right road shoulders.")),
+                ("bankSpacing", Int("Cell spacing between roadside props when bankPropSeed is set (2..24, default 4).")),
                 ("erase", Bool("If true, soft-erases painted ground back to the original ground.")),
                 ("symmetry", SymmetrySchema())),
             IsWriteTool: true),
@@ -142,6 +147,10 @@ internal static class McpToolCatalog
                 ("cliffStyle", EnumStr("2.5D vertical world-cliff silhouette if water bank meets empty sky (default 'Rocky').", "Rocky", "Spire", "Mesa", "Podium", "Flat")),
                 ("hardEdge", Bool("Crisp outer bank against empty sky while blending softly into surrounding land (default true when edgeTexture is set).")),
                 ("organicEdge", Bool("Natural coastline coves/ripples instead of a geometric oval (default true when edgeTexture is set).")),
+                ("spline", Bool("If true, fits a smooth centripetal Catmull-Rom curve through 'points' for natural winding rivers or creeks (default false).")),
+                ("closedSpline", Bool("If true with spline=true, closes the curve into a smooth continuous moat or ring lake (default false).")),
+                ("bankPropSeed", Str("Optional library prop seed name (e.g. 'tree12', 'flower39', 'nin-rock54') to scatter along both riverbanks.")),
+                ("bankSpacing", Int("Cell spacing between riverbank props when bankPropSeed is set (2..24, default 4).")),
                 ("erase", Bool("If true, soft-erases painted water back to dry land.")),
                 ("symmetry", SymmetrySchema())),
             IsWriteTool: true),
@@ -186,9 +195,9 @@ internal static class McpToolCatalog
             IsWriteTool: true),
 
         new("modify_objects",
-            "Moves, deletes, transforms (flipHorizontal, flipVertical, rotateDegrees, scale — rotates 8-way facing on 3D NPCs), or compiles selected objects into a walkable .scene.",
+            "Moves, deletes, transforms (flipHorizontal, flipVertical, rotateDegrees, scale — rotates 8-way facing on 3D NPCs), sets .OtherData per-sprite ARGB tint/opacity (SetTint), sets map-wide cq_map ambient lighting (SetAmbientLight), or compiles selected objects into a walkable .scene.",
             WithReq(Obj(
-                ("action", EnumStr("Operation to perform.", "Delete", "Move", "Transform", "MakeScene")),
+                ("action", EnumStr("Operation to perform.", "Delete", "Move", "Transform", "MakeScene", "SetTint", "SetAmbientLight")),
                 ("ids", ArrInt("Explicit placed object IDs (from inspect_area or place_objects). Note: IDs renumber when reopening a .odmap/.DMap file.")),
                 ("inRect", RectSchema("Alternative cell rectangle selecting matching objects inside { left, top, right, bottom }.")),
                 ("nameFilter", Str("Optional case-insensitive substring filter on object key/file/effect/NPC name (e.g. 'Storekeeper', 'c-city20', 'tree'). Can be used alone or combined with ids/inRect.")),
@@ -198,7 +207,8 @@ internal static class McpToolCatalog
                 ("flipHorizontal", Bool("For Transform: mirror horizontally (bakes deduplicated odm-* client sprite).")),
                 ("flipVertical", Bool("For Transform: mirror vertically.")),
                 ("rotateDegrees", Num("For Transform: rotation angle in degrees (-180..180).")),
-                ("scale", Num("For Transform: scale factor (0.25..3.0, default 1.0)."))), "action"),
+                ("scale", Num("For Transform: scale factor (0.25..3.0, default 1.0).")),
+                ("tintHex", Str("For SetTint ('#AARRGGBB' or '#RRGGBB', e.g. '#B4FFFFFF' for 70% alpha or '#FFFFFFFF' to clear) or SetAmbientLight ('#RRGGBB', e.g. '#5872A8' Moonlight Night or '#FFFFFF' Daylight)."))), "action"),
             IsWriteTool: true),
 
         new("build_autotile",
@@ -235,11 +245,12 @@ internal static class McpToolCatalog
                 ("jumpStartY", Int("Optional walkable start cell Y for 16-cell jump analysis.")))),
 
         new("manage_server_spawns",
-            "Lists, adds, removes, or clears server-side NPCs (cq_npc), Monster Generator zones (cq_generator), Portal Passways (cq_passway), and Revive points, and generates ready-to-run MySQL SQL, JSON, or CSV.",
+            "Lists, adds, removes, clears, imports (from MySQL cq_npc / cq_generator / cq_passway SQL, CSV, or JSON), or inspects portal graph links for server-side NPCs, Monster Generators, Portal Passways, and Revive points.",
             WithReq(Obj(
-                ("action", EnumStr("Operation to run ('List' is read-only; Add/Remove/Clear require edit permission).", "List", "Add", "Remove", "Clear")),
+                ("action", EnumStr("Operation to run ('List' and 'PortalGraph' are read-only; Add/Remove/Clear/Import require edit permission).", "List", "Add", "Remove", "Clear", "Import", "PortalGraph")),
                 ("format", EnumStr("Export output text format to include in the response.", "Sql", "Json", "Csv")),
                 ("removeName", Str("For Remove: spawn name to remove.")),
+                ("importText", Str("For Import or PortalGraph: raw MySQL INSERT INTO cq_passway / cq_npc / cq_generator SQL, CSV, or JSON text.")),
                 ("spawns", new JsonObject
                 {
                     ["type"] = "array",
@@ -362,7 +373,9 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             return McpToolResult.Fail($"Unknown tool '{name}'. Call tools/list for available tools.");
 
         bool mutatingSpawn = name.Equals("manage_server_spawns", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(GetStr(args, "action") ?? "List", "List", StringComparison.OrdinalIgnoreCase);
+            && GetStr(args, "action") is { } actName
+            && !actName.Equals("List", StringComparison.OrdinalIgnoreCase)
+            && !actName.Equals("PortalGraph", StringComparison.OrdinalIgnoreCase);
 
         if ((def.IsWriteTool || mutatingSpawn) && !target.AllowEdits)
             return McpToolResult.Fail(
@@ -636,17 +649,17 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         var objs = state.Lying.Concat(state.Objects)
             .Where(p => InArea(p.Thing))
             .Take(200)
-            .Select(p => DescribePlaced(state.Places, p))
+            .Select(p => DescribePlaced(state, p))
             .ToArray();
 
         var exits = state.Exits
             .Where(p => InArea(p.Thing))
-            .Select(p => DescribePlaced(state.Places, p))
+            .Select(p => DescribePlaced(state, p))
             .ToArray();
 
         var placedSpawns = state.PlacedSpawns
             .Where(p => InArea(p.Thing))
-            .Select(p => DescribePlaced(state.Places, p))
+            .Select(p => DescribePlaced(state, p))
             .ToArray();
 
         var (_, _, texLib, _) = await target.GetClientContextAsync(stop);
@@ -735,10 +748,19 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
 
     private async Task<McpToolResult> PaintGroundAsync(JsonObject args, CancellationToken stop)
     {
-        var (client, _, textures, _) = await target.GetClientContextAsync(stop);
+        var (_, lib, textures, _) = await target.GetClientContextAsync(stop);
         var snap = await target.GetMapAsync(stop);
-        var files = (GameFiles?)snap?.Files ?? client?.Files;
+        var files = (GameFiles?)snap?.Files;
+        if (files is null)
+        {
+            var (client, _, _, _) = await target.GetClientContextAsync(stop);
+            files = client?.Files;
+        }
         bool erase = GetBool(args, "erase") ?? false;
+        bool useSpline = GetBool(args, "spline") ?? false;
+        bool closedSpline = GetBool(args, "closedSpline") ?? false;
+        var bankPool = ResolveBankPropPool(lib, snap, GetStr(args, "bankPropSeed"));
+        int bankSpacing = Math.Clamp(GetInt(args, "bankSpacing") ?? 4, 2, 24);
         string texName = GetStr(args, "textureName") ?? "";
         PaintSource? source = null;
 
@@ -763,6 +785,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         int soft = Math.Clamp(GetInt(args, "soft") ?? 55, 0, 100);
         int strength = Math.Clamp(GetInt(args, "strength") ?? 100, 1, 100);
         bool squares = GetBool(args, "squares") ?? false;
+        bool fine = GetBool(args, "fine") ?? true;
         int edgeSize = Math.Clamp(GetInt(args, "edgeSize") ?? 2, 1, PaintTool.MaxEdgeSize);
         bool hardEdge = GetBool(args, "hardEdge") ?? (edgeSource is not null);
         bool organicEdge = GetBool(args, "organicEdge") ?? (edgeSource is not null);
@@ -793,16 +816,21 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                 Soft = !erase && edgeSource is null && hardEdge ? 0 : soft,
                 Strength = strength,
                 Squares = squares,
+                Fine = fine,
                 Erase = erase,
                 Symmetry = sym,
+                SplineProps = bankPool.Length > 0,
+                SplinePropSpacing = bankSpacing,
+                SplinePropPool = () => bankPool,
             };
-            StrokeCellsWithPaintTool(tool, editor.State.Places, pathCells);
+            StrokeCellsWithPaintTool(tool, editor.State.Places, pathCells, useSpline, closedSpline);
         }, stop);
 
         return McpToolResult.Json(new
         {
             painted = !erase,
             erased = erase,
+            spline = useSpline,
             texture = erase ? null : texName,
             edgeTexture = edgeName,
             edgeSize = edgeSource is not null ? edgeSize : (int?)null,
@@ -814,10 +842,14 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
 
     private async Task<McpToolResult> PaintWaterAsync(JsonObject args, CancellationToken stop)
     {
-        var (client, _, textures, _) = await target.GetClientContextAsync(stop);
+        var (client, lib, textures, _) = await target.GetClientContextAsync(stop);
         var snap = await target.GetMapAsync(stop);
         var files = (GameFiles?)snap?.Files ?? client?.Files;
         bool erase = GetBool(args, "erase") ?? false;
+        bool useSpline = GetBool(args, "spline") ?? false;
+        bool closedSpline = GetBool(args, "closedSpline") ?? false;
+        var bankPool = ResolveBankPropPool(lib, snap, GetStr(args, "bankPropSeed"));
+        int bankSpacing = Math.Clamp(GetInt(args, "bankSpacing") ?? 4, 2, 24);
         int size = Math.Clamp(GetInt(args, "size") ?? 5, 1, 50);
         int soft = Math.Clamp(GetInt(args, "soft") ?? 65, 0, 100);
         int strength = Math.Clamp(GetInt(args, "strength") ?? 100, 1, 100);
@@ -868,13 +900,17 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                 Blocks = blocks,
                 Erase = erase,
                 Symmetry = sym,
+                SplineProps = bankPool.Length > 0,
+                SplinePropSpacing = bankSpacing,
+                SplinePropPool = () => bankPool,
             };
-            StrokeCellsWithPaintTool(tool, editor.State.Places, pathCells);
+            StrokeCellsWithPaintTool(tool, editor.State.Places, pathCells, useSpline, closedSpline);
         }, stop);
 
         return McpToolResult.Json(new
         {
             action = erase ? "erased_water" : "painted_water",
+            spline = useSpline,
             shoreTexture = edgeName,
             shoreSize = edgeSource is not null ? edgeSize : (int?)null,
             cliffStyle = cliffStyle.ToString(),
@@ -1089,9 +1125,30 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             return McpToolResult.Fail("No map is open. Call open_map first.");
 
         var state = snap.Project.Editor.State;
+        if (action.Equals("SetAmbientLight", StringComparison.OrdinalIgnoreCase))
+        {
+            string rawHex = GetStr(args, "tintHex") ?? "#FFFFFF";
+            if (!PropertyPanel.TryParseColorHex(rawHex, allowAlpha: true, out uint parsedAmbient))
+                return McpToolResult.Fail("Invalid tintHex for SetAmbientLight; expected '#RRGGBB' (e.g. '#5872A8' or '#FFFFFF').");
+            uint ambient = 0xFF000000u | (parsedAmbient & 0xFFFFFFu);
+            await target.ApplyEditAsync("Ambient light",
+                s => s.Project.Editor.State with { AmbientLight = ambient }, null, null, stop);
+            return McpToolResult.Json(new { ambientLight = $"#{ambient & 0xFFFFFFu:X6}" });
+        }
+
         var targetIds = ResolveTargetObjectIds(args, state);
         if (targetIds.IsEmpty)
             return McpToolResult.Fail("No matching objects found for the given 'ids' or 'inRect'.");
+
+        if (action.Equals("SetTint", StringComparison.OrdinalIgnoreCase))
+        {
+            string rawHex = GetStr(args, "tintHex") ?? "#FFFFFFFF";
+            if (!PropertyPanel.TryParseColorHex(rawHex, allowAlpha: true, out uint tintArgb))
+                return McpToolResult.Fail("Invalid tintHex for SetTint; expected '#AARRGGBB' or '#RRGGBB' (e.g. '#B4FFFFFF').");
+            await target.ApplyEditAsync($"Tint {targetIds.Count} pictures",
+                s => PictureLooks.SetPictureTint(s.Project.Editor.State, targetIds, tintArgb), null, [.. targetIds], stop);
+            return McpToolResult.Json(new { tinted = targetIds.Count, tintHex = $"#{tintArgb:X8}" });
+        }
 
         if (action.Equals("Delete", StringComparison.OrdinalIgnoreCase))
         {
@@ -1157,7 +1214,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             });
         }
 
-        return McpToolResult.Fail($"Unknown action '{action}'. Expected Delete, Move, Transform, or MakeScene.");
+        return McpToolResult.Fail($"Unknown action '{action}'. Expected Delete, Move, Transform, MakeScene, SetTint, or SetAmbientLight.");
     }
 
     private async Task<McpToolResult> BuildAutotileAsync(JsonObject args, CancellationToken stop)
@@ -1366,7 +1423,86 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         var fmt = TryEnum<ServerExportFormat>(GetStr(args, "format")) ?? ServerExportFormat.Sql;
         var current = snap.Project.Editor.State.Spawns.ToList();
 
-        if (action.Equals("Clear", StringComparison.OrdinalIgnoreCase))
+        uint mapId = client is not null ? MinimapPlan.MapIdsFor(snap.Project, client.Files).FirstOrDefault() : 0;
+        if (mapId == 0)
+            mapId = snap.Project.Info.Number ?? 1000;
+
+        if (action.Equals("PortalGraph", StringComparison.OrdinalIgnoreCase))
+        {
+            var builtIn = client is not null ? ClientPortals.Read(client.Files) : ClientPortals.Data.Empty;
+            var worldLinks = builtIn.Portals.ToList();
+            if (GetStr(args, "importText") is { Length: > 0 } rawPortalSql)
+            {
+                foreach (var imp in ServerImporter.ParsePortals(rawPortalSql, mapId))
+                {
+                    worldLinks.RemoveAll(l => l.SourceMapId == imp.SourceMapId && l.ExitNumber == imp.ExitNumber);
+                    worldLinks.Add(imp);
+                }
+            }
+            foreach (var sp in current.Where(s => s.Kind == ServerSpawnKind.Passway))
+            {
+                worldLinks.RemoveAll(l => l.SourceMapId == mapId && l.ExitNumber == sp.TypeOrLook);
+                worldLinks.Add(new(mapId, sp.TypeOrLook, sp.TargetMapId, sp.TargetX, sp.TargetY, sp.Name));
+            }
+            var mapLookup = new Dictionary<uint, string>();
+            if (client is not null)
+                foreach (var m in client.Maps)
+                    foreach (uint n in m.Numbers)
+                        mapLookup.TryAdd(n, builtIn.DisplayNames.GetValueOrDefault(n) ?? m.Name);
+            foreach (var (n, disp) in builtIn.DisplayNames)
+                mapLookup.TryAdd(n, disp);
+            var mapExits = snap.Project.Editor.State.Exits.Select(p => p.Thing).OfType<Exit>()
+                .Select(e => new
+                {
+                    number = e.Number,
+                    x = e.X,
+                    y = e.Y,
+                    linked = worldLinks.FirstOrDefault(l => l.SourceMapId == mapId && l.ExitNumber == e.Number) is { } lk
+                        ? new { targetMapId = lk.TargetMapId, targetMapName = mapLookup.GetValueOrDefault(lk.TargetMapId), targetX = lk.TargetX, targetY = lk.TargetY }
+                        : null,
+                }).ToArray();
+            return McpToolResult.Json(new
+            {
+                mapId,
+                mapName = snap.Project.Info.Name,
+                exitsOnMap = mapExits,
+                portalLinksCount = worldLinks.Count,
+                portalLinks = worldLinks.Take(250).Select(l => new
+                {
+                    sourceMapId = l.SourceMapId,
+                    sourceMapName = mapLookup.GetValueOrDefault(l.SourceMapId),
+                    exitNumber = l.ExitNumber,
+                    targetMapId = l.TargetMapId,
+                    targetMapName = mapLookup.GetValueOrDefault(l.TargetMapId),
+                    targetX = l.TargetX,
+                    targetY = l.TargetY,
+                }).ToArray(),
+            });
+        }
+
+        if (action.Equals("Import", StringComparison.OrdinalIgnoreCase))
+        {
+            string rawText = GetStr(args, "importText") ?? "";
+            var imported = ServerImporter.ParseSpawnsForMap(rawText, mapId);
+            if (!imported.IsEmpty)
+            {
+                var exitCoords = snap.Project.Editor.State.Exits.Select(p => p.Thing).OfType<Exit>()
+                    .GroupBy(e => e.Number).ToDictionary(g => g.Key, g => (g.First().X, g.First().Y));
+                foreach (var sp in imported)
+                {
+                    var adj = sp.Kind == ServerSpawnKind.Passway && exitCoords.TryGetValue(sp.TypeOrLook, out var pos)
+                        ? sp with { X = pos.X, Y = pos.Y }
+                        : sp;
+                    if (adj.Kind == ServerSpawnKind.Passway)
+                        current.RemoveAll(existing => existing.Kind == ServerSpawnKind.Passway && existing.TypeOrLook == adj.TypeOrLook);
+                    current.Add(adj);
+                }
+                ImmutableArray<ServerSpawn> updated = [.. current];
+                await target.ApplyEditAsync($"Import {imported.Length} server spawns",
+                    s => s.Project.Editor.State with { Spawns = updated }, null, null, stop);
+            }
+        }
+        else if (action.Equals("Clear", StringComparison.OrdinalIgnoreCase))
         {
             current.Clear();
             await target.ApplyEditAsync("Clear server spawns", s => s.Project.Editor.State with { Spawns = [] }, null, null, stop);
@@ -1409,11 +1545,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
                 s => s.Project.Editor.State with { Spawns = updated }, null, null, stop);
         }
 
-        uint mapId = client is not null ? MinimapPlan.MapIdsFor(snap.Project, client.Files).FirstOrDefault() : 0;
-        if (mapId == 0)
-            mapId = snap.Project.Info.Number ?? 1000;
-
-        string exported = ServerExporter.Format(current, mapId, snap.Project.Info.Name, fmt);
+        string exported = ServerExporter.Format(current, mapId, snap.Project.Info.Name, fmt, snap.Project.Editor.State.AmbientLight);
         return McpToolResult.Json(new
         {
             mapId,
@@ -1450,7 +1582,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         {
             uint mapId = client is not null ? MinimapPlan.MapIdsFor(snap.Project, client.Files).FirstOrDefault() : 0;
             if (mapId == 0) mapId = snap.Project.Info.Number ?? 1000;
-            string sql = ServerExporter.Format(state.Spawns, mapId, snap.Project.Info.Name, ServerExportFormat.Sql);
+            string sql = ServerExporter.Format(state.Spawns, mapId, snap.Project.Info.Name, ServerExportFormat.Sql, state.AmbientLight);
             UserFiles.SaveAtomic(sqlPath, Encoding.UTF8.GetBytes(sql));
             written.Add(Path.GetFullPath(sqlPath));
         }
@@ -1497,6 +1629,7 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
             serverSpawns = st.Spawns.Length,
             hasPaintedGround = st.Paint is not null,
             hasPaintedWater = st.Paint?.Water is not null,
+            ambientLight = $"#{st.AmbientLight & 0xFFFFFFu:X6}",
             unsaved = snap.Project.Editor.Unsaved,
             undoStep = snap.Project.Editor.UndoName,
         };
@@ -1513,12 +1646,25 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         _ => (0, 0),
     };
 
-    private static object DescribePlaced(MapGeometry places, Placed p)
+    private static object DescribePlaced(MapState state, Placed p)
     {
+        var places = state.Places;
         switch (p.Thing)
         {
             case CoverObject c:
-                return new { id = p.Id, kind = c.OnGround ? "LyingPicture" : "Picture", ani = c.Ani.Value, key = c.Key.Value, x = c.X, y = c.Y, baseW = c.BaseWidth, baseH = c.BaseHeight };
+                uint tint = state.Looks?.TintOf(p.Id, c.OnGround) ?? 0xFFFFFFFFu;
+                return new
+                {
+                    id = p.Id,
+                    kind = c.OnGround ? "LyingPicture" : "Picture",
+                    ani = c.Ani.Value,
+                    key = c.Key.Value,
+                    x = c.X,
+                    y = c.Y,
+                    baseW = c.BaseWidth,
+                    baseH = c.BaseHeight,
+                    tint = tint == 0xFFFFFFFFu ? null : $"#{tint:X8}",
+                };
             case SceneObject s:
                 return new { id = p.Id, kind = "Scene", file = s.File.Value, x = s.X, y = s.Y };
             case EffectObject e:
@@ -1651,8 +1797,35 @@ internal sealed class McpToolExecutor(IMcpTarget target) : IMcpExecutor
         };
     }
 
-    private static void StrokeCellsWithPaintTool(PaintTool tool, MapGeometry places, List<(int X, int Y)> cells)
+    private static MapObject[] ResolveBankPropPool(Library? lib, McpMapSnapshot? snap, string? seedName)
     {
+        if (lib is null || snap is null || string.IsNullOrWhiteSpace(seedName))
+            return [];
+        var seed = lib.Find(seedName)
+            .FirstOrDefault(i => i.Name.Equals(seedName, StringComparison.OrdinalIgnoreCase))
+            ?? lib.Find(seedName).FirstOrDefault();
+        if (seed is null)
+            return [];
+        var family = AutoKitFinder.FindScatterFamily(seed, lib, snap.Project.Editor.State, snap.Files);
+        return [.. family.Select(i => i.Example).OfType<MapObject>().Distinct()];
+    }
+
+    private static void StrokeCellsWithPaintTool(PaintTool tool, MapGeometry places, List<(int X, int Y)> cells,
+        bool spline = false, bool closedSpline = false)
+    {
+        if (spline && cells.Count >= 2)
+        {
+            tool.Shape = PaintShape.Spline;
+            foreach (var (cx, cy) in cells)
+            {
+                var pt = places.CellMiddle(cx, cy);
+                var tp = new ToolPoint(pt.X, pt.Y, false, false, false, false);
+                tool.Down(tp);
+                tool.Up(tp);
+            }
+            tool.CommitSpline(closed: closedSpline);
+            return;
+        }
         var p0 = places.CellMiddle(cells[0].X, cells[0].Y);
         tool.Down(new(p0.X, p0.Y, false, false, false, false));
         for (int i = 1; i < cells.Count; i++)

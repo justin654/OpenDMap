@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -28,6 +30,7 @@ public sealed class PropertyPanel : UserControl
     /// <summary>What the rows were made for.</summary>
     private (ImmutableHashSet<int>? Selection, MapState? State) seen;
     private Placed[] shown = [];
+    private Action? resetTint;
 
     public PropertyPanel()
     {
@@ -85,7 +88,8 @@ public sealed class PropertyPanel : UserControl
         // skip edits of cells and paint: looking for the things takes a while on a full map
         if (ReferenceEquals(seen.Selection, selection) && seen.State is { } old && old.Exits == state.Exits
             && old.PlacedSpawns == state.PlacedSpawns && old.Lying == state.Lying
-            && old.Objects == state.Objects && old.Layers == state.Layers && old.Paint is null == state.Paint is null)
+            && old.Objects == state.Objects && old.Layers == state.Layers && old.Paint is null == state.Paint is null
+            && old.AmbientLight == state.AmbientLight && ReferenceEquals(old.Looks, state.Looks))
             return;
         seen = (selection, state);
         Placed[] chosen = [.. map.Tools.Selected()];
@@ -95,6 +99,7 @@ public sealed class PropertyPanel : UserControl
             foreach (var line in lines)
                 if (!line.Boxes.Any(b => b.IsFocused))
                     Reset(line);
+            resetTint?.Invoke();
         }
         else
             Fill(chosen);
@@ -103,6 +108,7 @@ public sealed class PropertyPanel : UserControl
     private void Fill(Placed[] chosen)
     {
         shown = []; // a field that loses the focus now must not change anything
+        resetTint = null;
         lines.Clear();
         rows.Children.Clear();
         if (map is null)
@@ -127,6 +133,8 @@ public sealed class PropertyPanel : UserControl
         if (chosen.Select(p => (p.Thing.GetType(), (p.Thing as EffectObject)?.Turn is null, (p.Thing as ServerSpawn)?.Kind)).Distinct().Count() == 1)
             foreach (var field in PropertyFields.Of(chosen[0].Thing, map.State.Places).Where(f => chosen.Length == 1 || !f.IsPlace))
                 Add(field);
+        if (chosen.All(p => p.Thing is CoverObject))
+            AddPictureTintRow(map, chosen);
     }
 
     private void AboutMap(OpenMap open)
@@ -139,6 +147,7 @@ public sealed class PropertyPanel : UserControl
         About("Ground", scene.Ground is null ? "none" : state.Paint is not null || scene.Ground is PaintedGround ? "painted"
             : $"{scene.PieceSize}-pixel pieces");
         About("File format", $"{state.Version}");
+        AddAmbientLightRow(open);
 
         void About(string name, string text)
         {
@@ -146,6 +155,250 @@ public sealed class PropertyPanel : UserControl
                 TextTrimming = TextTrimming.CharacterEllipsis };
             rows.Children.Add(RowOf(name, [value]));
         }
+    }
+
+    private static readonly (string Name, uint Rgb)[] AmbientPresets =
+    [
+        ("Daylight", 0xFFFFFF),
+        ("Moonlight Night", 0x5872A8),
+        ("Sunset / Dusk", 0xFFA870),
+        ("Dungeon Crimson", 0xB85858),
+        ("Jade Mist", 0x78C8B0),
+        ("Abyssal Twilight", 0x6C5CA8),
+    ];
+
+    private static readonly (string Name, uint Argb)[] SpriteTintPresets =
+    [
+        ("Normal (100%)", 0xFFFFFFFF),
+        ("Translucent (70%)", 0xB4FFFFFF),
+        ("Mist / Ghost (45%)", 0x73FFFFFF),
+        ("Warm Torchlight", 0xFFFFCFA0),
+        ("Moonlit Cool", 0xFF98B4E8),
+        ("Shadowed", 0xFF888888),
+    ];
+
+    private void AddAmbientLightRow(OpenMap open)
+    {
+        uint rgb = open.State.AmbientLight & 0xFFFFFFu;
+        var swatch = MakeColorChip(0xFF000000u | rgb);
+        string PresetName(uint c) => AmbientPresets.FirstOrDefault(p => p.Rgb == c).Name is { Length: > 0 } n ? $"{n} (#{c:X6})" : $"#{c:X6}";
+        var label = new TextBlock
+        {
+            Text = PresetName(rgb) + " ▾",
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var btn = new Button
+        {
+            Classes = { "tool" },
+            Height = LineHeight,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new(6, 0),
+            Focusable = false,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { swatch, label } },
+        };
+        AutomationProperties.SetName(btn, "Ambient light");
+        ToolTip.SetTip(btn, "Map ambient lighting tint (cq_map.color)");
+        btn.Click += (_, _) => ShowColorFlyout(
+            btn,
+            "Map Ambient Lighting (cq_map.color)",
+            0xFF000000u | (open.State.AmbientLight & 0xFFFFFFu),
+            allowAlpha: false,
+            [.. AmbientPresets.Select(p => (p.Name, 0xFF000000u | p.Rgb))],
+            picked =>
+            {
+                if (map == open && !open.Editor.Busy && (open.State.AmbientLight & 0xFFFFFFu) != (picked & 0xFFFFFFu))
+                    open.Editor.Apply("Ambient light", s => s with { AmbientLight = 0xFF000000u | (picked & 0xFFFFFFu) });
+            });
+        rows.Children.Add(RowOf("Ambient light", [btn], "Map ambient lighting tint (cq_map.color)"));
+    }
+
+    private void AddPictureTintRow(OpenMap open, Placed[] pictures)
+    {
+        uint? ComputeCommon()
+        {
+            uint[] tints = [.. shown.Select(p => open.State.Looks?.TintOf(p.Id, ((CoverObject)p.Thing).OnGround) ?? 0xFFFFFFFFu)];
+            return tints.Length > 0 && tints.Distinct().Count() == 1 ? tints[0] : null;
+        }
+        uint? common = ComputeCommon();
+        string FormatLabel(uint? argb)
+        {
+            if (argb is not { } v)
+                return "Mixed ▾";
+            if (SpriteTintPresets.FirstOrDefault(p => p.Argb == v).Name is { Length: > 0 } preset)
+                return preset + " ▾";
+            int alphaPct = (int)Math.Round(((v >> 24) & 0xFF) * 100.0 / 255.0);
+            return alphaPct == 100 ? $"#{v & 0xFFFFFFu:X6} ▾" : $"#{v & 0xFFFFFFu:X6} · {alphaPct}% ▾";
+        }
+
+        var swatch = MakeColorChip(common ?? 0xFFFFFFFFu);
+        var label = new TextBlock
+        {
+            Text = FormatLabel(common),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        var ids = pictures.Select(p => p.Id).ToHashSet();
+        var btn = new Button
+        {
+            Classes = { "tool" },
+            Height = LineHeight,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new(6, 0),
+            Focusable = false,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { swatch, label } },
+        };
+        AutomationProperties.SetName(btn, "Tint and alpha");
+        ToolTip.SetTip(btn, "Per-sprite .OtherData ARGB tint & opacity");
+
+        resetTint = () =>
+        {
+            common = ComputeCommon();
+            uint chipCol = common ?? 0xFFFFFFFFu;
+            swatch.Background = new SolidColorBrush(Color.FromArgb(
+                (byte)Math.Max(90u, (chipCol >> 24) & 0xFFu),
+                (byte)((chipCol >> 16) & 0xFFu),
+                (byte)((chipCol >> 8) & 0xFFu),
+                (byte)(chipCol & 0xFFu)));
+            label.Text = FormatLabel(common);
+        };
+
+        btn.Click += (_, _) => ShowColorFlyout(
+            btn,
+            "Sprite Tint & Opacity (.OtherData)",
+            common ?? 0xFFFFFFFFu,
+            allowAlpha: true,
+            SpriteTintPresets,
+            picked =>
+            {
+                if (map == open && !open.Editor.Busy)
+                    open.Editor.Apply("Tint picture", s => PictureLooks.SetPictureTint(s, ids, picked));
+            });
+
+        rows.Children.Add(RowOf("Tint / alpha", [btn], "Per-sprite .OtherData ARGB tint & opacity"));
+    }
+
+    private static void ShowColorFlyout(
+        Control anchor,
+        string title,
+        uint initialArgb,
+        bool allowAlpha,
+        (string Name, uint Argb)[] presets,
+        Action<uint> onApply)
+    {
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        string FormatHex(uint c) => !allowAlpha || (c >> 24) == 0xFF ? $"#{c & 0xFFFFFFu:X6}" : $"#{c:X8}";
+
+        var hexBox = new TextBox
+        {
+            Text = FormatHex(initialArgb),
+            PlaceholderText = allowAlpha ? "#AARRGGBB or #RRGGBB" : "#RRGGBB",
+            Width = 148,
+        };
+        var err = new TextBlock { Classes = { "problem" }, IsVisible = false, FontSize = 11 };
+        var applyBtn = new Button { Classes = { "tool", "accent" }, Content = "Apply", Height = 26, Padding = new(10, 0) };
+
+        void TryCommitHex()
+        {
+            if (!TryParseColorHex(hexBox.Text ?? "", allowAlpha, out uint parsed))
+            {
+                err.Text = allowAlpha ? "Use #RRGGBB or #AARRGGBB" : "Use #RRGGBB (e.g. #5872A8)";
+                err.IsVisible = true;
+                return;
+            }
+            flyout.Hide();
+            onApply(parsed);
+        }
+
+        applyBtn.Click += (_, _) => TryCommitHex();
+        hexBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                TryCommitHex();
+            }
+        };
+
+        var presetList = new StackPanel { Spacing = 3 };
+        foreach (var (pName, pArgb) in presets)
+        {
+            var pBtn = new Button
+            {
+                Classes = { "tool" },
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Height = 25,
+                Padding = new(6, 0),
+                Content = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 7,
+                    Children =
+                    {
+                        MakeColorChip(pArgb),
+                        new TextBlock { Text = $"{pName}  ({FormatHex(pArgb)})", VerticalAlignment = VerticalAlignment.Center, FontSize = 11.5 },
+                    },
+                },
+            };
+            pBtn.Click += (_, _) =>
+            {
+                flyout.Hide();
+                onApply(pArgb);
+            };
+            presetList.Children.Add(pBtn);
+        }
+
+        flyout.Content = new Border
+        {
+            Width = 248,
+            Padding = new(10),
+            Child = new StackPanel
+            {
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 12 },
+                    presetList,
+                    new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { hexBox, applyBtn } },
+                    err,
+                },
+            },
+        };
+        flyout.ShowAt(anchor);
+    }
+
+    private static Border MakeColorChip(uint argb) => new()
+    {
+        Width = 13,
+        Height = 13,
+        CornerRadius = new(3),
+        BorderBrush = Colours.Track,
+        BorderThickness = new(1),
+        Background = new SolidColorBrush(Color.FromArgb(
+            (byte)Math.Max(90u, (argb >> 24) & 0xFFu),
+            (byte)((argb >> 16) & 0xFFu),
+            (byte)((argb >> 8) & 0xFFu),
+            (byte)(argb & 0xFFu))),
+    };
+
+    internal static bool TryParseColorHex(string text, bool allowAlpha, out uint argb)
+    {
+        argb = 0xFFFFFFFFu;
+        string clean = text.Trim().TrimStart('#');
+        if (clean.Length == 6 && uint.TryParse(clean, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint rgb))
+        {
+            argb = 0xFF000000u | rgb;
+            return true;
+        }
+        if (allowAlpha && clean.Length == 8 && uint.TryParse(clean, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out uint full))
+        {
+            argb = full;
+            return true;
+        }
+        return false;
     }
 
     private static string KindOf(MapThing thing) => thing switch

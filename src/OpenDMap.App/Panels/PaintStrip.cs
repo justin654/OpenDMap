@@ -34,7 +34,7 @@ public sealed class PaintStrip : ToolStrip
     private readonly TextBlock word = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly NumberRow size, soft, strength, tolerance;
     private readonly Border finePart;
-    private readonly StackPanel tickPart;
+    private readonly StackPanel tickPart, splinePart;
     private PaintTool? tool;
     /// <summary>What the swatch shows.</summary>
     private (string? Path, Thumbnails? From, uint Tint) shown;
@@ -52,6 +52,46 @@ public sealed class PaintStrip : ToolStrip
         Things = Tick("StampThings", "Things");
         Blocks = Tick("WaterBlocks", "Block");
         Squares = Tick("PaintSquares", "Squares");
+        SplineProps = new CheckBox { Content = "Banks", VerticalAlignment = VerticalAlignment.Center };
+        SplineProps.IsCheckedChanged += (_, _) =>
+        {
+            if (tool is not null)
+            {
+                Settings.PaintSplineProps = SplineProps.IsChecked == true;
+                ApplySettings();
+                RaiseChanged();
+            }
+        };
+        AutomationProperties.SetName(SplineProps, "Scatter bank props");
+        ToolTip.SetTip(SplineProps, "Scatter active Library / Scatter Brush props along both road shoulders or riverbanks when applied");
+        ApplySpline = new()
+        {
+            Classes = { "tool", "accent" },
+            Content = "Apply",
+            Height = 26,
+            MinWidth = 54,
+            Padding = new(10, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetName(ApplySpline, "Apply spline");
+        ToolTip.SetTip(ApplySpline, "Paint curved spline  Enter (Shift+Enter to close loop)");
+        ApplySpline.Click += (_, _) => tool?.CommitSpline();
+        ClearSpline = new()
+        {
+            Classes = { "tool", "icon" },
+            Content = "✕",
+            Height = 26,
+            Width = 26,
+            MinWidth = 26,
+            Padding = new(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetName(ClearSpline, "Clear spline");
+        ToolTip.SetTip(ClearSpline, "Clear spline points  Esc");
+        ClearSpline.Click += (_, _) => tool?.ClearSpline();
+        splinePart = new() { Orientation = Orientation.Horizontal, Spacing = 6, Children = { ApplySpline, ClearSpline, SplineProps } };
         finePart = Segments(Fine);
         tickPart = new() { Orientation = Orientation.Horizontal, Spacing = 12, Children = { Ground, Cells, Things } };
         var box = new Panel { Children = { picture, sign, edgeBadge } };
@@ -88,13 +128,14 @@ public sealed class PaintStrip : ToolStrip
         var shapePart = new Border { Classes = { "segments" }, Child = shapeRow };
         // the first number stands at the same place with every shape
         Children.AddRange([shapePart, finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks,
-            Squares, EdgeSwatch]);
+            Squares, EdgeSwatch, splinePart]);
     }
 
     public (ToggleButton Button, PaintShape Shape)[] Shapes { get; } =
     [
         (Toggle("PaintBrush", Icons.Paint), PaintShape.Brush), (Toggle("PaintArea", Icons.Area), PaintShape.Area),
         (Toggle("PaintFill", Icons.Fill), PaintShape.Fill), (Toggle("PaintStamp", Icons.Stamp), PaintShape.Stamp),
+        (Toggle("PaintSpline", Icons.Spline), PaintShape.Spline),
     ];
     public ToggleButton Erase { get; } = Toggle("PaintErase", Icons.Erase);
     public ToggleButton Fine { get; } = Toggle("PaintFine", "Fine");
@@ -105,10 +146,19 @@ public sealed class PaintStrip : ToolStrip
     public CheckBox Blocks { get; }
     /// <summary>Steps in place of a soft edge.</summary>
     public CheckBox Squares { get; }
+    public CheckBox SplineProps { get; }
+    public Button ApplySpline { get; }
+    public Button ClearSpline { get; }
     /// <summary>What is painted with.</summary>
     public Button Swatch { get; } = new() { Name = "Swatch", Classes = { "tool", "swatch" } };
     /// <summary>Optional outer border / shoreline bank material for Brush and Area strokes.</summary>
-    public Button EdgeSwatch { get; } = new() { Classes = { "tool" }, Height = 28, Padding = new(6, 0) };
+    public Button EdgeSwatch { get; } = new()
+    {
+        Classes = { "tool" },
+        Height = 26,
+        Padding = new(8, 0),
+        VerticalContentAlignment = VerticalAlignment.Center,
+    };
 
     /// <summary>The list of them should come to the front.</summary>
     public event Action? TexturesWanted;
@@ -121,9 +171,20 @@ public sealed class PaintStrip : ToolStrip
     {
         set
         {
+            if (tool is not null)
+                tool.SplineChanged -= RefreshSplineButtons;
             tool = value;
+            if (tool is not null)
+                tool.SplineChanged += RefreshSplineButtons;
             Fill();
         }
+    }
+
+    private void RefreshSplineButtons()
+    {
+        int count = tool?.SplineNodeCount ?? 0;
+        ApplySpline.IsEnabled = count >= 2;
+        ClearSpline.IsEnabled = count > 0;
     }
 
     public Thumbnails? Pictures
@@ -167,7 +228,8 @@ public sealed class PaintStrip : ToolStrip
     {
         if (Stamps)
             return;
-        tool?.Finish();
+        if (tool?.HasSplineInProgress != true)
+            tool?.Finish();
         eraseMode = !eraseMode;
         RaiseChanged();
     }
@@ -182,7 +244,8 @@ public sealed class PaintStrip : ToolStrip
 
     public void SwitchFine()
     {
-        tool?.Finish();
+        if (tool?.HasSplineInProgress != true)
+            tool?.Finish();
         Settings.PaintFine = !Settings.PaintFine;
         RaiseChanged();
     }
@@ -203,6 +266,7 @@ public sealed class PaintStrip : ToolStrip
         PaintShape.Brush when EraseMode => "Left: erase   Right: paint   Shift: line   Alt: take",
         PaintShape.Area when EraseMode => "Drag: erase   Right: paint   Alt: take",
         PaintShape.Fill when EraseMode => "Click: erase   Right: paint   Shift: everywhere   Alt: take",
+        PaintShape.Spline => "Click: add point   Drag: adjust   Enter: apply   Right: undo point   Alt: take",
         PaintShape.Brush => $"Left: paint   Right: {OnRight}   Shift: line   Alt: take",
         PaintShape.Area => $"Drag: paint   Right: {OnRight}   Alt: take",
         PaintShape.Fill => $"Click: fill   Right: {OnRight}   Shift: everywhere   Alt: take",
@@ -219,11 +283,15 @@ public sealed class PaintStrip : ToolStrip
             button.IsChecked = drawn == shape;
         Erase.IsChecked = EraseMode;
         Erase.IsEnabled = !Stamps;
-        size.IsVisible = shape == PaintShape.Brush;
+        size.IsVisible = shape is PaintShape.Brush or PaintShape.Spline;
         tolerance.IsVisible = shape == PaintShape.Fill;
         ShowSoft();
         strength.IsVisible = !Stamps;
         tickPart.IsVisible = HasTicks;
+        splinePart.IsVisible = shape == PaintShape.Spline;
+        SplineProps.IsVisible = !EraseMode;
+        SplineProps.IsChecked = Settings.PaintSplineProps;
+        RefreshSplineButtons();
         Blocks.IsVisible = HasBlocks;
         Squares.IsVisible = HasSquares;
         finePart.IsVisible = HasFine;
@@ -249,10 +317,12 @@ public sealed class PaintStrip : ToolStrip
 
     protected override void FitMore(double room)
     {
-        bool canEdge = !Stamps && Settings.PaintShape is PaintShape.Brush or PaintShape.Area && !OnCorners && !EraseMode;
+        bool canEdge = !Stamps && Settings.PaintShape is PaintShape.Brush or PaintShape.Area or PaintShape.Spline && !OnCorners && !EraseMode;
         bool hasEdge = tool?.EdgeSource is not null;
-        EdgeSwatch.IsVisible = canEdge && (hasEdge || room >= 1150);
-        edgeSwatchWord.IsVisible = room >= 1150 || !hasEdge;
+        double edgeNeed = Settings.PaintShape == PaintShape.Spline ? 1260 : 1150;
+        EdgeSwatch.IsVisible = canEdge && (hasEdge || room >= edgeNeed);
+        edgeSwatchWord.IsVisible = room >= edgeNeed || !hasEdge;
+        SplineProps.IsVisible = !EraseMode && room >= 1040;
     }
 
     private void ShowSoft() =>
@@ -305,6 +375,7 @@ public sealed class PaintStrip : ToolStrip
             (Ground.IsChecked == true, Cells.IsChecked == true, Things.IsChecked == true);
         Settings.WaterBlocks = Blocks.IsChecked == true;
         Settings.PaintSquares = Squares.IsChecked == true;
+        Settings.PaintSplineProps = SplineProps.IsChecked == true;
         ShowSoft();
         ApplySettings();
     }
@@ -327,7 +398,11 @@ public sealed class PaintStrip : ToolStrip
         tool.EdgeHard = Settings.PaintEdgeHard;
         tool.EdgeOrganic = Settings.PaintEdgeOrganic;
         tool.CliffStyle = Settings.PaintCliffStyle;
+        tool.SplineProps = Settings.PaintSplineProps;
+        tool.SplinePropSpacing = Settings.PaintSplineSpacing = Math.Clamp(Settings.PaintSplineSpacing, 2, 24);
         tool.Erase = EraseMode;
+        if (tool.HasSplineInProgress)
+            tool.RefreshPreview();
     }
 
     private void ShowEdgeSwatch()

@@ -1,6 +1,6 @@
 namespace OpenDMap.Editing;
 
-public enum PaintShape { Brush, Area, Fill, Stamp }
+public enum PaintShape { Brush, Area, Fill, Stamp, Spline }
 
 /// <summary>Paints the ground. The right button brings the original back or puts the stamp away. Alt takes from the map.</summary>
 public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
@@ -125,6 +125,11 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
             TakeAt(at);
         else if (WhyNot() is { } reason)
             Refuse(reason);
+        else if (Shape == PaintShape.Spline)
+        {
+            SplineDown(at);
+            return;
+        }
         else
         {
             if (Shape == PaintShape.Brush)
@@ -142,6 +147,11 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
 
     public override void Move(ToolPoint at)
     {
+        if (Shape == PaintShape.Spline)
+        {
+            SplineMove(at);
+            return;
+        }
         if (stroke is not null)
             Draw(OnGround(at));
         ShowPlace(at);
@@ -149,6 +159,11 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
 
     public override void Up(ToolPoint at)
     {
+        if (Shape == PaintShape.Spline)
+        {
+            SplineUp(at);
+            return;
+        }
         if (!Active)
             return;
         if (stroke is not null)
@@ -168,15 +183,32 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         ShowPlace(at);
     }
 
-    /// <summary>Between two strokes it puts the stamp away.</summary>
+    /// <summary>Between two strokes it puts the stamp away, or clears an unfinished spline.</summary>
     public override void Cancel()
     {
         if (!Active && Shape == PaintShape.Stamp)
             PutAway();
+        if (Shape == PaintShape.Spline)
+            ClearSpline();
         End(keep: false);
     }
 
-    public override void Finish() => End(keep: true);
+    public override void Finish()
+    {
+        if (Shape == PaintShape.Spline)
+            ClearSpline();
+        End(keep: true);
+    }
+
+    public override void Leave()
+    {
+        if (Shape == PaintShape.Spline && HasSplineInProgress)
+        {
+            LeaveSplineHover();
+            return;
+        }
+        Finish();
+    }
 
     private void End(bool keep)
     {
@@ -309,6 +341,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     private void ShowPlace(ToolPoint at) => Show(WhyNot() is not null ? ToolPreview.None : Shape switch
     {
         PaintShape.Brush => ToolPreview.None with { Brush = BrushAt(at) },
+        PaintShape.Spline => ToolPreview.None with { Spline = BuildSplineShape(OnGround(at)) },
         PaintShape.Stamp when Pick is { } pick && !(Active ? picking : at.Alt) && CellOf(pick, at) is var (x, y) =>
             ToolPreview.None with { Stamp = new(pick, x, y) },
         PaintShape.Area or PaintShape.Stamp when Active => ToolPreview.None with { Area = Between(start, at) },

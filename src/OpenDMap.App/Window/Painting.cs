@@ -144,6 +144,8 @@ internal sealed class Painting
         if (IsWater && map!.Ground is not null && !WaterSky.HasBackground(map.State))
             _ = map.Colours(); // the first water asks for them, and then nobody should have to wait
         tools.NoTexture = panel.Textures is null && panel.Problem is null ? "Still reading the textures" : "Choose a texture";
+        if (tool.HasSplineInProgress)
+            tool.RefreshPreview();
     }
 
     /// <summary>The ground comes later if another program has its file open.</summary>

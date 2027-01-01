@@ -55,6 +55,8 @@ public sealed class Settings
     public bool PaintEdgeHard { get; set; } = true;
     public bool PaintEdgeOrganic { get; set; } = true;
     public CliffStyle PaintCliffStyle { get; set; } = CliffStyle.Rocky;
+    public bool PaintSplineProps { get; set; }
+    public int PaintSplineSpacing { get; set; } = 4;
     public bool WaterBlocks { get; set; } = true;
     public bool StampGround { get; set; } = true;
     public bool StampCells { get; set; } = true;

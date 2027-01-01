@@ -48,6 +48,9 @@ public sealed partial class MapPainter : IDisposable
             ground.Draw(canvas, window, scene, frame.Paint, layers, frame.Preview.Brush is { } brush ? (brush.X, brush.Y) : null);
         if (frame.Preview.Stamp is { } stamp && scene.Pixels is { } pixels)
             paint.DrawStamp(canvas, window, places, stamp, pixels.Files);
+        if ((layers & (MapLayers.Ground | MapLayers.Water)) != 0
+            && frame.Preview.Spline is { } spline && scene.Pixels?.Base is { } splineGround)
+            PaintPreview.DrawSplineMaterial(canvas, window, places, splineGround.Place, spline, pictures);
         Backgrounds(BackgroundPlace.OverGround);
         if (layers.HasFlag(MapLayers.Lying))
             DrawSprites(canvas, window, scene.Lying, time);
@@ -63,6 +66,7 @@ public sealed partial class MapPainter : IDisposable
         if (layers.HasFlag(MapLayers.Effects))
             DrawEffects(canvas, window, scene.Effects, time);
         Backgrounds(BackgroundPlace.InFront);
+        DrawAmbientLight(canvas, window, frame.AmbientLight);
         bool more = cells.Draw(canvas, window, frame, layers, pictures.Wait ? int.MaxValue : 32);
         if (layers.HasFlag(MapLayers.Grid))
             DrawGrid(canvas, window);
@@ -85,12 +89,68 @@ public sealed partial class MapPainter : IDisposable
         }
     }
 
+    private static void DrawAmbientLight(SKCanvas canvas, MapWindow window, uint ambientLight)
+    {
+        uint rgb = ambientLight & 0xFFFFFFu;
+        if (rgb == 0xFFFFFFu)
+            return;
+        using var paint = new SKPaint
+        {
+            Color = new SKColor((byte)((rgb >> 16) & 0xFF), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF), 255),
+            BlendMode = SKBlendMode.Modulate,
+        };
+        canvas.DrawRect(0, 0, window.Width, window.Height, paint);
+    }
+
     private void DrawSprites(SKCanvas canvas, MapWindow window, ImmutableArray<Sprite> sprites, long time)
     {
         var hidden = frame.Preview.Hidden;
-        foreach (var sprite in sprites)
-            if (window.Sees(sprite.Place) && !hidden.Contains(sprite.Id) && window.Screen(sprite.Place) is { Width: > 0, Height: > 0 } to)
-                pictures.Draw(canvas, sprite.Frames[FrameAt(sprite, time)], to, window.Zoom);
+        uint cachedTint = 0xFFFFFFFFu;
+        SKPaint? tintPaint = null;
+        try
+        {
+            foreach (var sprite in sprites)
+            {
+                if (!window.Sees(sprite.Place) || hidden.Contains(sprite.Id) || window.Screen(sprite.Place) is not { Width: > 0, Height: > 0 } to)
+                    continue;
+                if (sprite.Tint == 0xFFFFFFFFu)
+                {
+                    pictures.Draw(canvas, sprite.Frames[FrameAt(sprite, time)], to, window.Zoom);
+                    continue;
+                }
+                if (tintPaint is null || cachedTint != sprite.Tint)
+                {
+                    tintPaint?.ColorFilter?.Dispose();
+                    tintPaint?.Dispose();
+                    cachedTint = sprite.Tint;
+                    tintPaint = MakeTintPaint(cachedTint);
+                }
+                pictures.Draw(canvas, sprite.Frames[FrameAt(sprite, time)], to, window.Zoom, tintPaint);
+            }
+        }
+        finally
+        {
+            tintPaint?.ColorFilter?.Dispose();
+            tintPaint?.Dispose();
+        }
+    }
+
+    private static SKPaint MakeTintPaint(uint argb)
+    {
+        float a = ((argb >> 24) & 0xFF) / 255f;
+        float r = ((argb >> 16) & 0xFF) / 255f;
+        float g = ((argb >> 8) & 0xFF) / 255f;
+        float b = (argb & 0xFF) / 255f;
+        return new SKPaint
+        {
+            ColorFilter = SKColorFilter.CreateColorMatrix(
+            [
+                r, 0, 0, 0, 0,
+                0, g, 0, 0, 0,
+                0, 0, b, 0, 0,
+                0, 0, 0, a, 0,
+            ]),
+        };
     }
 
     private void DrawEffects(SKCanvas canvas, MapWindow window, ImmutableArray<PlacedEffect> effects, long time)

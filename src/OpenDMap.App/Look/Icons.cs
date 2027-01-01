@@ -35,6 +35,11 @@ internal static class Icons
     public static readonly Geometry Stamp = Of(
         "M21 17.85h-18c0 -4.05 1.421 -4.05 3.79 -4.05c5.21 0 1.21 -4.59 1.21 -6.8a4 4 0 1 1 8 0c0 2.21 -4 6.8 1.21 6.8c2.369 0 "
         + "3.79 0 3.79 4.05 M5 21h14");
+    public static readonly Geometry Spline = Of(
+        "M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0 M17 5a2 2 0 1 0 4 0a2 2 0 0 0 -4 0 M5 17c0 -7 14 -3 14 -10");
+    public static readonly Geometry PortalGraph = Of(
+        "M6 6a3 3 0 1 0 0 6a3 3 0 0 0 0 -6 M18 4a3 3 0 1 0 0 6a3 3 0 0 0 0 -6 M17 15a3 3 0 1 0 0 6a3 3 0 0 0 0 -6 "
+        + "M8.7 7.8l6.6 -1.1 M8.5 10.6l6.1 5.6");
     public static readonly Geometry Erase = Of(
         "M19 20h-10.5l-4.21 -4.3a1 1 0 0 1 0 -1.41l10 -10a1 1 0 0 1 1.41 0l5 5a1 1 0 0 1 0 1.41l-9.2 9.3 M18 13.3l-6.3 -6.3");
     public static readonly Geometry Cut = Of(

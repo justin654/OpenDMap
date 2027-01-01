@@ -60,6 +60,8 @@ public sealed class MapView : Control
     public event Action<(double X, double Y)>? MenuWanted;
     /// <summary>Something was dragged here from a list and put on the map.</summary>
     public event Action? Dropped;
+    /// <summary>An Exit or Portal Passway marker was double-clicked on the map canvas.</summary>
+    public event Action<int>? ThingActivated;
 
     public MapView()
     {
@@ -279,6 +281,19 @@ public sealed class MapView : Control
         base.OnPointerPressed(e);
         Focus(); // first, since leaving a field changes the map
         e.Handled = true;
+        if (e.ClickCount == 2 && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
+            && map is { Tools.Kind: ToolKind.Select or ToolKind.View })
+        {
+            var (wx, wy) = MapAt(e.GetPosition(this));
+            if (map.Hits.At(wx, wy) is [int hitId, ..]
+                && map.State.Find(hitId)?.Thing is Formats.Exit or ServerSpawn { Kind: ServerSpawnKind.Passway })
+            {
+                press = null;
+                e.Pointer.Capture(null);
+                ThingActivated?.Invoke(hitId);
+                return;
+            }
+        }
         e.Pointer.Capture(this);
         ButtonDown(e);
     }
