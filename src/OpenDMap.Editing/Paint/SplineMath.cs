@@ -1,206 +1,115 @@
 using System.Collections.Immutable;
 using OpenDMap.Formats;
+using Point = (double X, double Y);
 
 namespace OpenDMap.Editing;
 
 /// <summary>
-/// Evaluates centripetal Catmull-Rom curves (alpha = 0.5, cusp- and loop-free) for curved roads, mountain trails, and rivers,
-/// and computes isometric normal offsets for roadside / riverbank prop placement.
+/// Centripetal Catmull-Rom curves (alpha = 0.5, free of cusps and loops) for roads, trails and rivers, and the cells beside them where
+/// bank props go.
 /// </summary>
 public static class SplineMath
 {
-    /// <summary>
-    /// Samples a smooth centripetal Catmull-Rom curve passing through every control point in <paramref name="nodes"/>,
-    /// subdivided approximately every <paramref name="stepPixels"/> pixels.
-    /// </summary>
-    public static ImmutableArray<(double X, double Y)> Evaluate(
-        IReadOnlyList<(double X, double Y)> nodes,
-        double stepPixels = 6.0,
-        bool closed = false)
+    /// <summary>A smooth curve through every node, a point about every <paramref name="stepPixels"/>.</summary>
+    public static ImmutableArray<Point> Evaluate(IReadOnlyList<Point> nodes, double stepPixels = 6.0, bool closed = false)
     {
-        if (nodes.Count == 0)
-            return [];
-        if (nodes.Count == 1)
-            return [nodes[0]];
-
-        stepPixels = Math.Max(1.5, stepPixels);
-        if (nodes.Count == 2 && !closed)
-        {
-            var builder = ImmutableArray.CreateBuilder<(double X, double Y)>();
-            AppendLine(builder, nodes[0], nodes[1], stepPixels, includeStart: true);
-            return builder.ToImmutable();
-        }
-
         int n = nodes.Count;
-        int spanCount = closed ? n : n - 1;
-        var result = ImmutableArray.CreateBuilder<(double X, double Y)>(spanCount * 12 + 1);
-
-        for (int i = 0; i < spanCount; i++)
+        double step = Math.Max(1.5, stepPixels);
+        if (n < 2)
+            return [.. nodes];
+        if (n == 2 && !closed)
+            return Line(nodes[0], nodes[1], step);
+        var curve = ImmutableArray.CreateBuilder<Point>();
+        for (int i = 0; i < (closed ? n : n - 1); i++)
         {
-            (double X, double Y) p0, p1, p2, p3;
-            if (closed)
-            {
-                p0 = nodes[(i - 1 + n) % n];
-                p1 = nodes[i];
-                p2 = nodes[(i + 1) % n];
-                p3 = nodes[(i + 2) % n];
-            }
-            else
-            {
-                p1 = nodes[i];
-                p2 = nodes[i + 1];
-                p0 = i == 0 ? (2 * p1.X - p2.X, 2 * p1.Y - p2.Y) : nodes[i - 1];
-                p3 = i + 2 >= n ? (2 * p2.X - p1.X, 2 * p2.Y - p1.Y) : nodes[i + 2];
-            }
-
-            double chord = Hypot(p2.X - p1.X, p2.Y - p1.Y);
-            if (chord < 0.5)
-            {
-                if (i == 0)
-                    result.Add(p1);
-                continue;
-            }
-
-            // Centripetal knot spacing: dt = distance^0.5 prevents self-intersections and sharp cusps
-            double t0 = 0.0;
-            double t1 = t0 + Math.Max(1.0, Math.Sqrt(Hypot(p1.X - p0.X, p1.Y - p0.Y)));
-            double t2 = t1 + Math.Max(1.0, Math.Sqrt(chord));
-            double t3 = t2 + Math.Max(1.0, Math.Sqrt(Hypot(p3.X - p2.X, p3.Y - p2.Y)));
-
-            int steps = Math.Clamp((int)Math.Ceiling(chord / stepPixels), 4, 256);
-            int startStep = i == 0 ? 0 : 1;
-            for (int s = startStep; s <= steps; s++)
-            {
-                double t = t1 + (t2 - t1) * s / steps;
-                result.Add(BarryGoldman(p0, p1, p2, p3, t0, t1, t2, t3, t));
-            }
+            var (p0, p1, p2, p3) = closed
+                ? (nodes[(i - 1 + n) % n], nodes[i], nodes[(i + 1) % n], nodes[(i + 2) % n])
+                : (i == 0 ? Beyond(nodes[0], nodes[1]) : nodes[i - 1], nodes[i], nodes[i + 1], i + 2 >= n ? Beyond(nodes[i + 1], nodes[i]) : nodes[i + 2]);
+            Span(curve, p0, p1, p2, p3, step, first: i == 0);
         }
-
-        return result.ToImmutable();
+        return curve.ToImmutable();
     }
 
     /// <summary>
-    /// Computes left and right bank cell anchors offset perpendicularly outside an isometric road or river corridor.
-    /// Coordinates in <paramref name="worldCurve"/> are in world pixels.
+    /// Cells on both sides outside a corridor <paramref name="corridorDiameterCells"/> wide along a curve in world pixels, about
+    /// <paramref name="spacingCells"/> apart and never inside another bend of it.
     /// </summary>
-    public static ImmutableArray<(int CellX, int CellY)> SampleBankCells(
-        IReadOnlyList<(double X, double Y)> worldCurve,
-        MapGeometry places,
-        double corridorDiameterCells,
-        int spacingCells = 4,
-        double bankMarginCells = 1.15)
+    public static ImmutableArray<(int CellX, int CellY)> SampleBankCells(IReadOnlyList<Point> worldCurve, MapGeometry places,
+        double corridorDiameterCells, int spacingCells = 4, double bankMarginCells = 1.15)
     {
-        if (worldCurve.Count < 2)
-            return [];
-
-        spacingCells = Math.Max(1, spacingCells);
-        double offsetIso = Math.Max(0.75, corridorDiameterCells * 0.5 + bankMarginCells);
-        double excludeIso = Math.Max(0.5, corridorDiameterCells * 0.5 + 0.35);
-        double minSpacingSq = spacingCells * (double)spacingCells;
-
-        // Convert curve to normalized isometric cell-plane units so 2:1 diamond circles become true Euclidean circles
-        var isoCurve = new (double U, double V)[worldCurve.Count];
-        for (int i = 0; i < worldCurve.Count; i++)
-            isoCurve[i] = (worldCurve[i].X / MapGeometry.CellWidth, worldCurve[i].Y / MapGeometry.CellHeight);
-
-        var chosen = new List<(int X, int Y)>();
-        double accumIso = spacingCells * 0.5;
-
-        for (int i = 0; i < isoCurve.Length - 1; i++)
+        int spacing = Math.Max(1, spacingCells);
+        double offset = Math.Max(0.75, corridorDiameterCells * 0.5 + bankMarginCells);
+        double exclude = Math.Max(0.5, corridorDiameterCells * 0.5 + 0.35);
+        // in cell units, where the 2:1 diamonds are squares and distances are true
+        var iso = worldCurve.Select(p => (U: p.X / MapGeometry.CellWidth, V: p.Y / MapGeometry.CellHeight)).ToArray();
+        var chosen = new List<(int CellX, int CellY)>();
+        double carried = spacing * 0.5;
+        for (int i = 0; i < iso.Length - 1; i++)
         {
-            double du = isoCurve[i + 1].U - isoCurve[i].U;
-            double dv = isoCurve[i + 1].V - isoCurve[i].V;
-            double segLen = Hypot(du, dv);
-            if (segLen < 1e-4)
+            double du = iso[i + 1].U - iso[i].U, dv = iso[i + 1].V - iso[i].V, length = Hypot(du, dv);
+            if (length < 1e-4)
                 continue;
-
-            double tu = du / segLen, tv = dv / segLen;
-            // Unit perpendicular in isometric plane
-            double nu = -tv, nv = tu;
-
+            var (tu, tv) = (du / length, dv / length);
             double walked = 0.0;
-            while (walked < segLen)
+            while (walked + (spacing - carried) <= length)
             {
-                double remain = spacingCells - accumIso;
-                if (walked + remain <= segLen)
-                {
-                    walked += remain;
-                    accumIso = 0.0;
-                    double cu = isoCurve[i].U + tu * walked;
-                    double cv = isoCurve[i].V + tv * walked;
-
-                    TryAddSide(cu + nu * offsetIso, cv + nv * offsetIso);
-                    TryAddSide(cu - nu * offsetIso, cv - nv * offsetIso);
-                }
-                else
-                {
-                    accumIso += segLen - walked;
-                    break;
-                }
+                walked += spacing - carried;
+                carried = 0.0;
+                double u = iso[i].U + tu * walked, v = iso[i].V + tv * walked;
+                Consider(u - tv * offset, v + tu * offset);
+                Consider(u + tv * offset, v - tu * offset);
             }
+            carried += length - walked;
         }
-
         return [.. chosen];
 
-        void TryAddSide(double bu, double bv)
+        void Consider(double u, double v)
         {
-            double wx = bu * MapGeometry.CellWidth;
-            double wy = bv * MapGeometry.CellHeight;
-            var (cx, cy) = places.CellAt(wx, wy);
-            if (!places.Contains(cx, cy))
-                return;
-
-            // Ensure cell center isn't encroaching into another bend of the spline corridor
-            var (cellWx, cellWy) = places.CellMiddle(cx, cy);
-            double cellU = cellWx / MapGeometry.CellWidth;
-            double cellV = cellWy / MapGeometry.CellHeight;
-            for (int k = 0; k < isoCurve.Length; k += 2)
-            {
-                double d = Hypot(cellU - isoCurve[k].U, cellV - isoCurve[k].V);
-                if (d < excludeIso)
-                    return;
-            }
-
-            foreach (var (ox, oy) in chosen)
-            {
-                double dx = cx - ox, dy = cy - oy;
-                if (dx * dx + dy * dy < minSpacingSq * 0.72)
-                    return;
-            }
-
-            chosen.Add((cx, cy));
+            var (cx, cy) = places.CellAt(u * MapGeometry.CellWidth, v * MapGeometry.CellHeight);
+            var (mx, my) = places.CellMiddle(cx, cy);
+            double cu = mx / MapGeometry.CellWidth, cv = my / MapGeometry.CellHeight; // whole units, as props have always been placed
+            bool free = places.Contains(cx, cy)
+                && !iso.Where((_, k) => k % 2 == 0).Any(p => Hypot(cu - p.U, cv - p.V) < exclude)
+                && !chosen.Exists(c => (cx - c.CellX) * (double)(cx - c.CellX) + (cy - c.CellY) * (double)(cy - c.CellY) < spacing * (double)spacing * 0.72);
+            if (free)
+                chosen.Add((cx, cy));
         }
     }
 
-    private static (double X, double Y) BarryGoldman(
-        (double X, double Y) p0, (double X, double Y) p1, (double X, double Y) p2, (double X, double Y) p3,
-        double t0, double t1, double t2, double t3, double t)
+    private static ImmutableArray<Point> Line(Point a, Point b, double step)
     {
-        var a1 = Lerp(p0, p1, (t - t0) / (t1 - t0));
-        var a2 = Lerp(p1, p2, (t - t1) / (t2 - t1));
-        var a3 = Lerp(p2, p3, (t - t2) / (t3 - t2));
-
-        var b1 = Lerp(a1, a2, (t - t0) / (t2 - t0));
-        var b2 = Lerp(a2, a3, (t - t1) / (t3 - t1));
-
-        return Lerp(b1, b2, (t - t1) / (t2 - t1));
+        int steps = Math.Max(1, (int)Math.Ceiling(Hypot(b.X - a.X, b.Y - a.Y) / step));
+        return [.. Enumerable.Range(0, steps + 1).Select(s => Lerp(a, b, (double)s / steps))];
     }
 
-    private static (double X, double Y) Lerp((double X, double Y) a, (double X, double Y) b, double u) =>
-        (a.X + (b.X - a.X) * u, a.Y + (b.Y - a.Y) * u);
-
-    private static void AppendLine(
-        ImmutableArray<(double X, double Y)>.Builder to,
-        (double X, double Y) a,
-        (double X, double Y) b,
-        double stepPixels,
-        bool includeStart)
+    /// <summary>The curve from <paramref name="p1"/> to <paramref name="p2"/>, with its first point only on the first span.</summary>
+    private static void Span(ImmutableArray<Point>.Builder curve, Point p0, Point p1, Point p2, Point p3, double step, bool first)
     {
-        double dist = Hypot(b.X - a.X, b.Y - a.Y);
-        int steps = Math.Max(1, (int)Math.Ceiling(dist / stepPixels));
-        for (int s = includeStart ? 0 : 1; s <= steps; s++)
-            to.Add(Lerp(a, b, (double)s / steps));
+        double chord = Hypot(p2.X - p1.X, p2.Y - p1.Y);
+        if (chord < 0.5)
+        {
+            if (first)
+                curve.Add(p1);
+            return;
+        }
+        // centripetal knots: the square root of the distance apart
+        double t1 = Knot(p0, p1), t2 = t1 + Knot(p1, p2), t3 = t2 + Knot(p2, p3);
+        int steps = Math.Clamp((int)Math.Ceiling(chord / step), 4, 256);
+        for (int s = first ? 0 : 1; s <= steps; s++)
+        {
+            double t = t1 + (t2 - t1) * s / steps;
+            // Barry and Goldman's pyramid, with t0 = 0
+            var (a1, a2, a3) = (Lerp(p0, p1, t / t1), Lerp(p1, p2, (t - t1) / (t2 - t1)), Lerp(p2, p3, (t - t2) / (t3 - t2)));
+            curve.Add(Lerp(Lerp(a1, a2, t / t2), Lerp(a2, a3, (t - t1) / (t3 - t1)), (t - t1) / (t2 - t1)));
+        }
     }
+
+    /// <summary>A node as far beyond <paramref name="end"/> as <paramref name="next"/> is before it, for the open ends.</summary>
+    private static Point Beyond(Point end, Point next) => (2 * end.X - next.X, 2 * end.Y - next.Y);
+
+    private static double Knot(Point a, Point b) => Math.Max(1.0, Math.Sqrt(Hypot(b.X - a.X, b.Y - a.Y)));
+
+    private static Point Lerp(Point a, Point b, double u) => (a.X + (b.X - a.X) * u, a.Y + (b.Y - a.Y) * u);
 
     private static double Hypot(double dx, double dy) => Math.Sqrt(dx * dx + dy * dy);
 }
