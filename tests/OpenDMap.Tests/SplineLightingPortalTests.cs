@@ -216,6 +216,32 @@ public sealed class SplineLightingPortalTests
     }
 
     [Fact]
+    public void ServerImporter_handles_comments_quotes_schemas_hex_headerless_csv_and_bare_json()
+    {
+        const string sql = """
+            /* INSERT INTO cq_passway VALUES (9, 9, 9, 9, 9); */
+            # INSERT INTO cq_passway VALUES (8, 8, 8, 8, 8);
+            INSERT INTO `db`.`cq_passway` (`mapid`, `passway_idx`, `portal_mapid`, `portal_x`, `portal_y`) VALUES (0x3EA, 3, 1000, -5, 20)
+              ON DUPLICATE KEY UPDATE portal_x = VALUES(portal_x);
+            INSERT INTO cq_npc (id, name, type, lookface, mapid, cellx, celly) VALUES (1, 'O''Brien, the \'Guard\' -- not a comment', 2, 7, 1002, 5, 6);
+            """;
+        var link = Assert.Single(ServerImporter.ParsePortals(sql));
+        Assert.Equal((1002u, 3, 1000u, 0, 20, "Exit 3"), (link.SourceMapId, link.ExitNumber, link.TargetMapId, link.TargetX, link.TargetY, link.Label));
+        var spawns = ServerImporter.ParseSpawnsForMap(sql, 1002);
+        Assert.Equal(2, spawns.Length);
+        var npc = Assert.Single(spawns, s => s.Kind == ServerSpawnKind.Npc);
+        Assert.Equal(("O'Brien, the 'Guard' -- not a comment", 7, 2), (npc.Name, npc.TypeOrLook, npc.DirectionOrRest));
+
+        var csv = ServerImporter.ParsePortals("1,1002,4,1011,10,20\n1002,5,1015,1,2\n");
+        Assert.Equal([(1002u, 4, 1011u), (1002u, 5, 1015u)], csv.Select(l => (l.SourceMapId, l.ExitNumber, l.TargetMapId)));
+
+        var json = Assert.Single(ServerImporter.ParsePortals("""[{"mapid": 1002, "passway_idx": 7, "portal_mapid": "1000", "portal_x": 1, "portal_y": 2}]"""));
+        Assert.Equal((1002u, 7, 1000u, 1, 2), (json.SourceMapId, json.ExitNumber, json.TargetMapId, json.TargetX, json.TargetY));
+        Assert.Empty(ServerImporter.ParsePortals("{ not json"));
+        Assert.Empty(ServerImporter.ParseSpawnsForMap("""{"mapId": 1015, "spawns": [{"kind": "npc"}]}""", 1002));
+    }
+
+    [Fact]
     public void ClientPortals_reads_GameMapEx_display_names_and_pairs_MapRelationInfo_arrival_cells()
     {
         using var tiny = TinyClient.WithGrounds(TinyKind.Ani);
