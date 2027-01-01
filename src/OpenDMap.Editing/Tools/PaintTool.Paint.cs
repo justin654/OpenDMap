@@ -10,7 +10,10 @@ public sealed partial class PaintTool
     /// What is painted on, each with the number of the source there: the ground, the water, or both when land goes over the water.
     /// </summary>
     private sealed record Canvas(GroundPaint Paint, int? Land, GroundPaint? Water, int WaterSource, bool OnCorners,
-        int RimSource = -1, bool ShoreUnderWater = false);
+        int RimSource = -1, bool ShoreUnderWater = false)
+    {
+        public bool HasRim => RimSource >= 0 || ShoreUnderWater;
+    }
 
     private sealed record Stroke(Canvas On, PaintStroke? Land, PaintStroke? Water, EditGroup Edits, OwnThing? Own, OwnThing? EdgeOwn)
     {
@@ -45,18 +48,22 @@ public sealed partial class PaintTool
 
     private void Begin(ToolPoint at)
     {
-        var source = SourceAt(at);
-        var on = CanvasFor(source);
-        bool hasRim = on.RimSource >= 0 || on.ShoreUnderWater;
-        stroke = new(on,
-            on.Land is { } land ? LandBrushOn(on, land) : null,
-            on.Water is { } water ? WaterBrushOn(on, water) : null,
-            Editor.Begin(NameOf("Paint", source)),
-            source is null ? null : Own,
-            hasRim ? EdgeOwn : null);
+        stroke = NewStroke(at, "Paint");
         if (at.Shift && LastEnd<(double X, double Y)>() is { } from)
             Draw(from);
         Draw(OnGround(at));
+    }
+
+    private Stroke NewStroke(ToolPoint at, string verb)
+    {
+        var source = SourceAt(at);
+        var on = CanvasFor(source);
+        return new(on,
+            on.Land is { } land ? LandBrushOn(on, land) : null,
+            on.Water is { } water ? WaterBrushOn(on, water) : null,
+            Editor.Begin(NameOf(verb, source)),
+            source is null ? null : Own,
+            on.HasRim ? EdgeOwn : null);
     }
 
     private PaintStroke LandBrushOn(Canvas c, int number)
@@ -93,34 +100,7 @@ public sealed partial class PaintTool
     private void Draw((double X, double Y) to)
     {
         var now = stroke!;
-        last = to;
-        GroundPaint paint;
-        if (Symmetry == SymmetryMode.Off)
-        {
-            paint = now.Land?.To(to.X, to.Y) ?? now.On.Paint;
-            if (now.Water is { } water)
-                paint = WaterEdits.With(paint, water.To(to.X, to.Y));
-        }
-        else
-        {
-            var place = Ground!.Place;
-            var worldMirrors = Editing.Symmetry.WorldPixels(Symmetry, Editor.State.Places, to.X + place.Left, to.Y + place.Top);
-            var cur = Array.ConvertAll(worldMirrors, p => (X: p.X - place.Left, Y: p.Y - place.Top));
-            var prev = now.LastMirrored is { Length: var len } && len == cur.Length ? now.LastMirrored : cur;
-            now.LastMirrored = cur;
-
-            paint = now.On.Paint;
-            if (now.Land is { } land)
-                for (int i = 0; i < cur.Length; i++)
-                    paint = land.Segment(prev[i], cur[i]);
-            if (now.Water is { } water)
-            {
-                GroundPaint wp = now.On.Water!;
-                for (int i = 0; i < cur.Length; i++)
-                    wp = water.Segment(prev[i], cur[i]);
-                paint = WaterEdits.With(paint, wp);
-            }
-        }
+        var paint = Advance(now, to);
         // that its source is in the list now is no edit
         if (!ReferenceEquals(paint, now.On.Paint))
         {
@@ -133,6 +113,36 @@ public sealed partial class PaintTool
         }
     }
 
+    /// <summary>Takes the brushes of a stroke, and their mirrors, on to a point; gives what they have painted by then.</summary>
+    private GroundPaint Advance(Stroke now, (double X, double Y) to)
+    {
+        last = to;
+        GroundPaint paint;
+        if (Symmetry == SymmetryMode.Off)
+        {
+            paint = now.Land?.To(to.X, to.Y) ?? now.On.Paint;
+            return now.Water is { } wet ? WaterEdits.With(paint, wet.To(to.X, to.Y)) : paint;
+        }
+        var place = Ground!.Place;
+        var worldMirrors = Editing.Symmetry.WorldPixels(Symmetry, Editor.State.Places, to.X + place.Left, to.Y + place.Top);
+        var cur = Array.ConvertAll(worldMirrors, p => (X: p.X - place.Left, Y: p.Y - place.Top));
+        var prev = now.LastMirrored is { Length: var len } && len == cur.Length ? now.LastMirrored : cur;
+        now.LastMirrored = cur;
+
+        paint = now.On.Paint;
+        if (now.Land is { } land)
+            for (int i = 0; i < cur.Length; i++)
+                paint = land.Segment(prev[i], cur[i]);
+        if (now.Water is { } water)
+        {
+            GroundPaint wp = now.On.Water!;
+            for (int i = 0; i < cur.Length; i++)
+                wp = water.Segment(prev[i], cur[i]);
+            paint = WaterEdits.With(paint, wp);
+        }
+        return paint;
+    }
+
     private bool ShouldExtrudeCliff(Canvas c) =>
         CliffStyle != CliffStyle.Flat
         && (c.RimSource >= 0 || c.ShoreUnderWater || CliffEdits.ExistingCliffMaterial(c.Paint) is not null);
@@ -142,10 +152,11 @@ public sealed partial class PaintTool
         c.ShoreUnderWater ? (CliffEdits.ExistingCliffMaterial(c.Paint, nearBox) ?? EdgeSource)
         : (EdgeSource ?? CliffEdits.ExistingCliffMaterial(c.Paint, nearBox));
 
-    private void EndStroke(bool keep)
+    /// <summary>False if the stroke was taken back. <paramref name="also"/> goes into the same step when it is kept.</summary>
+    private bool EndStroke(bool keep, Func<MapState, MapState>? also = null)
     {
         if (stroke is not { } ended)
-            return;
+            return false;
         stroke = null;
         if (keep && EdgeHard && ended.Land?.TouchedBox is { } fullBox && Editor.State.Paint is { } curPaint
             && ShouldExtrudeCliff(ended.On))
@@ -165,14 +176,15 @@ public sealed partial class PaintTool
         else
         {
             var (pixels, colours) = (Pixels!, ColoursOf(Pixels!));
-            ended.Edits.Apply(s => WithSky(ended.Edits.Before,
-                WaterCells.Follow(ended.Edits.Before, s, pixels.Base.Place, BlocksNow), pixels, colours, default));
+            ended.Edits.Apply(s => (also ?? (next => next))(WithSky(ended.Edits.Before,
+                WaterCells.Follow(ended.Edits.Before, s, pixels.Base.Place, BlocksNow), pixels, colours, default)));
             ended.Edits.Commit();
             KeepEnd(last);
             KeepMoved(start);
         }
         if (tooMany || nothing)
             Refuse(tooMany ? TooManyText : NothingToErase());
+        return keep && !tooMany;
     }
 
     private string NothingToErase()

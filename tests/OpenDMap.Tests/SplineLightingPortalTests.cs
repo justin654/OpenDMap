@@ -481,21 +481,23 @@ public sealed class SplineLightingPortalTests
         Assert.Equal(3, paintTool.SplineNodeCount);
         Assert.True(paintTool.HasSplineInProgress);
         Assert.NotNull(paintTool.Preview.Spline);
-        Assert.Equal(3, paintTool.Preview.Spline!.Value.Nodes.Length);
-        Assert.Null(paintTool.Preview.Spline.Value.HoverPoint);
-        Assert.Equal(paintTool.Source, paintTool.Preview.Spline.Value.Material);
-        Assert.Equal(paintTool.Strength, paintTool.Preview.Spline.Value.Strength);
-        Assert.Equal(paintTool.Symmetry, paintTool.Preview.Spline.Value.Symmetry);
-        Assert.False(paintTool.Preview.Spline.Value.Erase);
+        var shown = paintTool.Preview.Spline!.Value;
+        Assert.Equal(3, shown.Nodes.Length);
+        Assert.Equal(shown.Nodes[0], shown.Curve[0]); // the curve no longer runs on to the mouse
+        Assert.Equal(shown.Nodes[^1], shown.Curve[^1]);
+        Assert.Equal(SplineInk.Of(paintTool.Source), shown.Road.Ink);
+        Assert.IsType<SplineInk.Texture>(shown.Road.Ink);
+        Assert.Equal(paintTool.Strength, shown.Strength);
+        Assert.Equal(paintTool.Symmetry, shown.Symmetry);
         Assert.True(b.Window.PaintOptions.ApplySpline.IsEnabled);
 
         // Adjusting Brush Size while off-canvas updates the preview width without clearing nodes
         int oldSize = b.Window.PaintOptions.Settings.PaintSize;
-        double oldWidth = paintTool.Preview.Spline.Value.Width;
+        double oldWidth = shown.Road.Width;
         b.Window.PaintOptions.ChangeSize(2);
         Assert.Equal(3, paintTool.SplineNodeCount);
         Assert.NotEqual(oldSize, b.Window.PaintOptions.Settings.PaintSize);
-        Assert.True(paintTool.Preview.Spline!.Value.Width > oldWidth);
+        Assert.True(paintTool.Preview.Spline!.Value.Road.Width > oldWidth);
 
         Headless.Shoot(b.Window, "spline-strip-active");
 
@@ -587,8 +589,8 @@ public sealed class SplineLightingPortalTests
         paintTool.Leave();
 
         Assert.NotNull(paintTool.Preview.Spline);
-        Assert.Equal(roadSrc, paintTool.Preview.Spline!.Value.Material);
-        Assert.Equal(edgeSrc, paintTool.Preview.Spline.Value.EdgeMaterial);
+        Assert.Equal(new SplineInk.Texture(roadSrc.Paths[0], 0), paintTool.Preview.Spline!.Value.Road.Ink);
+        Assert.Equal(new SplineInk.Texture(edgeSrc.Paths[0], 0), paintTool.Preview.Spline.Value.Rim?.Ink);
         var previewRoad = RenderAndSample(paintTool.Preview, x1, y1 + 12, "spline-material-preview");
         // Verify material rendered along the spline corridor (not identical to base ground)
         Assert.NotEqual(basePixel, previewRoad);
@@ -609,8 +611,8 @@ public sealed class SplineLightingPortalTests
         // Erase mode produces a coral wash preview and no edge material
         paintTool.Erase = true;
         paintTool.RefreshPreview();
-        Assert.True(paintTool.Preview.Spline!.Value.Erase);
-        Assert.Null(paintTool.Preview.Spline.Value.EdgeMaterial);
+        Assert.IsType<SplineInk.Erase>(paintTool.Preview.Spline!.Value.Road.Ink);
+        Assert.Null(paintTool.Preview.Spline.Value.Rim);
     }
 
     [Fact]

@@ -135,349 +135,143 @@ internal sealed class PaintPreview : IDisposable
     }
 
     /// <summary>
-    /// Draws the live, world-space tiled material preview (edge/shore rim + inner texture/water/hole/erase) underneath sprites
-    /// so roads and rivers flow naturally beneath bridges, trees, and buildings before Apply is clicked.
+    /// The material of a spline, tiled in world space with its rim or shore under it, drawn below the sprites so that roads and rivers
+    /// already pass under bridges, trees and buildings before Apply.
     /// </summary>
-    public static void DrawSplineMaterial(
-        SKCanvas canvas,
-        MapWindow window,
-        MapGeometry places,
-        PixelRect ground,
-        SplineShape spline,
+    public static void DrawSplineMaterial(SKCanvas canvas, MapWindow window, MapGeometry places, PixelRect ground, SplineShape spline,
         PictureStore pictures)
     {
-        bool hasCurve = !spline.Curve.IsDefaultOrEmpty && spline.Curve.Length >= 2;
-        bool hasHover = !hasCurve && spline.Nodes.IsDefaultOrEmpty && spline.HoverPoint is not null;
-        if (!hasCurve && !hasHover)
+        if (spline.Curve.IsEmpty)
             return;
-
-        float innerPx = (float)(spline.Width * window.Zoom);
-        float outerPx = (float)(spline.OuterWidth * window.Zoom);
-        if (innerPx < 1f && outerPx < 1f)
-            return;
-
-        var paths = BuildIsoSplinePaths(window, places, ground, spline, hasCurve);
-        if (paths.Count == 0)
-            return;
-
-        float gLeft = (float)((ground.Left - window.X) * window.Zoom);
-        float gTop = (float)(2.0 * (ground.Top - window.Y) * window.Zoom);
-        float gRight = (float)((ground.Right - window.X) * window.Zoom);
-        float gBottom = (float)(2.0 * (ground.Bottom - window.Y) * window.Zoom);
-
+        // drawn twice as high and squashed, so that round caps and joins become isometric ovals
+        var paths = Spines(window, places, ground, spline, 2f).Select(line => Path([line])).ToArray();
         canvas.Save();
         canvas.Scale(1f, 0.5f);
-        canvas.ClipRect(new SKRect(gLeft, gTop, gRight, gBottom));
-
-        try
-        {
-            // Outer edge / shoreline bank first, underneath the inner road or river ribbon
-            if (!spline.Erase && spline.EdgeMaterial is not null && outerPx > innerPx && outerPx >= 2f)
-                DrawMaterialPass(canvas, paths, spline.EdgeMaterial, isEdge: true, erase: false, outerPx, spline.Soft, spline.Strength, spline.HardEdge, window, ground, pictures);
-
-            if (innerPx >= 1f)
-                DrawMaterialPass(canvas, paths, spline.Material, isEdge: false, spline.Erase, innerPx, spline.Soft, spline.Strength, spline.HardEdge, window, ground, pictures);
-        }
-        finally
-        {
-            canvas.Restore();
-            foreach (var p in paths)
-                p.Dispose();
-        }
+        canvas.ClipRect(new((float)((ground.Left - window.X) * window.Zoom), (float)(2.0 * (ground.Top - window.Y) * window.Zoom),
+            (float)((ground.Right - window.X) * window.Zoom), (float)(2.0 * (ground.Bottom - window.Y) * window.Zoom)));
+        if (spline.Rim is { } rim)
+            DrawBand(canvas, paths, rim, true, spline.Strength, window, ground, pictures);
+        DrawBand(canvas, paths, spline.Road, false, spline.Strength, window, ground, pictures);
+        canvas.Restore();
+        foreach (var path in paths)
+            path.Dispose();
     }
 
-    private static List<SKPath> BuildIsoSplinePaths(
-        MapWindow window,
-        MapGeometry places,
-        PixelRect ground,
-        SplineShape spline,
-        bool hasCurve)
-    {
-        var paths = new List<SKPath>();
-        if (!hasCurve)
-        {
-            var (hx, hy) = spline.HoverPoint!.Value;
-            float cx = (float)((ground.Left + hx - window.X) * window.Zoom);
-            float cy = (float)(2.0 * (ground.Top + hy - window.Y) * window.Zoom);
-            // Zero-length line with Round cap becomes an exact isometric disc/oval after Scale(1, 0.5)
-            var dot = new SKPath();
-            dot.MoveTo(cx, cy);
-            dot.LineTo(cx + 0.01f, cy);
-            paths.Add(dot);
-            return paths;
-        }
-
-        if (spline.Symmetry == SymmetryMode.Off)
-        {
-            var path = new SKPath();
-            for (int i = 0; i < spline.Curve.Length; i++)
-            {
-                float sx = (float)((ground.Left + spline.Curve[i].X - window.X) * window.Zoom);
-                float sy = (float)(2.0 * (ground.Top + spline.Curve[i].Y - window.Y) * window.Zoom);
-                if (i == 0)
-                    path.MoveTo(sx, sy);
-                else
-                    path.LineTo(sx, sy);
-            }
-            paths.Add(path);
-            return paths;
-        }
-
-        for (int i = 0; i < spline.Curve.Length; i++)
-        {
-            var mirrors = Symmetry.WorldPixels(spline.Symmetry, places, spline.Curve[i].X + ground.Left, spline.Curve[i].Y + ground.Top);
-            if (i == 0)
-            {
-                for (int m = 0; m < mirrors.Length; m++)
-                {
-                    var p = new SKPath();
-                    p.MoveTo((float)((mirrors[m].X - window.X) * window.Zoom), (float)(2.0 * (mirrors[m].Y - window.Y) * window.Zoom));
-                    paths.Add(p);
-                }
-            }
-            else
-            {
-                for (int m = 0; m < Math.Min(paths.Count, mirrors.Length); m++)
-                    paths[m].LineTo((float)((mirrors[m].X - window.X) * window.Zoom), (float)(2.0 * (mirrors[m].Y - window.Y) * window.Zoom));
-            }
-        }
-        return paths;
-    }
-
-    private static void DrawMaterialPass(
-        SKCanvas canvas,
-        List<SKPath> paths,
-        PaintSource? source,
-        bool isEdge,
-        bool erase,
-        float strokeWidthPx,
-        int soft,
-        int strength,
-        bool hardEdge,
-        MapWindow window,
-        PixelRect ground,
+    /// <summary>Each mirror on its own, so that where they cross the preview is as strong as both.</summary>
+    private static void DrawBand(SKCanvas canvas, SKPath[] paths, SplineBand band, bool rim, int strength, MapWindow window, PixelRect ground,
         PictureStore pictures)
     {
-        float strengthFactor = Math.Clamp(strength, 1, 100) / 100f;
-        byte alpha = (byte)Math.Clamp(Math.Round(strengthFactor * 255f), 1, 255);
-        float drawWidth = strokeWidthPx;
-
-        SKShader? shader = null;
-        SKMaskFilter? maskFilter = null;
-        SKColorFilter? colorFilter = null;
-        try
+        float width = (float)(band.Width * window.Zoom), soft = Math.Clamp(band.Soft, 0, 100) / 100f;
+        if (width < 1f)
+            return;
+        var texture = band.Ink as SplineInk.Texture;
+        var image = texture is null ? null : pictures.Get(texture.Path, PictureStore.LevelFor(window.Zoom));
+        using var shader = image is null ? null : SKShader.CreateImage(image, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat,
+            SKMatrix.CreateScaleTranslation((float)(PaintPlane.Size * window.Zoom / image.Width), (float)(2.0 * PaintPlane.Size * window.Zoom / image.Height),
+                (float)((ground.Left - window.X) * window.Zoom), (float)(2.0 * (ground.Top - window.Y) * window.Zoom)));
+        using var tint = shader is null || texture is not { Tint: not 0 and var water } ? null
+            : SKColorFilter.CreateBlendMode(Rgb(water).WithAlpha(110), SKBlendMode.SrcATop);
+        using var blur = soft > 0 ? SKMaskFilter.CreateBlur(SKBlurStyle.Normal, Math.Clamp(width * soft * 0.18f, 0.5f, 32f)) : null;
+        using var paint = new SKPaint
         {
-            using var paint = new SKPaint
-            {
-                Style = SKPaintStyle.Stroke,
-                StrokeCap = SKStrokeCap.Round,
-                StrokeJoin = SKStrokeJoin.Round,
-                IsAntialias = true,
-            };
-
-            if (erase)
-            {
-                paint.Color = new SKColor(235, 95, 85, (byte)Math.Clamp(strength * 0.9, 30, 110));
-            }
-            else if (source is { Kind: PaintKind.Empty })
-            {
-                paint.Color = new SKColor(12, 14, 20, (byte)Math.Clamp(strength * 2.1, 40, 215));
-            }
-            else if (source is { Kind: PaintKind.Water, Paths.IsEmpty: true })
-            {
-                uint tint = source.Tint;
-                byte ta = (byte)Math.Clamp(Math.Round(((tint >> 24) & 0xFF) * strengthFactor), 20, 255);
-                paint.Color = new SKColor((byte)((tint >> 16) & 0xFF), (byte)((tint >> 8) & 0xFF), (byte)(tint & 0xFF), ta);
-            }
-            else if (source is { Paths: [var path, ..] })
-            {
-                var img = pictures.Get(path, PictureStore.LevelFor(window.Zoom));
-                if (img is not null)
-                {
-                    float tx = (float)((ground.Left - window.X) * window.Zoom);
-                    float ty = (float)(2.0 * (ground.Top - window.Y) * window.Zoom);
-                    float sx = (float)(PaintPlane.Size * window.Zoom / img.Width);
-                    float sy = (float)(2.0 * PaintPlane.Size * window.Zoom / img.Height);
-                    shader = SKShader.CreateImage(img, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat,
-                        SKMatrix.CreateScaleTranslation(sx, sy, tx, ty));
-                    paint.Shader = shader;
-
-                    if (source.Kind == PaintKind.Water && source.Tint != 0)
-                    {
-                        uint tint = source.Tint;
-                        byte waterAlpha = (byte)((tint >> 24) & 0xFF);
-                        byte combined = waterAlpha > 0
-                            ? (byte)Math.Clamp(Math.Round(waterAlpha * strengthFactor), 20, 255)
-                            : alpha;
-                        paint.Color = SKColors.White.WithAlpha(combined);
-                        colorFilter = SKColorFilter.CreateBlendMode(
-                            new SKColor((byte)((tint >> 16) & 0xFF), (byte)((tint >> 8) & 0xFF), (byte)(tint & 0xFF), 110),
-                            SKBlendMode.SrcATop);
-                        paint.ColorFilter = colorFilter;
-                    }
-                    else
-                    {
-                        paint.Color = SKColors.White.WithAlpha(alpha);
-                    }
-                }
-                else
-                {
-                    paint.Color = isEdge ? new SKColor(255, 198, 88, 72) : new SKColor(120, 220, 255, 72);
-                }
-            }
-            else
-            {
-                paint.Color = isEdge ? new SKColor(255, 198, 88, 56) : new SKColor(255, 255, 255, 68);
-            }
-
-            if (soft > 0 && !(isEdge && hardEdge))
-            {
-                float blurRatio = Math.Clamp(soft, 0, 100) / 100f;
-                float sigma = Math.Clamp(strokeWidthPx * blurRatio * 0.18f, 0.5f, 32f);
-                drawWidth = Math.Max(1f, strokeWidthPx * (1f - 0.16f * blurRatio));
-                maskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, sigma);
-                paint.MaskFilter = maskFilter;
-            }
-
-            paint.StrokeWidth = drawWidth;
-            foreach (var p in paths)
-                canvas.DrawPath(p, paint);
-        }
-        finally
-        {
-            colorFilter?.Dispose();
-            maskFilter?.Dispose();
-            shader?.Dispose();
-        }
+            Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round, IsAntialias = true,
+            StrokeWidth = Math.Max(1f, width * (1f - 0.16f * soft)), Color = Colour(band.Ink, rim, shader is not null, strength),
+            Shader = shader, ColorFilter = tint, MaskFilter = blur,
+        };
+        foreach (var path in paths)
+            canvas.DrawPath(path, paint);
     }
 
-    /// <summary>Draws the live Catmull-Rom road/river spline centerline, optional bank prop markers, hover rings, and control nodes on top of sprites.</summary>
+    /// <summary>The colour of a band, which is the opacity of its texture when <paramref name="loaded"/>.</summary>
+    private static SKColor Colour(SplineInk ink, bool rim, bool loaded, int strength)
+    {
+        float strong = Math.Clamp(strength, 1, 100) / 100f;
+        byte Alpha(uint most, int least) => (byte)Math.Clamp(Math.Round(most * strong), least, 255);
+        return ink switch
+        {
+            SplineInk.Erase => new(235, 95, 85, (byte)Math.Clamp(strength * 0.9, 30, 110)),
+            SplineInk.Hole => new(12, 14, 20, (byte)Math.Clamp(strength * 2.1, 40, 215)),
+            SplineInk.FlatWater(var water) => Rgb(water).WithAlpha(Alpha(water >> 24, 20)),
+            SplineInk.Texture(_, var water) when loaded => SKColors.White.WithAlpha(water >> 24 > 0 ? Alpha(water >> 24, 20) : Alpha(255, 1)),
+            SplineInk.Texture => rim ? new(255, 198, 88, 72) : new(120, 220, 255, 72),
+            _ => rim ? new(255, 198, 88, 56) : new(255, 255, 255, 68), // Original, Untextured
+        };
+    }
+
+    private static SKColor Rgb(uint argb) => new((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+
+    /// <summary>
+    /// The centerline of a spline with its symmetry mirrors dashed, the bank prop places, and the nodes, over the sprites; or before the
+    /// first click the brush outline.
+    /// </summary>
     public static void DrawSpline(SKCanvas canvas, MapWindow window, MapGeometry places, PixelRect ground, SplineShape spline)
     {
-        SKPoint On(double x, double y) =>
-            new((float)((ground.Left + x - window.X) * window.Zoom), (float)((ground.Top + y - window.Y) * window.Zoom));
+        SKPoint On((double X, double Y) p) =>
+            new((float)((ground.Left + p.X - window.X) * window.Zoom), (float)((ground.Top + p.Y - window.Y) * window.Zoom));
 
-        if (!spline.Curve.IsDefaultOrEmpty && spline.Curve.Length >= 2)
+        if (spline.Curve is [var (x, y)])
+            DrawBrush(canvas, window, ground, new(x, y, spline.Road.Width, 0, [], OuterWidth: spline.Rim?.Width ?? 0));
+        else if (Spines(window, places, ground, spline, 1f) is [var middle, .. var mirrors])
+            DrawSpines(canvas, window, middle, mirrors, spline.Road.Ink);
+        using var dot = new SKPaint { IsAntialias = true };
+        float radius = Math.Clamp((float)(window.Zoom * 4.2), 2.5f, 5f);
+        foreach (var bank in spline.BankProps)
+            Dot(On(bank), [(new(0, 0, 0, 175), radius + 1.2f), (new(74, 222, 128, 235), radius)]);
+        for (int i = 0; i < spline.Nodes.Length; i++)
         {
-            // When erasing or when no material texture is selected, show a subtle dashed centerline
-            bool subtle = spline.Erase || spline.Material is null;
-            using var centerPath = new SKPath();
-            centerPath.MoveTo(On(spline.Curve[0].X, spline.Curve[0].Y));
-            for (int i = 1; i < spline.Curve.Length; i++)
-                centerPath.LineTo(On(spline.Curve[i].X, spline.Curve[i].Y));
-
-            if (subtle)
-            {
-                using var dash = SKPathEffect.CreateDash([6f * window.Line, 4f * window.Line], 0);
-                using var stroke = new SKPaint
-                {
-                    Style = SKPaintStyle.Stroke,
-                    StrokeWidth = Math.Max(1.4f, window.Line * 1.2f),
-                    Color = spline.Erase ? new SKColor(245, 110, 100, 225) : new SKColor(255, 255, 255, 185),
-                    PathEffect = dash,
-                    IsAntialias = true,
-                };
-                canvas.DrawPath(centerPath, stroke);
-            }
-            else
-            {
-                Outline.Draw(canvas, centerPath, Math.Max(1.1f, window.Line * 1.0f), new SKColor(80, 225, 255, 195));
-            }
-
-            if (spline.Symmetry != SymmetryMode.Off)
-            {
-                var mirrorPaths = new List<SKPath>();
-                for (int i = 0; i < spline.Curve.Length; i++)
-                {
-                    var mirrors = Symmetry.WorldPixels(spline.Symmetry, places, spline.Curve[i].X + ground.Left, spline.Curve[i].Y + ground.Top);
-                    if (i == 0)
-                    {
-                        for (int m = 1; m < mirrors.Length; m++)
-                        {
-                            var mp = new SKPath();
-                            mp.MoveTo((float)((mirrors[m].X - window.X) * window.Zoom), (float)((mirrors[m].Y - window.Y) * window.Zoom));
-                            mirrorPaths.Add(mp);
-                        }
-                    }
-                    else
-                    {
-                        for (int m = 1; m < Math.Min(mirrorPaths.Count + 1, mirrors.Length); m++)
-                            mirrorPaths[m - 1].LineTo((float)((mirrors[m].X - window.X) * window.Zoom), (float)((mirrors[m].Y - window.Y) * window.Zoom));
-                    }
-                }
-                using var mirrorDash = SKPathEffect.CreateDash([5f * window.Line, 4f * window.Line], 0);
-                using var mirrorPaint = new SKPaint
-                {
-                    Style = SKPaintStyle.Stroke,
-                    StrokeWidth = Math.Max(1f, window.Line * 0.9f),
-                    Color = new SKColor(80, 225, 255, 145),
-                    PathEffect = mirrorDash,
-                    IsAntialias = true,
-                };
-                foreach (var mp in mirrorPaths)
-                {
-                    canvas.DrawPath(mp, mirrorPaint);
-                    mp.Dispose();
-                }
-            }
-        }
-        else if (spline.Nodes.IsDefaultOrEmpty && spline.HoverPoint is var (hx, hy))
-        {
-            // Before the first point is clicked, show crisp brush outline rings around the live material oval
-            var mid = On(hx, hy);
-            float wide = (float)(spline.Width / 2 * window.Zoom);
-            using var oval = new SKPath();
-            oval.AddOval(new(mid.X - wide, mid.Y - wide / 2, mid.X + wide, mid.Y + wide / 2));
-            Outline.Draw(canvas, oval, window.Line, SKColors.White);
-            if (spline.OuterWidth > spline.Width)
-            {
-                float outWide = (float)(spline.OuterWidth / 2 * window.Zoom);
-                using var outOval = new SKPath();
-                outOval.AddOval(new(mid.X - outWide, mid.Y - outWide / 2, mid.X + outWide, mid.Y + outWide / 2));
-                Outline.Draw(canvas, outOval, window.Line * 0.9f, new SKColor(255, 198, 88, 220));
-            }
+            bool active = i == spline.ActiveNode;
+            float r = (active ? 6.5f : 5.0f) * Math.Max(1f, window.Line * 0.85f);
+            var ring = active ? new SKColor(255, 198, 88) : i >= 1 && i == spline.Nodes.Length - 1 ? new SKColor(74, 222, 128) : SKColors.White;
+            Dot(On(spline.Nodes[i]), [(new(12, 14, 18, 235), r + 1.8f), (ring, r), (new(18, 22, 28), r * 0.42f)]);
         }
 
-        // Optional roadside / riverbank prop placement preview dots
-        if (!spline.BankProps.IsDefaultOrEmpty)
+        void Dot(SKPoint at, ReadOnlySpan<(SKColor Colour, float Radius)> circles)
         {
-            using var propPaint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Fill };
-            float r = Math.Clamp((float)(window.Zoom * 4.2), 2.5f, 5f);
-            foreach (var (bx, by) in spline.BankProps)
+            foreach (var (colour, r) in circles)
             {
-                var pt = On(bx, by);
-                propPaint.Color = new SKColor(0, 0, 0, 175);
-                canvas.DrawCircle(pt, r + 1.2f, propPaint);
-                propPaint.Color = new SKColor(74, 222, 128, 235);
-                canvas.DrawCircle(pt, r, propPaint);
-            }
-        }
-
-        // Control node handles
-        if (!spline.Nodes.IsDefaultOrEmpty)
-        {
-            using var nodePaint = new SKPaint { IsAntialias = true };
-            for (int i = 0; i < spline.Nodes.Length; i++)
-            {
-                var pt = On(spline.Nodes[i].X, spline.Nodes[i].Y);
-                bool active = i == spline.ActiveNode;
-                bool last = i == spline.Nodes.Length - 1 && spline.Nodes.Length >= 2;
-                float r = (active ? 6.5f : 5.0f) * Math.Max(1f, window.Line * 0.85f);
-
-                nodePaint.Style = SKPaintStyle.Fill;
-                nodePaint.Color = new SKColor(12, 14, 18, 235);
-                canvas.DrawCircle(pt, r + 1.8f, nodePaint);
-
-                nodePaint.Color = active ? new SKColor(255, 198, 88)
-                    : last ? new SKColor(74, 222, 128)
-                    : SKColors.White;
-                canvas.DrawCircle(pt, r, nodePaint);
-
-                nodePaint.Color = new SKColor(18, 22, 28);
-                canvas.DrawCircle(pt, r * 0.42f, nodePaint);
+                dot.Color = colour;
+                canvas.DrawCircle(at, r, dot);
             }
         }
     }
+
+    /// <summary>Solid, or dashed when the spline takes paint away.</summary>
+    private static void DrawSpines(SKCanvas canvas, MapWindow window, SKPoint[] middle, SKPoint[][] mirrors, SplineInk ink)
+    {
+        using var line = Path([middle]);
+        if (ink is SplineInk.Erase or SplineInk.Original)
+            Dashed(line, 6f, Math.Max(1.4f, window.Line * 1.2f), ink is SplineInk.Erase ? new(245, 110, 100, 225) : new(255, 255, 255, 185));
+        else
+            Outline.Draw(canvas, line, Math.Max(1.1f, window.Line), new SKColor(80, 225, 255, 195));
+        using var mirrored = Path(mirrors);
+        Dashed(mirrored, 5f, Math.Max(1f, window.Line * 0.9f), new(80, 225, 255, 145));
+
+        void Dashed(SKPath path, float dash, float width, SKColor colour)
+        {
+            using var effect = SKPathEffect.CreateDash([dash * window.Line, 4f * window.Line], 0);
+            using var paint = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = width, Color = colour, PathEffect = effect, IsAntialias = true };
+            canvas.DrawPath(path, paint);
+        }
+    }
+
+    /// <summary>The curve on screen and then each of its symmetry mirrors, with y times <paramref name="high"/>.</summary>
+    private static SKPoint[][] Spines(MapWindow window, MapGeometry places, PixelRect ground, SplineShape spline, float high)
+    {
+        var mode = spline.Curve.Length > 1 ? spline.Symmetry : SymmetryMode.Off;
+        var mirrored = spline.Curve.Select(p => Symmetry.WorldPixels(mode, places, ground.Left + p.X, ground.Top + p.Y)).ToArray();
+        return [.. Enumerable.Range(0, mirrored.Length == 0 ? 0 : mirrored[0].Length).Select(m => mirrored
+            .Select(p => new SKPoint((float)((p[m].X - window.X) * window.Zoom), (float)(high * (p[m].Y - window.Y) * window.Zoom))).ToArray())];
+    }
+
+    /// <summary>Open lines; one point is a dot, for round caps to draw.</summary>
+    private static SKPath Path(IEnumerable<SKPoint[]> lines)
+    {
+        var path = new SKPath();
+        foreach (var line in lines)
+            path.AddPoly(line.Length > 1 ? line : [line[0], line[0] + new SKPoint(0.01f, 0)], close: false);
+        return path;
+    }
+
 
     /// <summary>Call only when nothing draws from it any more.</summary>
     public void Dispose()

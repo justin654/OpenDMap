@@ -1,92 +1,65 @@
 using System.Collections.Immutable;
 using OpenDMap.Formats;
+using Point = (double X, double Y);
 
 namespace OpenDMap.Editing;
 
-/// <summary>Interactive Catmull-Rom curved road, trail, and river spline mode on <see cref="PaintTool"/>.</summary>
+/// <summary>Curved roads, trails and rivers on <see cref="PaintTool"/>: a Catmull-Rom curve through clicked nodes, painted by Apply.</summary>
 public sealed partial class PaintTool
 {
     private const double NodeHitRadiusPx = 20.0;
     private const long DoubleClickMs = 420;
 
-    private readonly List<(double X, double Y)> splineNodes = [];
+    private readonly List<Point> splineNodes = [];
     private int draggedSplineNode = -1;
+    /// <summary>The press was a double click on the last node: the release applies the spline.</summary>
     private bool commitSplineOnRelease;
-    private long lastSplineNodeClickTick;
-    private int lastSplineNodeClicked = -1;
-    private (double X, double Y)? splineHover;
+    private (int Node, long Tick) lastNodeClick = (-1, 0);
+    private Point? splineHover;
 
-    /// <summary>Optional roadside / riverbank prop placement enabled when committing a spline.</summary>
+    /// <summary>Applying a spline also scatters props along both banks.</summary>
     public bool SplineProps { get; set; }
-    /// <summary>Minimum cell spacing between roadside / riverbank props.</summary>
+    /// <summary>Least cells between bank props.</summary>
     public int SplinePropSpacing { get; set => field = Math.Clamp(value, 2, 24); } = 4;
-    /// <summary>Supplies candidate <see cref="MapObject"/>s (from Scatter pool or selected Library item) for roadside props.</summary>
+    /// <summary>The props to scatter along the banks: the Scatter pool or the Library pick.</summary>
     public Func<IReadOnlyList<MapObject>>? SplinePropPool { get; set; }
 
     public int SplineNodeCount => splineNodes.Count;
     public bool HasSplineInProgress => Shape == PaintShape.Spline && splineNodes.Count > 0;
-    /// <summary>Raised whenever spline control points are added, moved, removed, cleared, or committed.</summary>
+    /// <summary>Nodes were added, removed, cleared or applied.</summary>
     public event Action? SplineChanged;
 
     private void SplineDown(ToolPoint at)
     {
-        var gp = OnGround(at);
-        int hit = FindSplineNode(gp);
-
+        var point = OnGround(at);
+        splineHover = point;
+        int hit = FindSplineNode(point);
         if (at.Right)
         {
-            if (hit >= 0)
-                splineNodes.RemoveAt(hit);
-            else if (splineNodes.Count > 0)
-                splineNodes.RemoveAt(splineNodes.Count - 1);
-            draggedSplineNode = -1;
-            commitSplineOnRelease = false;
-            SplineChanged?.Invoke();
-            ShowPlace(at);
+            RemoveSplineNode(hit >= 0 ? hit : splineNodes.Count - 1);
             return;
         }
-
         long now = Environment.TickCount64;
-        if (hit >= 0)
-        {
-            // Double-clicking the final node commits the curve cleanly
-            if (hit == splineNodes.Count - 1 && splineNodes.Count >= 2
-                && lastSplineNodeClicked == hit && now - lastSplineNodeClickTick <= DoubleClickMs)
-            {
-                commitSplineOnRelease = true;
-                draggedSplineNode = -1;
-                Active = true;
-                return;
-            }
-            lastSplineNodeClicked = hit;
-            lastSplineNodeClickTick = now;
-            draggedSplineNode = hit;
-            Active = true;
-            ShowPlace(at);
-            return;
-        }
-
-        splineNodes.Add(gp);
-        draggedSplineNode = splineNodes.Count - 1;
-        lastSplineNodeClicked = draggedSplineNode;
-        lastSplineNodeClickTick = now;
-        commitSplineOnRelease = false;
+        commitSplineOnRelease = hit >= 1 && hit == splineNodes.Count - 1 && lastNodeClick.Node == hit && now - lastNodeClick.Tick <= DoubleClickMs;
         Active = true;
-        SplineChanged?.Invoke();
-        ShowPlace(at);
+        if (commitSplineOnRelease)
+            return;
+        if (hit < 0)
+        {
+            splineNodes.Add(point);
+            hit = splineNodes.Count - 1;
+            SplineChanged?.Invoke();
+        }
+        draggedSplineNode = hit;
+        lastNodeClick = (hit, now);
+        RefreshSplinePreview();
     }
 
     private void SplineMove(ToolPoint at)
     {
-        if (Ground is null)
-        {
-            ShowPlace(at);
-            return;
-        }
-        var gp = OnGround(at);
-        splineHover = gp;
-        if (Active && draggedSplineNode >= 0 && draggedSplineNode < splineNodes.Count)
-            splineNodes[draggedSplineNode] = gp;
+        splineHover = Ground is null ? null : OnGround(at);
+        if (draggedSplineNode >= 0 && splineHover is { } point)
+            splineNodes[draggedSplineNode] = point;
         ShowPlace(at);
     }
 
@@ -94,224 +67,118 @@ public sealed partial class PaintTool
     {
         if (!Active)
             return;
-        if (Ground is null)
-        {
-            Active = false;
-            return;
-        }
-        var gp = OnGround(at);
-        if (draggedSplineNode >= 0 && draggedSplineNode < splineNodes.Count)
-            splineNodes[draggedSplineNode] = gp;
-        draggedSplineNode = -1;
         Active = false;
-
+        if (draggedSplineNode >= 0)
+            splineNodes[draggedSplineNode] = OnGround(at);
+        draggedSplineNode = -1;
         if (commitSplineOnRelease)
-        {
-            commitSplineOnRelease = false;
             CommitSpline();
-            return;
-        }
-        ShowPlace(at);
+        else
+            RefreshSplinePreview();
     }
 
-    public bool RemoveLastSplineNode()
+    public bool RemoveLastSplineNode() => RemoveSplineNode(splineNodes.Count - 1);
+
+    private bool RemoveSplineNode(int node)
     {
-        if (splineNodes.Count == 0)
+        if (node < 0)
             return false;
-        splineNodes.RemoveAt(splineNodes.Count - 1);
-        draggedSplineNode = -1;
-        SplineChanged?.Invoke();
-        RefreshSplinePreview();
+        splineNodes.RemoveAt(node);
+        NodesTakenAway();
         return true;
     }
 
     public void ClearSpline()
     {
-        if (splineNodes.Count == 0 && draggedSplineNode < 0)
+        if (splineNodes.Count == 0)
             return;
         splineNodes.Clear();
+        NodesTakenAway();
+    }
+
+    private void NodesTakenAway()
+    {
         draggedSplineNode = -1;
-        commitSplineOnRelease = false;
         SplineChanged?.Invoke();
         RefreshSplinePreview();
     }
 
-    /// <summary>Paints the active Catmull-Rom curve onto the map (and places optional roadside/riverbank props) as one undo step.</summary>
+    /// <summary>Paints the curve as a brush stroke along it, with the bank props, as one step; a closed one comes back to the start.</summary>
     public bool CommitSpline(bool closed = false)
     {
-        if (Ground is null)
+        if (WhyNoSpline() is { } why)
         {
-            Refuse("This map's ground is missing");
+            Refuse(why);
             return false;
         }
-        if (splineNodes.Count < 2)
-        {
-            Refuse("Click at least 2 points on the map to paint a curve");
-            return false;
-        }
-        if (!Erase && Source is null && SourceName.Length == 0)
-        {
-            Refuse("Choose a texture");
-            return false;
-        }
-
-        var curve = SplineMath.Evaluate(splineNodes, stepPixels: 6.0, closed: closed);
+        var curve = SplineMath.Evaluate(splineNodes, closed: closed);
         if (curve.Length < 2)
             return false;
-
-        var firstPt = new ToolPoint(splineNodes[0].X + Ground.Place.Left, splineNodes[0].Y + Ground.Place.Top, false, false, false, false);
-        var source = SourceAt(firstPt);
-        var on = CanvasFor(source);
-        bool hasRim = on.RimSource >= 0 || on.ShoreUnderWater;
-        var landBrush = on.Land is { } land ? LandBrushOn(on, land) : null;
-        var waterBrush = on.Water is { } water ? WaterBrushOn(on, water) : null;
-        var place = Ground.Place;
-
-        GroundPaint paint = on.Paint;
-        if (Symmetry == SymmetryMode.Off)
-        {
-            if (landBrush is not null)
-                foreach (var pt in curve)
-                    paint = landBrush.To(pt.X, pt.Y);
-            if (waterBrush is not null)
-            {
-                GroundPaint wp = on.Water!;
-                foreach (var pt in curve)
-                    wp = waterBrush.To(pt.X, pt.Y);
-                paint = WaterEdits.With(paint, wp);
-            }
-        }
-        else
-        {
-            (double X, double Y)[]? prev = null;
-            foreach (var pt in curve)
-            {
-                var worldMirrors = Editing.Symmetry.WorldPixels(Symmetry, Editor.State.Places, pt.X + place.Left, pt.Y + place.Top);
-                var cur = Array.ConvertAll(worldMirrors, p => (X: p.X - place.Left, Y: p.Y - place.Top));
-                var from = prev is { Length: var len } && len == cur.Length ? prev : cur;
-                prev = cur;
-
-                if (landBrush is not null)
-                    for (int i = 0; i < cur.Length; i++)
-                        paint = landBrush.Segment(from[i], cur[i]);
-                if (waterBrush is not null)
-                {
-                    GroundPaint wp = paint.Water ?? on.Water!;
-                    for (int i = 0; i < cur.Length; i++)
-                        wp = waterBrush.Segment(from[i], cur[i]);
-                    paint = WaterEdits.With(paint, wp);
-                }
-            }
-        }
-
-        if (ReferenceEquals(paint, on.Paint))
-        {
-            if (on is { Land: null, WaterSource: < 0 })
-                Refuse(NothingToErase());
-            ClearSpline();
+        start = new(splineNodes[0].X + Ground!.Place.Left, splineNodes[0].Y + Ground.Place.Top, false, false, false, false);
+        var painting = stroke = NewStroke(start, "Spline");
+        foreach (var point in curve.AsSpan()[..^1])
+            Advance(painting, point);
+        Draw(curve[^1]);
+        var pool = BankPool();
+        bool painted = !ReferenceEquals(Editor.State, painting.Edits.Before);
+        var banks = pool.Count == 0 || !painted ? [] : BankCells(curve, painting.On.HasRim);
+        var symmetry = Symmetry;
+        if (!EndStroke(keep: true, s => PlaceBankProps(s, banks, pool, symmetry)))
             return false;
-        }
-
-        if (EdgeHard && landBrush?.TouchedBox is { } fullBox && ShouldExtrudeCliff(on))
-            paint = CliffEdits.ExtrudeOverSky(paint, Pixels!, fullBox, WorldCliffMaterial(on, fullBox), EdgeSize, EdgeOrganic, CliffStyle, on.Paint);
-
-        if (TooMany(Ground, on.Paint, paint))
-        {
-            Refuse(TooManyText);
-            return false;
-        }
-
-        var (pixels, colours) = (Pixels!, ColoursOf(Pixels!));
-        var own = source is null ? null : Own;
-        var edgeOwn = hasRim ? EdgeOwn : null;
-        var propPool = !Erase && SplineProps ? (SplinePropPool?.Invoke() ?? []) : [];
-        var worldCurve = curve.Select(p => (X: p.X + place.Left, Y: p.Y + place.Top)).ToArray();
-        double totalDiameterCells = hasRim ? Size + 2 * EdgeSize : Size;
-        int propSpacing = SplinePropSpacing;
-        var sym = Symmetry;
-
-        string stepName = NameOf("Spline", source);
-        Editor.Apply(stepName, before =>
-        {
-            var next = SetPaint(before, paint, own, edgeOwn);
-            next = WaterCells.Follow(before, next, pixels.Base.Place, BlocksNow);
-            next = WithSky(before, next, pixels, colours, default);
-
-            if (propPool.Count > 0)
-                next = PlaceBankProps(next, worldCurve, totalDiameterCells, propSpacing, propPool, sym);
-            return next;
-        });
-
-        KeepEnd(curve[^1]);
-        splineNodes.Clear();
-        draggedSplineNode = -1;
-        commitSplineOnRelease = false;
-        SplineChanged?.Invoke();
-        RefreshSplinePreview();
-        return true;
+        ClearSpline();
+        return painted;
     }
 
-    private static MapState PlaceBankProps(
-        MapState state,
-        IReadOnlyList<(double X, double Y)> worldCurve,
-        double corridorDiameterCells,
-        int spacingCells,
-        IReadOnlyList<MapObject> pool,
-        SymmetryMode sym)
+    private string? WhyNoSpline() => Ground is null ? "This map's ground is missing"
+        : splineNodes.Count < 2 ? "Click at least 2 points on the map to paint a curve"
+        : !Erase && Source is null && SourceName.Length == 0 ? "Choose a texture" : null;
+
+    private IReadOnlyList<MapObject> BankPool() => !Erase && SplineProps ? SplinePropPool?.Invoke() ?? [] : [];
+
+    private ImmutableArray<(int CellX, int CellY)> BankCells(ImmutableArray<Point> curve, bool rim)
     {
-        var bankCells = SplineMath.SampleBankCells(worldCurve, state.Places, corridorDiameterCells, spacingCells);
-        if (bankCells.IsEmpty)
-            return state;
+        var place = Ground!.Place;
+        return SplineMath.SampleBankCells([.. curve.Select(p => (p.X + place.Left, p.Y + place.Top))], Editor.State.Places,
+            rim ? Size + 2 * EdgeSize : Size, SplinePropSpacing);
+    }
 
+    private static MapState PlaceBankProps(MapState state, ImmutableArray<(int CellX, int CellY)> banks, IReadOnlyList<MapObject> pool,
+        SymmetryMode symmetry)
+    {
         var things = new List<MapThing>();
-        var occupied = new HashSet<(int X, int Y)>();
-        for (int i = 0; i < bankCells.Length; i++)
+        var taken = new HashSet<(int X, int Y)>();
+        for (int i = 0; i < banks.Length; i++)
         {
-            var (cx, cy) = bankCells[i];
-            // Deterministic pseudo-random choice from pool based on cell coordinates
-            int hash = unchecked((cx * 73856093) ^ (cy * 19349663) ^ (i * 83492791)) & 0x7FFFFFFF;
-            var proto = pool[hash % pool.Count];
-
-            foreach (var (mx, my) in Editing.Symmetry.Cells(sym, state.Places, cx, cy, clampInside: true))
+            var (cx, cy) = banks[i];
+            // the same prop for the same place
+            var proto = pool[(unchecked((cx * 73856093) ^ (cy * 19349663) ^ (i * 83492791)) & 0x7FFFFFFF) % pool.Count];
+            foreach (var (x, y) in Editing.Symmetry.Cells(symmetry, state.Places, cx, cy, clampInside: true))
             {
-                if (!state.Places.Contains(mx, my) || !occupied.Add((mx, my)))
+                if (!taken.Add((x, y)) || state.Cells[x, y].IsBlocked || state.Flooded?[x, y].IsBlocked == true)
                     continue;
-                if (state.Cells[mx, my].IsBlocked || state.Flooded?[mx, my].IsBlocked == true)
-                    continue;
-
+                var middle = state.Places.CellMiddle(x, y);
                 MapThing placed = proto switch
                 {
-                    CoverObject c => c with { X = mx, Y = my, OnGround = state.Version >= 1006 && c.OnGround },
-                    SceneObject sc => sc with { X = mx, Y = my },
-                    EffectObject ef => state.Places.CellMiddle(mx, my) is var (ewx, ewy)
-                        ? (ef with { X = ewx, Y = ewy }).FitTo(state.Version)
-                        : ef,
+                    CoverObject c => c with { X = x, Y = y, OnGround = state.Version >= 1006 && c.OnGround },
+                    SceneObject s => s with { X = x, Y = y },
+                    EffectObject e => (e with { X = middle.X, Y = middle.Y }).FitTo(state.Version),
                     _ => proto,
                 };
                 if (ObjectEdits.WhyNot(state, [placed]) is null && ObjectEdits.Outside(state, [placed]) is null)
                     things.Add(placed);
             }
         }
-
         return things.Count == 0 ? state : ObjectEdits.Add(state, [.. things], out _);
     }
 
-    private int FindSplineNode((double X, double Y) gp)
-    {
-        double bestSq = NodeHitRadiusPx * NodeHitRadiusPx;
-        int found = -1;
-        for (int i = splineNodes.Count - 1; i >= 0; i--)
-        {
-            double dx = splineNodes[i].X - gp.X, dy = splineNodes[i].Y - gp.Y;
-            double dSq = dx * dx + dy * dy;
-            if (dSq <= bestSq)
-            {
-                bestSq = dSq;
-                found = i;
-            }
-        }
-        return found;
-    }
+    /// <summary>The nearest node in reach, the first of equals; or -1.</summary>
+    private int FindSplineNode(Point at) => splineNodes
+        .Select((n, i) => (Index: i, Distance: (n.X - at.X) * (n.X - at.X) + (n.Y - at.Y) * (n.Y - at.Y)))
+        .Where(n => n.Distance <= NodeHitRadiusPx * NodeHitRadiusPx)
+        .OrderBy(n => n.Distance)
+        .Select(n => n.Index)
+        .DefaultIfEmpty(-1)
+        .First();
 
     internal void LeaveSplineHover()
     {
@@ -319,69 +186,43 @@ public sealed partial class PaintTool
         RefreshSplinePreview();
     }
 
-    /// <summary>Refreshes the live preview of an in-progress spline after brush settings or textures change.</summary>
+    /// <summary>Shows a spline being drawn anew, after the brush or its textures changed.</summary>
     public void RefreshPreview()
     {
         if (HasSplineInProgress)
             RefreshSplinePreview();
     }
 
-    private void RefreshSplinePreview()
+    private void RefreshSplinePreview() => Show(Shape != PaintShape.Spline || WhyNot() is not null ? ToolPreview.None
+        : ToolPreview.None with { Spline = BuildSplineShape(splineHover) });
+
+    private SplineShape BuildSplineShape(Point? hover)
     {
-        if (Shape != PaintShape.Spline || Ground is null || WhyNot() is not null)
-        {
-            Show(ToolPreview.None);
-            return;
-        }
-        Show(ToolPreview.None with { Spline = BuildSplineShape(splineHover) });
+        int active = draggedSplineNode >= 0 ? draggedSplineNode : hover is { } h ? FindSplineNode(h) : -1;
+        var curve = PreviewCurve(!Active && active < 0 ? hover : null);
+        var on = CanvasFor(Erase ? null : Source);
+        var place = Ground!.Place;
+        var banks = BankPool().Count == 0 ? [] : BankCells(curve, on.HasRim).Select(c => Editor.State.Places.CellMiddle(c.CellX, c.CellY))
+            .Select(m => ((double)m.X - place.Left, (double)m.Y - place.Top)).ToImmutableArray();
+        var (road, rim) = Bands(on);
+        return new([.. splineNodes], curve, active, banks, road, rim, Strength, Symmetry);
     }
 
-    private SplineShape BuildSplineShape((double X, double Y)? hover)
+    /// <summary>The curve on to the mouse at <paramref name="tail"/>; before the first click, the brush there.</summary>
+    private ImmutableArray<Point> PreviewCurve(Point? tail)
     {
-        var on = CanvasFor(Erase ? null : Source);
-        bool showRim = (on.RimSource >= 0 || on.ShoreUnderWater) && !on.OnCorners;
-        double width = (on.ShoreUnderWater ? Size + 0.55 * EdgeSize : Size) * MapGeometry.CellWidth;
-        double outerWidth = showRim ? (on.ShoreUnderWater ? Size + 2.4 * EdgeSize : Size + 2 * EdgeSize) * MapGeometry.CellWidth : 0;
-        int effectiveSoft = on.ShoreUnderWater ? Math.Clamp(Math.Max(Soft, 42), 28, 68) : (Squares || on.OnCorners ? 0 : Soft);
+        List<Point> nodes = [.. splineNodes];
+        if (tail is { } t && (nodes.Count == 0 || Math.Abs(nodes[^1].X - t.X) + Math.Abs(nodes[^1].Y - t.Y) > 4))
+            nodes.Add(t);
+        return nodes.Count > 1 || splineNodes.Count == 0 ? SplineMath.Evaluate(nodes, stepPixels: 8.0) : [];
+    }
 
-        int activeIdx = draggedSplineNode >= 0 ? draggedSplineNode : hover is { } hp ? FindSplineNode(hp) : -1;
-        var previewNodes = new List<(double X, double Y)>(splineNodes.Count + 1);
-        previewNodes.AddRange(splineNodes);
-        if (!Active && activeIdx < 0 && hover is { } tail)
-        {
-            if (previewNodes.Count == 0 || (Math.Abs(previewNodes[^1].X - tail.X) + Math.Abs(previewNodes[^1].Y - tail.Y) > 4))
-                previewNodes.Add(tail);
-        }
-
-        var curve = previewNodes.Count >= 2 ? SplineMath.Evaluate(previewNodes, stepPixels: 8.0) : [];
-        ImmutableArray<(double X, double Y)> bankDots = [];
-        if (!Erase && SplineProps && curve.Length >= 2 && Ground is not null && (SplinePropPool?.Invoke()?.Count ?? 0) > 0)
-        {
-            var place = Ground.Place;
-            var worldCurve = curve.Select(p => (X: p.X + place.Left, Y: p.Y + place.Top)).ToArray();
-            double totalCells = showRim ? Size + 2 * EdgeSize : Size;
-            var cells = SplineMath.SampleBankCells(worldCurve, Editor.State.Places, totalCells, SplinePropSpacing);
-            bankDots = [.. cells.Select(c =>
-            {
-                var (wx, wy) = Editor.State.Places.CellMiddle(c.CellX, c.CellY);
-                return (wx - place.Left, wy - place.Top);
-            })];
-        }
-
-        return new(
-            [.. splineNodes],
-            curve,
-            width,
-            outerWidth,
-            activeIdx,
-            hover,
-            bankDots,
-            Material: Erase ? null : Source,
-            EdgeMaterial: showRim ? EdgeSource : null,
-            Soft: effectiveSoft,
-            Strength: Strength,
-            Erase: Erase,
-            HardEdge: EdgeHard,
-            Symmetry: Symmetry);
+    /// <summary>The road, and the rim or shore under it, as wide and soft as Apply paints them.</summary>
+    private (SplineBand Road, SplineBand? Rim) Bands(Canvas on)
+    {
+        bool shore = on.ShoreUnderWater;
+        int soft = shore ? Math.Clamp(Math.Max(Soft, 42), 28, 68) : Squares || on.OnCorners ? 0 : Soft;
+        var road = new SplineBand(Erase ? new SplineInk.Erase() : SplineInk.Of(Source), (shore ? Size + 0.55 * EdgeSize : Size) * MapGeometry.CellWidth, soft);
+        return (road, on.HasRim ? new(SplineInk.Of(EdgeSource), (Size + (shore ? 2.4 : 2) * EdgeSize) * MapGeometry.CellWidth, EdgeHard ? 0 : soft) : null);
     }
 }

@@ -30,24 +30,41 @@ public readonly record struct SquareRow(int Left, int Top, int Right)
 public readonly record struct StampShape(GroundPick Pick, int CellX, int CellY);
 
 /// <summary>
-/// Control points and sampled Catmull-Rom curve in ground pixels, with inner brush width, outer rim/shore width, active node index,
-/// and live material parameters for the world-space preview.
+/// A spline being drawn, in ground pixels: its nodes, the curve through them, where bank props go, and the road that Apply paints with
+/// the rim or shore under it. A <paramref name="Curve"/> of one point is the brush before the first click.
 /// </summary>
-public readonly record struct SplineShape(
-    ImmutableArray<(double X, double Y)> Nodes,
-    ImmutableArray<(double X, double Y)> Curve,
-    double Width,
-    double OuterWidth,
-    int ActiveNode = -1,
-    (double X, double Y)? HoverPoint = null,
-    ImmutableArray<(double X, double Y)> BankProps = default,
-    PaintSource? Material = null,
-    PaintSource? EdgeMaterial = null,
-    int Soft = 0,
-    int Strength = 100,
-    bool Erase = false,
-    bool HardEdge = true,
-    SymmetryMode Symmetry = SymmetryMode.Off);
+public readonly record struct SplineShape(ImmutableArray<(double X, double Y)> Nodes, ImmutableArray<(double X, double Y)> Curve,
+    int ActiveNode, ImmutableArray<(double X, double Y)> BankProps, SplineBand Road, SplineBand? Rim, int Strength, SymmetryMode Symmetry);
+
+/// <summary>A band along a spline, <paramref name="Width"/> in ground pixels and feathered by <paramref name="Soft"/>, 0 to 100.</summary>
+public readonly record struct SplineBand(SplineInk Ink, double Width, int Soft);
+
+/// <summary>What a band of a spline shows before it is painted.</summary>
+public abstract record SplineInk
+{
+    private SplineInk() { }
+
+    /// <summary>Paint taken away.</summary>
+    public sealed record Erase : SplineInk;
+    /// <summary>The original ground brought back.</summary>
+    public sealed record Original : SplineInk;
+    public sealed record Hole : SplineInk;
+    /// <summary>Water without a texture.</summary>
+    public sealed record FlatWater(uint Tint) : SplineInk;
+    /// <summary>A texture tiled over the world; <paramref name="Tint"/> is not 0 for textured water.</summary>
+    public sealed record Texture(string Path, uint Tint) : SplineInk;
+    /// <summary>Ground without a texture of its own, such as ground taken from elsewhere on the map.</summary>
+    public sealed record Untextured : SplineInk;
+
+    public static SplineInk Of(PaintSource? source) => source switch
+    {
+        null => new Original(),
+        { Kind: PaintKind.Empty } => new Hole(),
+        { Kind: PaintKind.Water, Paths.IsEmpty: true } => new FlatWater(source.Tint),
+        { Paths: [var path, ..] } => new Texture(path, source.Kind == PaintKind.Water ? source.Tint : 0),
+        _ => new Untextured(),
+    };
+}
 
 /// <param name="Hidden">Things whose ghosts are shown instead.</param>
 public sealed record ToolPreview(ImmutableArray<MapThing> Ghosts, ImmutableHashSet<int> Hidden,
