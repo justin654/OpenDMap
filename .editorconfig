@@ -1,0 +1,51 @@
+root = true
+
+# Ratchet: the solution builds with the SDK's default analyzers and warnings as errors.
+# A file that has been simplified joins the glob below and from then on must also pass these
+# rules, picked against the bloat that generated code tends to have.
+
+[*.cs]
+# Closed hierarchies (sealed records matched by switch) are the union style: a missing case is an error.
+dotnet_diagnostic.CS8509.severity = error
+
+[{src/OpenDMap.App/Mcp/**.cs,src/OpenDMap.App/Dialogs/PortalGraphDialog.cs,src/OpenDMap.Editing/Paint/SplineMath.cs,src/OpenDMap.Editing/Server/ClientPortals.cs,src/OpenDMap.Editing/Server/ServerImporter.cs,src/OpenDMap.Editing/Tools/PaintTool.Spline.cs,src/OpenDMap.Rendering/PaintPreview.cs}]
+# Size and branching
+dotnet_diagnostic.CA1502.severity = warning   # cyclomatic complexity, threshold in CodeMetricsConfig.txt
+dotnet_diagnostic.CA1505.severity = warning   # maintainability index
+# Dead code and leftovers
+dotnet_diagnostic.IDE0051.severity = warning  # unused private member
+dotnet_diagnostic.IDE0052.severity = warning  # private member never read
+dotnet_diagnostic.IDE0059.severity = warning  # value assigned but never used
+dotnet_diagnostic.IDE0060.severity = warning  # unused parameter
+dotnet_diagnostic.IDE0035.severity = warning  # unreachable code
+dotnet_diagnostic.CA1823.severity = warning   # unused field
+dotnet_diagnostic.CA1806.severity = warning   # ignored result
+# Defensive bloat
+dotnet_diagnostic.CA1508.severity = warning   # condition that is always true or false
+dotnet_diagnostic.IDE0029.severity = warning  # use ??
+dotnet_diagnostic.IDE0030.severity = warning
+dotnet_diagnostic.IDE0031.severity = warning  # use ?.
+dotnet_diagnostic.IDE0041.severity = warning  # use is null
+dotnet_diagnostic.IDE0270.severity = warning  # null check can be simplified
+dotnet_diagnostic.IDE0075.severity = warning  # conditional can be simplified
+dotnet_diagnostic.IDE0100.severity = warning  # redundant == true
+dotnet_diagnostic.CA1031.severity = warning   # catching Exception
+# Matching instead of branching
+dotnet_diagnostic.IDE0019.severity = warning  # pattern matching over as + null check
+dotnet_diagnostic.IDE0020.severity = warning
+dotnet_diagnostic.IDE0038.severity = warning
+dotnet_diagnostic.IDE0066.severity = warning  # switch expression
+dotnet_diagnostic.IDE0072.severity = warning  # missing cases in a switch expression
+dotnet_diagnostic.IDE0074.severity = warning  # compound assignment
+# Needless abstraction and work
+dotnet_diagnostic.CA1859.severity = warning   # concrete types instead of interfaces for locals/privates
+dotnet_diagnostic.CA1822.severity = warning   # member can be static
+dotnet_diagnostic.CA1826.severity = warning   # LINQ where indexing works
+dotnet_diagnostic.CA1851.severity = warning   # multiple enumeration
+dotnet_diagnostic.CA1854.severity = warning   # TryGetValue
+dotnet_diagnostic.CA1860.severity = warning   # Any() vs Count
+dotnet_diagnostic.CA1862.severity = warning
+# Resource handling
+dotnet_diagnostic.CA2000.severity = warning
+dotnet_diagnostic.CA1001.severity = warning
+dotnet_diagnostic.CA2213.severity = warning
