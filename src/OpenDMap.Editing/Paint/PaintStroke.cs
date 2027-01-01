@@ -9,14 +9,13 @@ namespace OpenDMap.Editing;
 /// </summary>
 /// <remarks>Going over a place twice doesn't add up: a mask for each tile keeps the strongest cover so far, and every answer is made from
 /// the paint before the stroke.</remarks>
-public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int source, double widthPixels, int soft, int strength,
-    bool corners, bool squares = false, int rimSource = -1, double rimPixels = 0, bool hardOuter = false,
-    bool organic = false, bool hardOnlyOverSky = false)
+public sealed class PaintStroke
 {
     private const int Size = PaintPlane.Size;
-
     /// <summary>Up and down count double: the brush is twice as wide as high, as the ground is seen from the side.</summary>
     private const int Flat = MapGeometry.CellWidth / MapGeometry.CellHeight;
+
+    private readonly record struct Ring(double Radius, double Core, double Jitter, int Seed, bool AllowSquares);
 
     private sealed class Mask(bool withOuter, bool withSkyBrink)
     {
@@ -24,56 +23,88 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
         public readonly byte[]? OuterCover = withOuter ? new byte[PaintPlane.Count] : null;
         public readonly byte[]? SoftOuterCover = withSkyBrink ? new byte[PaintPlane.Count] : null;
         public readonly byte[]? SkyInnerCover = withSkyBrink && withOuter ? new byte[PaintPlane.Count] : null;
-        /// <summary>It can't grow any more.</summary>
         public bool Full;
     }
 
-    private readonly bool onCorners = corners && CornerPaint.Takes(before, source);
-    private readonly bool isHoleSource = source >= 0 && before.Sources[source].Kind == PaintKind.Empty;
-    private readonly bool hasRim = !(corners && CornerPaint.Takes(before, source)) && rimSource >= 0 && rimSource != source && rimPixels > 0;
-    private readonly bool splitSkyLand = hardOuter && hardOnlyOverSky && !squares && !(corners && CornerPaint.Takes(before, source))
-        && !(source >= 0 && before.Sources[source].Kind == PaintKind.Empty);
-    private readonly double radius = widthPixels / 2;
-    // Carving a Hole with hardOuter must cut a crisp brink (not a 50% translucent blue sky halo!)
-    private readonly double core = !(corners && CornerPaint.Takes(before, source)) && hardOuter
-        && (!(rimSource >= 0 && rimSource != source && rimPixels > 0) || (source >= 0 && before.Sources[source].Kind == PaintKind.Empty))
-        ? Math.Max(0, widthPixels / 2 - 1.8)
-        : (rimSource >= 0 && rimSource != source && rimPixels > 0)
-            ? Math.Max(0, widthPixels / 2 - Math.Min(widthPixels / 2 * Math.Clamp(soft, 0, 100) / 100.0, rimPixels * 0.85))
-            : widthPixels / 2 * (1 - Math.Clamp(soft, 0, 100) / 100.0);
-    // Over empty sky (or around a carved Hole chasm), keep only a tight ~6px rocky turf lip on top instead of a wide flat dirt ring
-    private readonly double skyInnerCore = Math.Max(0, widthPixels / 2 - 9.0);
-    private readonly double skyBrinkRadius = widthPixels / 2 + 6.0;
-    private readonly double skyBrinkCore = Math.Max(0, widthPixels / 2 + 4.2);
-    private readonly double softNoRimCore = widthPixels / 2 * (1 - Math.Max(45, Math.Clamp(soft, 0, 100)) / 100.0);
-    private readonly double outerRadius = (source >= 0 && before.Sources[source].Kind == PaintKind.Empty && hardOuter)
-        ? widthPixels / 2 + Math.Min(Math.Max(0, rimPixels), 8.0)
-        : widthPixels / 2 + Math.Max(0, rimPixels);
-    private readonly double outerCore = (source >= 0 && before.Sources[source].Kind == PaintKind.Empty && hardOuter)
-        ? Math.Max(0, widthPixels / 2 + Math.Min(Math.Max(0, rimPixels), 8.0) - 5.0)
-        : hardOuter
-            ? Math.Max(0, widthPixels / 2 + Math.Max(0, rimPixels) - 1.8)
-            : Math.Max(0, widthPixels / 2 + Math.Max(0, rimPixels) - Math.Max(2.0, Math.Max(rimPixels * 0.65, widthPixels / 2 * Math.Clamp(soft, 0, 100) / 100.0)));
-    private readonly double softOuterCore = Math.Max(0, widthPixels / 2 + Math.Max(0, rimPixels) - Math.Max(6.0, rimPixels * 0.72));
-    private readonly double innerJitter = organic && !squares ? Math.Clamp((rimPixels > 0 ? rimPixels : widthPixels * 0.22) * 0.30, 3.0, 18.0) : 0;
-    private readonly double outerJitter = organic && !squares ? Math.Clamp((rimPixels > 0 ? rimPixels : widthPixels * 0.22) * 0.36, 4.0, 22.0) : 0;
-    private readonly int most = TileEdits.MostOf(strength);
+    private readonly GroundPaint before;
+    private readonly GroundPixels pixels;
+    private readonly int source;
+    private readonly double widthPixels;
+    private readonly bool squares;
+    private readonly int rimSource;
+    private readonly bool onCorners;
+    private readonly bool hasRim;
+    private readonly bool splitSkyLand;
+    private readonly double reachRadius;
+    private readonly int most;
+    private readonly Ring innerRing;
+    private readonly Ring outerRing;
+    private readonly Ring softNoRimRing;
+    private readonly Ring softOuterRing;
+    private readonly Ring skyInnerRing;
+    private readonly Ring skyBrinkRing;
     private readonly ConcurrentDictionary<(int, int), Mask> masks = new();
     private readonly HashSet<int> set = [];
-    private readonly (GroundPaint Paint, int Own) original = source < 0 ? PaintEdits.WithOriginal(before) : (before, -1);
+    private readonly (GroundPaint Paint, int Own) original;
     private GroundPaint? now;
     private (double X, double Y)? last;
+
+    public PaintStroke(GroundPaint before, GroundPixels pixels, int source, double widthPixels, int soft, int strength,
+        bool corners, bool squares = false, int rimSource = -1, double rimPixels = 0, bool hardOuter = false,
+        bool organic = false, bool hardOnlyOverSky = false)
+    {
+        this.before = before;
+        this.pixels = pixels;
+        this.source = source;
+        this.widthPixels = widthPixels;
+        this.squares = squares;
+        this.rimSource = rimSource;
+
+        onCorners = corners && CornerPaint.Takes(before, source);
+        bool isHole = source >= 0 && before.Sources[source].Kind == PaintKind.Empty;
+        hasRim = !onCorners && rimSource >= 0 && rimSource != source && rimPixels > 0;
+        splitSkyLand = hardOuter && hardOnlyOverSky && !squares && !onCorners && !isHole;
+
+        (innerRing, outerRing, softNoRimRing, softOuterRing, skyInnerRing, skyBrinkRing, reachRadius) =
+            BuildRings(widthPixels, soft, squares, rimPixels, hardOuter, organic, onCorners, isHole, hasRim);
+        most = TileEdits.MostOf(strength);
+        original = source < 0 ? PaintEdits.WithOriginal(before) : (before, -1);
+    }
+
+    private static (Ring Inner, Ring Outer, Ring SoftNoRim, Ring SoftOuter, Ring SkyInner, Ring SkyBrink, double Reach)
+        BuildRings(double width, int soft, bool squares, double rimPx, bool hardOuter, bool organic, bool onCorners, bool isHole, bool hasRim)
+    {
+        double r = width / 2, softClamp = Math.Clamp(soft, 0, 100), softPct = softClamp / 100.0, rim = Math.Max(0, rimPx);
+        double outR = isHole && hardOuter ? r + Math.Min(rim, 8.0) : r + rim;
+        double jitBase = organic && !squares ? (rimPx > 0 ? rimPx : width * 0.22) : 0;
+        double inJit = jitBase > 0 ? Math.Clamp(jitBase * 0.30, 3.0, 18.0) : 0;
+        double outJit = jitBase > 0 ? Math.Clamp(jitBase * 0.36, 4.0, 22.0) : 0;
+        double core = InnerCore(r, softPct, rimPx, hardOuter, onCorners, hasRim, isHole);
+        double outCore = OuterCore(outR, r, softPct, rim, hardOuter, isHole);
+        return (new(r, core, isHole ? outJit : inJit, isHole ? 53 : 17, squares),
+            new(outR, outCore, outJit, 53, squares),
+            new(r, r * (1 - Math.Max(45, softClamp) / 100.0), inJit, 17, false),
+            new(outR, Math.Max(0, outR - Math.Max(6.0, rim * 0.72)), outJit, 53, squares),
+            new(r, Math.Max(0, r - 9.0), outJit, 53, false),
+            new(r + 6.0, Math.Max(0, r + 4.2), outJit, 53, false),
+            (hasRim ? outR : r) + Math.Max(inJit, outJit));
+    }
+
+    private static double InnerCore(double r, double softPct, double rimPx, bool hardOuter, bool onCorners, bool hasRim, bool isHole) =>
+        !onCorners && hardOuter && (!hasRim || isHole) ? Math.Max(0, r - 1.8)
+        : hasRim ? Math.Max(0, r - Math.Min(r * softPct, rimPx * 0.85))
+        : r * (1 - softPct);
+
+    private static double OuterCore(double outR, double r, double softPct, double rim, bool hardOuter, bool isHole) =>
+        isHole && hardOuter ? Math.Max(0, outR - 5.0)
+        : hardOuter ? Math.Max(0, outR - 1.8)
+        : Math.Max(0, outR - Math.Max(2.0, Math.Max(rim * 0.65, r * softPct)));
 
     public GroundPaint? CurrentPaint => now;
     public PixelRect? TouchedBox { get; private set; }
 
     /// <summary>From 0 at 0 to 1 at 1, slowly at both ends.</summary>
-    internal static double Smooth(double t)
-    {
-        if (t >= 1)
-            return 1;
-        return t <= 0 ? 0 : t * t * (3 - 2 * t);
-    }
+    internal static double Smooth(double t) => t >= 1 ? 1 : t <= 0 ? 0 : t * t * (3 - 2 * t);
 
     /// <summary>To this ground pixel; the first call is the press. Gives the whole paint as it is now.</summary>
     public GroundPaint To(double x, double y)
@@ -86,35 +117,30 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
     /// <summary>Paints one explicit segment without altering <see cref="last"/>, allowing mirrored multi-cursor strokes on one mask.</summary>
     public GroundPaint Segment((double X, double Y) from, (double X, double Y) to)
     {
-        var (x, y) = to;
         if (onCorners)
         {
-            var corners = CornerPaint.Under(pixels.Base, from, x, y, widthPixels).Select(c => c.X + c.Y * before.CornerColumns);
-            return now = CornerPaint.Paint(before, now ?? before, corners, set, source);
+            var pts = CornerPaint.Under(pixels.Base, from, to.X, to.Y, widthPixels).Select(c => c.X + c.Y * before.CornerColumns);
+            return now = CornerPaint.Paint(before, now ?? before, pts, set, source);
         }
-        var box = BoxOf(from, (x, y));
-        TouchedBox = TouchedBox is { } prevBox
-            ? new(Math.Min(prevBox.Left, box.Left), Math.Min(prevBox.Top, box.Top), Math.Max(prevBox.Right, box.Right), Math.Max(prevBox.Bottom, box.Bottom))
+        var box = BoxOf(from, to);
+        TouchedBox = TouchedBox is { } prev
+            ? new(Math.Min(prev.Left, box.Left), Math.Min(prev.Top, box.Top), Math.Max(prev.Right, box.Right), Math.Max(prev.Bottom, box.Bottom))
             : box;
-        double reachRadius = (hasRim ? outerRadius : radius) + Math.Max(innerJitter, outerJitter);
-        // a long line leaves most tiles of its box alone
-        double reach = Math.Sqrt(Size * Size / 4.0 * (1 + Flat * Flat)) + reachRadius; // the middles of its squares are in the tile too
+        double reach = Math.Sqrt(Size * Size / 4.0 * (1 + Flat * Flat)) + reachRadius;
         var next = PaintTiles.Change(now ?? original.Paint, box, (column, row, tile) =>
         {
-            if (Away((column + 0.5) * Size, (row + 0.5) * Size, from, (x, y)) > reach)
+            if (Away((column + 0.5) * Size, (row + 0.5) * Size, from, to) > reach)
                 return tile;
             var mask = masks.GetOrAdd((column, row), _ => new(hasRim, splitSkyLand));
-            bool grown = Grow(mask, PaintTiles.Part(before.Under, box, column, row), column * Size, row * Size, from, (x, y));
-            return grown ? Painted(mask, column, row) : tile;
+            return Grow(mask, PaintTiles.Part(before.Under, box, column, row), column * Size, row * Size, from, to)
+                ? Painted(mask, column, row)
+                : tile;
         }, default);
-        if (ReferenceEquals(next, original.Paint))
-            return before;
-        return now = next;
+        return ReferenceEquals(next, original.Paint) ? before : now = next;
     }
 
     private PixelRect BoxOf((double X, double Y) from, (double X, double Y) to)
     {
-        double reachRadius = (hasRim ? outerRadius : radius) + Math.Max(innerJitter, outerJitter);
         double over = squares ? GroundColours.Square : 0;
         double left = Math.Min(from.X, to.X) - reachRadius - over, right = Math.Max(from.X, to.X) + reachRadius + over;
         double top = Math.Min(from.Y, to.Y) - reachRadius / Flat - over, bottom = Math.Max(from.Y, to.Y) + reachRadius / Flat + over;
@@ -125,60 +151,50 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
     private PaintTile? Painted(Mask mask, int column, int row)
     {
         var tile = before.Tile(column, row);
-        byte[]? skyArr = splitSkyLand ? System.Buffers.ArrayPool<byte>.Shared.Rent(PaintPlane.Count) : null;
-        try
-        {
-            var skySpan = skyArr is not null ? skyArr.AsSpan(0, PaintPlane.Count) : default;
-            if (splitSkyLand)
-                ComputeSkyShare(tile, column, row, skySpan);
+        using var skyBuf = new RentedBytes(splitSkyLand ? PaintPlane.Count : 0);
+        if (splitSkyLand)
+            ComputeSkyShare(tile, column, row, skyBuf.Span);
 
-            if (hasRim)
-            {
-                using var innerBuf = new RentedBytes(PaintPlane.Count);
-                using var outerBuf = new RentedBytes(PaintPlane.Count);
-                if (splitSkyLand && mask.SkyInnerCover is { } skyIn && mask.SoftOuterCover is { } softOut)
-                {
-                    MixSkyAndLandOuter(skyIn, mask.Cover, default, skySpan, innerBuf.Span);
-                    MixSkyAndLandOuter(mask.OuterCover!, softOut, innerBuf.Span, skySpan, outerBuf.Span);
-                }
-                else
-                {
-                    mask.Cover.CopyTo(innerBuf.Span);
-                    mask.OuterCover!.CopyTo(outerBuf.Span);
-                }
-                if (source >= 0)
-                    pixels.Limit(before.Sources[source], column, row, innerBuf.Span);
-                pixels.Limit(before.Sources[rimSource], column, row, outerBuf.Span);
-                int innerId = source < 0 && original.Own >= 0 && CornerPaint.Any(before, column, row) ? original.Own : source;
-                return TileEdits.PutWithRim(tile, innerId, innerBuf.Span, rimSource, outerBuf.Span);
-            }
-            if (source < 0)
-                return TileEdits.Put(tile, original.Own >= 0 && CornerPaint.Any(before, column, row) ? original.Own : -1, mask.Cover);
-            using var cover = new RentedBytes(PaintPlane.Count);
-            if (splitSkyLand && mask.SoftOuterCover is { } softCover)
-                MixSkyAndLandOuter(mask.Cover, softCover, default, skySpan, cover.Span);
-            else
-                mask.Cover.CopyTo(cover.Span);
-            pixels.Limit(before.Sources[source], column, row, cover.Span);
-            return TileEdits.Put(tile, source, cover.Span);
-        }
-        finally
+        int id = source < 0 && original.Own >= 0 && CornerPaint.Any(before, column, row) ? original.Own : source;
+        if (hasRim)
         {
-            if (skyArr is not null)
-                System.Buffers.ArrayPool<byte>.Shared.Return(skyArr);
+            using var innerBuf = new RentedBytes(PaintPlane.Count);
+            using var outerBuf = new RentedBytes(PaintPlane.Count);
+            ResolveLayer(mask.SkyInnerCover, mask.Cover, mask.Cover, default, skyBuf.Span, innerBuf.Span);
+            ResolveLayer(mask.OuterCover, mask.SoftOuterCover, mask.OuterCover!, innerBuf.Span, skyBuf.Span, outerBuf.Span);
+            if (source >= 0)
+                pixels.Limit(before.Sources[source], column, row, innerBuf.Span);
+            pixels.Limit(before.Sources[rimSource], column, row, outerBuf.Span);
+            return TileEdits.PutWithRim(tile, id, innerBuf.Span, rimSource, outerBuf.Span);
+        }
+
+        if (source < 0)
+            return TileEdits.Put(tile, id, mask.Cover);
+
+        using var cover = new RentedBytes(PaintPlane.Count);
+        ResolveLayer(mask.Cover, mask.SoftOuterCover, mask.Cover, default, skyBuf.Span, cover.Span);
+        pixels.Limit(before.Sources[source], column, row, cover.Span);
+        return TileEdits.Put(tile, source, cover.Span);
+    }
+
+    private void ResolveLayer(
+        byte[]? hard, byte[]? soft, byte[] fallback, ReadOnlySpan<byte> floor, ReadOnlySpan<byte> sky, Span<byte> dest)
+    {
+        if (!splitSkyLand || hard is null || soft is null)
+        {
+            fallback.CopyTo(dest);
+            return;
+        }
+        for (int i = 0; i < PaintPlane.Count; i++)
+        {
+            int mixed = (hard[i] * sky[i] + soft[i] * (255 - sky[i]) + 127) / 255;
+            dest[i] = (byte)(!floor.IsEmpty && mixed < floor[i] ? floor[i] : mixed);
         }
     }
 
-    /// <summary>0..255 share of empty sky/hole at each pixel of <paramref name="tile"/> before this stroke.</summary>
     private void ComputeSkyShare(PaintTile? tile, int column, int row, Span<byte> sky)
     {
-        bool baseSolid = true;
-        if (pixels.Base.File is Formats.PieceGround pg)
-        {
-            int pSize = Math.Max(1, pixels.Base.Stamp.PieceSize);
-            int pc = column * Size / pSize, pr = row * Size / pSize;
-            baseSolid = pc >= 0 && pc < pg.Columns && pr >= 0 && pr < pg.Rows && pg.Pieces[pr * pg.Columns + pc] != Formats.PieceGround.Empty;
-        }
+        bool baseSolid = CliffEdits.IsBasePieceSolid(pixels.Base, column, row);
         if (tile is null)
         {
             sky.Fill(baseSolid ? (byte)0 : (byte)255);
@@ -199,24 +215,9 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
             TileBytes.Add(sky, rest.Span);
     }
 
-    private static void MixSkyAndLandOuter(ReadOnlySpan<byte> hardCov, ReadOnlySpan<byte> softCov, ReadOnlySpan<byte> minFloor,
-        ReadOnlySpan<byte> skyShare, Span<byte> dest)
-    {
-        for (int i = 0; i < PaintPlane.Count; i++)
-        {
-            int s = skyShare[i];
-            int mixed = (hardCov[i] * s + softCov[i] * (255 - s) + 127) / 255;
-            if (!minFloor.IsEmpty && mixed < minFloor[i])
-                mixed = minFloor[i];
-            dest[i] = (byte)mixed;
-        }
-    }
-
-    /// <summary>The square of this pixel has its middle under the brush.</summary>
     private static bool Takes(double x, double y, (double X, double Y) from, (double X, double Y) to, double radius) =>
         Away(GroundColours.MiddleOf(x), GroundColours.MiddleOf(y), from, to) <= radius;
 
-    /// <summary>What a click there paints, from top to bottom.</summary>
     internal static IEnumerable<SquareRow> SquaresUnder(double x, double y, double widthPixels)
     {
         const int side = GroundColours.Square;
@@ -225,16 +226,13 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
         for (int top = (int)Math.Floor((y - radius / Flat) / side) * side; top < y + radius / Flat; top += side)
         {
             int left = first, right = last;
-            while (left < right && !Takes(left, top, (x, y), (x, y), radius))
-                left += side;
-            while (right > left && !Takes(right - side, top, (x, y), (x, y), radius))
-                right -= side;
+            while (left < right && !Takes(left, top, (x, y), (x, y), radius)) left += side;
+            while (right > left && !Takes(right - side, top, (x, y), (x, y), radius)) right -= side;
             if (left < right)
                 yield return new(left, top, right);
         }
     }
 
-    /// <summary>How far a pixel is from the line, up and down counted double.</summary>
     internal static double Away(double x, double y, (double X, double Y) from, (double X, double Y) to)
     {
         double wide = to.X - from.X, high = (to.Y - from.Y) * Flat, length = wide * wide + high * high;
@@ -246,158 +244,65 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
         return Math.Sqrt(x * x + y * y);
     }
 
-    /// <param name="part">Where in the tile something can change.</param>
     private bool Grow(Mask mask, PixelRect part, int left, int top, (double X, double Y) from, (double X, double Y) to)
     {
         if (mask.Full)
             return false;
+
         bool grown = false;
-        // where all four ends are full everything between them is (only safe without organic noise)
-        bool same = innerJitter == 0 && outerJitter == 0 && !splitSkyLand
-            && Cover(part.Left, part.Top) == most && Cover(part.Right - 1, part.Top) == most
-            && Cover(part.Left, part.Bottom - 1) == most && Cover(part.Right - 1, part.Bottom - 1) == most;
+        bool same = innerRing.Jitter == 0 && outerRing.Jitter == 0 && !splitSkyLand
+            && Eval(innerRing, left, top, part.Left, part.Top, from, to) == most
+            && Eval(innerRing, left, top, part.Right - 1, part.Top, from, to) == most
+            && Eval(innerRing, left, top, part.Left, part.Bottom - 1, from, to) == most
+            && Eval(innerRing, left, top, part.Right - 1, part.Bottom - 1, from, to) == most;
+
         for (int y = part.Top; y < part.Bottom; y++)
-        {
-            var line = mask.Cover.AsSpan(y * Size, Size);
-            var outerLine = mask.OuterCover is { } oc ? oc.AsSpan(y * Size, Size) : default;
-            var softOuterLine = mask.SoftOuterCover is { } soc ? soc.AsSpan(y * Size, Size) : default;
-            var skyInnerLine = mask.SkyInnerCover is { } sic ? sic.AsSpan(y * Size, Size) : default;
             for (int x = part.Left; x < part.Right; x++)
-            {
-                if (!hasRim)
-                {
-                    if (line[x] < most)
-                    {
-                        int cover = same ? most : Cover(x, y);
-                        if (cover > line[x])
-                        {
-                            line[x] = (byte)cover;
-                            grown = true;
-                        }
-                    }
-                    if (splitSkyLand && softOuterLine[x] < most)
-                    {
-                        int sCov = SoftNoRimCoverAt(x, y);
-                        if (sCov > softOuterLine[x])
-                        {
-                            softOuterLine[x] = (byte)sCov;
-                            grown = true;
-                        }
-                    }
-                }
-                else
-                {
-                    if (line[x] < most)
-                    {
-                        int cover = same ? most : Cover(x, y);
-                        if (cover > line[x])
-                        {
-                            line[x] = (byte)cover;
-                            grown = true;
-                        }
-                    }
-                    if (splitSkyLand)
-                    {
-                        if (skyInnerLine[x] < most)
-                        {
-                            int skIn = SkyInnerCoverAt(x, y);
-                            if (skIn > skyInnerLine[x])
-                            {
-                                skyInnerLine[x] = (byte)skIn;
-                                grown = true;
-                            }
-                        }
-                        if (outerLine[x] < most)
-                        {
-                            int skBrink = SkyBrinkCoverAt(x, y);
-                            if (skBrink < skyInnerLine[x])
-                                skBrink = skyInnerLine[x];
-                            if (skBrink > outerLine[x])
-                            {
-                                outerLine[x] = (byte)skBrink;
-                                grown = true;
-                            }
-                        }
-                        if (softOuterLine[x] < most)
-                        {
-                            int sOutCov = OuterCoverAt(x, y, softOuterCore);
-                            if (sOutCov < line[x])
-                                sOutCov = line[x];
-                            if (sOutCov > softOuterLine[x])
-                            {
-                                softOuterLine[x] = (byte)sOutCov;
-                                grown = true;
-                            }
-                        }
-                    }
-                    else if (outerLine[x] < most)
-                    {
-                        int outCov = same ? most : OuterCoverAt(x, y, outerCore);
-                        if (outCov < line[x])
-                            outCov = line[x];
-                        if (outCov > outerLine[x])
-                        {
-                            outerLine[x] = (byte)outCov;
-                            grown = true;
-                        }
-                    }
-                }
-            }
-        }
+                grown |= GrowPixel(mask, left, top, x, y, same, from, to);
+
         mask.Full = !splitSkyLand && !mask.Cover.AsSpan().ContainsAnyExcept((byte)most);
         return grown;
+    }
 
-        // at least a pixel is soft, or the rim would be jagged
-        int Cover(int x, int y)
-        {
-            if (squares)
-                return Takes(left + x, top + y, from, to, radius) ? most : 0;
-            double gx = left + x + 0.5, gy = top + y + 0.5;
-            int nSeed = isHoleSource ? 53 : 17;
-            double jit = isHoleSource ? outerJitter : innerJitter;
-            double d = Away(gx, gy, from, to) + (jit > 0 ? EdgeNoise(gx, gy, nSeed) * jit : 0);
-            return (int)(Smooth((radius - d) / Math.Max(1, radius - core)) * most + 0.5);
-        }
+    private bool GrowPixel(Mask mask, int left, int top, int x, int y, bool same, (double X, double Y) from, (double X, double Y) to)
+    {
+        int i = y * Size + x;
+        bool grown = Raise(mask.Cover, i, same ? most : Eval(innerRing, left, top, x, y, from, to));
+        if (!hasRim)
+            return splitSkyLand ? grown | Raise(mask.SoftOuterCover!, i, Eval(softNoRimRing, left, top, x, y, from, to)) : grown;
 
-        int SoftNoRimCoverAt(int x, int y)
-        {
-            double gx = left + x + 0.5, gy = top + y + 0.5;
-            double d = Away(gx, gy, from, to) + (innerJitter > 0 ? EdgeNoise(gx, gy, 17) * innerJitter : 0);
-            return (int)(Smooth((radius - d) / Math.Max(1, radius - softNoRimCore)) * most + 0.5);
-        }
+        if (!splitSkyLand)
+            return grown | Raise(mask.OuterCover!, i, same ? most : Math.Max(Eval(outerRing, left, top, x, y, from, to), mask.Cover[i]));
 
-        int OuterCoverAt(int x, int y, double cCore)
-        {
-            if (squares)
-                return Takes(left + x, top + y, from, to, outerRadius) ? most : 0;
-            double gx = left + x + 0.5, gy = top + y + 0.5;
-            double d = Away(gx, gy, from, to) + (outerJitter > 0 ? EdgeNoise(gx, gy, 53) * outerJitter : 0);
-            return (int)(Smooth((outerRadius - d) / Math.Max(1, outerRadius - cCore)) * most + 0.5);
-        }
+        grown |= Raise(mask.SkyInnerCover!, i, Eval(skyInnerRing, left, top, x, y, from, to));
+        grown |= Raise(mask.OuterCover!, i, Math.Max(Eval(skyBrinkRing, left, top, x, y, from, to), mask.SkyInnerCover![i]));
+        return grown | Raise(mask.SoftOuterCover!, i, Math.Max(Eval(softOuterRing, left, top, x, y, from, to), mask.Cover[i]));
 
-        int SkyInnerCoverAt(int x, int y)
+        bool Raise(byte[] dst, int idx, int value)
         {
-            double gx = left + x + 0.5, gy = top + y + 0.5;
-            double d = Away(gx, gy, from, to) + (outerJitter > 0 ? EdgeNoise(gx, gy, 53) * outerJitter : 0);
-            return (int)(Smooth((radius - d) / Math.Max(1, radius - skyInnerCore)) * most + 0.5);
+            if (dst[idx] >= most || value <= dst[idx])
+                return false;
+            dst[idx] = (byte)value;
+            return true;
         }
+    }
 
-        int SkyBrinkCoverAt(int x, int y)
-        {
-            double gx = left + x + 0.5, gy = top + y + 0.5;
-            double d = Away(gx, gy, from, to) + (outerJitter > 0 ? EdgeNoise(gx, gy, 53) * outerJitter : 0);
-            return (int)(Smooth((skyBrinkRadius - d) / Math.Max(1, skyBrinkRadius - skyBrinkCore)) * most + 0.5);
-        }
+    private int Eval(Ring ring, int left, int top, int x, int y, (double X, double Y) from, (double X, double Y) to)
+    {
+        if (ring.AllowSquares)
+            return Takes(left + x, top + y, from, to, ring.Radius) ? most : 0;
+        double gx = left + x + 0.5, gy = top + y + 0.5;
+        double d = Away(gx, gy, from, to) + (ring.Jitter > 0 ? EdgeNoise(gx, gy, ring.Seed) * ring.Jitter : 0);
+        return (int)(Smooth((ring.Radius - d) / Math.Max(1, ring.Radius - ring.Core)) * most + 0.5);
     }
 
     /// <summary>Deterministic 3-octave world-space FBM value noise in [-1..+1] (isometric 2:1 aspect compensated).</summary>
     internal static double EdgeNoise(double gx, double gy, int seed)
     {
         double sy = gy * Flat;
-        double n1 = ValueNoise(gx / 76.0, sy / 76.0, seed);
-        double n2 = ValueNoise(gx / 26.0, sy / 26.0, seed + 101);
-        double n3 = ValueNoise(gx / 9.0, sy / 9.0, seed + 211);
-        return n1 * 0.56 + n2 * 0.30 + n3 * 0.14;
+        return ValueNoise(gx / 76.0, sy / 76.0, seed) * 0.56
+             + ValueNoise(gx / 26.0, sy / 26.0, seed + 101) * 0.30
+             + ValueNoise(gx / 9.0, sy / 9.0, seed + 211) * 0.14;
     }
 
     private static double ValueNoise(double x, double y, int seed)
@@ -405,9 +310,8 @@ public sealed class PaintStroke(GroundPaint before, GroundPixels pixels, int sou
         int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y);
         double fx = x - ix, fy = y - iy;
         double ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-        double a = Hash2D(ix, iy, seed), b = Hash2D(ix + 1, iy, seed);
-        double c = Hash2D(ix, iy + 1, seed), d = Hash2D(ix + 1, iy + 1, seed);
-        double top = a + (b - a) * ux, bot = c + (d - c) * ux;
+        double top = Hash2D(ix, iy, seed) + (Hash2D(ix + 1, iy, seed) - Hash2D(ix, iy, seed)) * ux;
+        double bot = Hash2D(ix, iy + 1, seed) + (Hash2D(ix + 1, iy + 1, seed) - Hash2D(ix, iy + 1, seed)) * ux;
         return top + (bot - top) * uy;
     }
 
