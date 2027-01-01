@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace OpenDMap.Editing;
 
@@ -18,262 +20,204 @@ public sealed record PortalLink(
 
 /// <summary>
 /// Parses Conquer server portal links (cq_passway) and map spawns (cq_npc, cq_generator, cq_passway) from MySQL .sql dumps,
-/// OpenDMap .json exports, and .csv tables.
+/// OpenDMap .json exports, and .csv tables. Every format is first read into <see cref="Table"/>s of text cells.
 /// </summary>
-public static class ServerImporter
+public static partial class ServerImporter
 {
     public static ImmutableArray<PortalLink> ParsePortals(string text, uint defaultMapId = 0)
     {
-        if (string.IsNullOrWhiteSpace(text))
-            return [];
-
-        string trimmed = text.TrimStart();
-        if (trimmed.StartsWith('{') || trimmed.StartsWith('['))
-            return ParsePortalsJson(trimmed, defaultMapId);
-
-        if (LooksLikeSql(trimmed))
-            return ParsePortalsSql(text);
-
-        return ParsePortalsCsv(text, defaultMapId);
+        var (tables, mapId) = Read(text, defaultMapId);
+        return
+        [
+            .. tables
+                .Where(t => t.Name.Length == 0 || t.Name.EndsWith("passway", StringComparison.Ordinal))
+                .SelectMany(t => Links(t, mapId))
+                .GroupBy(l => (l.SourceMapId, l.ExitNumber))
+                .Select(g => g.Last())
+                .OrderBy(l => l.SourceMapId)
+                .ThenBy(l => l.ExitNumber),
+        ];
     }
 
-    public static ImmutableArray<ServerSpawn> ParseSpawnsForMap(string text, uint targetMapId)
+    public static ImmutableArray<ServerSpawn> ParseSpawnsForMap(string text, uint targetMapId) =>
+        text.TrimStart() is ['{' or '[', ..] json
+            ? SpawnsJson(json, targetMapId)
+            : [.. Read(text, targetMapId).Tables.SelectMany(t => Spawns(t, targetMapId))];
+
+    /// <summary>Rows of cells with lower-case column names (none for headerless CSV). Name is the SQL table, empty for CSV and JSON.</summary>
+    private sealed record Table(string Name, string[] Columns, IReadOnlyList<string[]> Rows)
     {
-        if (string.IsNullOrWhiteSpace(text))
-            return [];
-
-        string trimmed = text.TrimStart();
-        if (trimmed.StartsWith('{') || trimmed.StartsWith('['))
-            return ParseSpawnsJson(trimmed, targetMapId);
-
-        if (LooksLikeSql(trimmed))
-            return ParseSpawnsSql(text, targetMapId);
-
-        return ParseSpawnsCsv(text, targetMapId);
+        public int Col(params string[] names) => names.Select(n => Array.IndexOf(Columns, n)).FirstOrDefault(i => i >= 0, -1);
+        public IEnumerable<string[]> RowsOn(uint mapId) => Col("mapid", "map_id") is var m and >= 0 ? Rows.Where(r => Num(r, m, 0u) == mapId) : [];
     }
 
-    private static bool LooksLikeSql(string text) =>
-        text.Contains("INSERT ", StringComparison.OrdinalIgnoreCase)
-        || text.Contains("REPLACE ", StringComparison.OrdinalIgnoreCase)
-        || text.Contains("cq_passway", StringComparison.OrdinalIgnoreCase)
-        || text.Contains("cq_npc", StringComparison.OrdinalIgnoreCase)
-        || text.Contains("cq_generator", StringComparison.OrdinalIgnoreCase);
-
-    private static ImmutableArray<PortalLink> ParsePortalsSql(string sql)
+    private static (IEnumerable<Table> Tables, uint MapId) Read(string text, uint mapId) => text.TrimStart() switch
     {
-        var links = new List<PortalLink>();
-        foreach (var stmt in ReadInsertStatements(sql))
+        { Length: 0 } => ([], mapId),
+        ['{' or '[', ..] json => JsonTable(json, mapId),
+        var t when LooksLikeSql(t) => (SqlTables(t), mapId),
+        var t => ([CsvTable(t)], mapId),
+    };
+
+    private static readonly string[] SqlHints = ["INSERT ", "REPLACE ", "cq_passway", "cq_npc", "cq_generator"];
+
+    private static bool LooksLikeSql(string text) => SqlHints.Any(k => text.Contains(k, StringComparison.OrdinalIgnoreCase));
+
+    private static readonly string[] MapCols = ["sourcemapid", "source_mapid", "mapid", "map_id"];
+    private static readonly string[] ExitCols = ["exitnumber", "passway_idx", "typeorlook", "portal_idx", "exit_idx", "idx", "index"];
+    private static readonly string[] TargetCols = ["targetmapid", "portal_mapid", "target_mapid", "portal_map", "target_map", "dest_mapid"];
+    private static readonly string[] TargetXCols = ["targetx", "portal_x", "target_x", "portal_cellx", "dest_x", "x"];
+    private static readonly string[] TargetYCols = ["targety", "portal_y", "target_y", "portal_celly", "dest_y", "y"];
+
+    /// <summary>
+    /// Portal rows by column name, else positional: (id, mapid, passway_idx, portal_mapid, portal_x, portal_y) or the same without id.
+    /// A non-empty kind other than Passway (OpenDMap exports) is skipped.
+    /// </summary>
+    private static IEnumerable<PortalLink> Links(Table t, uint defaultMapId)
+    {
+        int[] named = [t.Col(MapCols), t.Col(ExitCols), t.Col(TargetCols), t.Col(TargetXCols), t.Col(TargetYCols)];
+        int kind = t.Col("kind"), name = t.Col("name");
+        bool byName = named.Skip(1).All(i => i >= 0);
+        return t.Rows
+            .Where(r => r.ElementAtOrDefault(kind) is not { Length: > 0 } k || k.Equals("Passway", StringComparison.OrdinalIgnoreCase))
+            .Select(r => byName
+                ? Link(r, named, defaultMapId, r.ElementAtOrDefault(name))
+                : Link(r, [1, 2, 3, 4, 5], 0, null) ?? Link(r, [0, 1, 2, 3, 4], 0, null))
+            .OfType<PortalLink>();
+    }
+
+    private static PortalLink? Link(string[] row, int[] at, uint defaultMapId, string? label)
+    {
+        uint src = Num(row, at[0], defaultMapId);
+        bool ok = TryNum(row, at[1], out int exit) & TryNum(row, at[2], out uint dst) & TryNum(row, at[3], out int x) & TryNum(row, at[4], out int y);
+        return ok && src > 0 && dst > 0
+            ? new(src, exit, dst, Math.Max(0, x), Math.Max(0, y), string.IsNullOrWhiteSpace(label) ? $"Exit {exit}" : label)
+            : null;
+    }
+
+    private static IEnumerable<ServerSpawn> Spawns(Table t, uint mapId) => t.Name switch
+    {
+        "" when t.Col("kind") >= 0 => Exported(t, mapId),
+        var n when n.Length == 0 || n.EndsWith("passway", StringComparison.Ordinal) => Links(t, mapId).Where(l => l.SourceMapId == mapId).Select(l => new ServerSpawn
         {
-            if (!stmt.Table.EndsWith("passway", StringComparison.OrdinalIgnoreCase))
+            Kind = ServerSpawnKind.Passway,
+            Name = l.Label,
+            TypeOrLook = l.ExitNumber,
+            TargetMapId = l.TargetMapId,
+            TargetX = l.TargetX,
+            TargetY = l.TargetY,
+        }.Sanitize()),
+        var n when n.EndsWith("npc", StringComparison.Ordinal) => Npcs(t, mapId),
+        var n when n.EndsWith("generator", StringComparison.Ordinal) => Generators(t, mapId),
+        _ => [],
+    };
+
+    /// <summary>cq_npc: lookface is mesh * 10 + facing.</summary>
+    private static IEnumerable<ServerSpawn> Npcs(Table t, uint mapId)
+    {
+        int id = t.Col("id"), name = t.Col("name"), type = t.Col("type"), look = t.Col("lookface", "look"), x = t.Col("cellx", "x"), y = t.Col("celly", "y");
+        return t.RowsOn(mapId).Select(r =>
+        {
+            int raw = Num(r, look, 1000);
+            return new ServerSpawn
+            {
+                Kind = ServerSpawnKind.Npc,
+                EntityId = Num(r, id, 0),
+                Name = r.ElementAtOrDefault(name) ?? "NPC",
+                SubTypeOrCount = Num(r, type, 2),
+                TypeOrLook = raw >= 10 ? raw / 10 : raw,
+                DirectionOrRest = raw >= 10 ? Math.Clamp(raw % 10, 0, 7) : 2,
+                X = Num(r, x, 0),
+                Y = Num(r, y, 0),
+            }.Sanitize();
+        });
+    }
+
+    private static IEnumerable<ServerSpawn> Generators(Table t, uint mapId)
+    {
+        int id = t.Col("id"), x = t.Col("bound_x", "x"), y = t.Col("bound_y", "y"), cx = t.Col("bound_cx", "cx", "width"), cy = t.Col("bound_cy", "cy", "height");
+        int max = t.Col("max_per_gen", "maxnpc", "max_count"), rest = t.Col("rest_secs", "rest"), monster = t.Col("npctype", "monster_id", "monstertype");
+        return t.RowsOn(mapId).Select(r => new ServerSpawn
+        {
+            Kind = ServerSpawnKind.Generator,
+            EntityId = Num(r, id, 0),
+            Name = $"Monster {Num(r, monster, 1)}",
+            X = Num(r, x, 0),
+            Y = Num(r, y, 0),
+            Width = Math.Max(1, Num(r, cx, 8)),
+            Height = Math.Max(1, Num(r, cy, 8)),
+            SubTypeOrCount = Math.Max(1, Num(r, max, 10)),
+            DirectionOrRest = Math.Max(1, Num(r, rest, 30)),
+            TypeOrLook = Num(r, monster, 1),
+        }.Sanitize());
+    }
+
+    /// <summary>OpenDMap's own CSV export (<see cref="ServerExporter.ToCsv"/>): one spawn of any kind per row.</summary>
+    private static IEnumerable<ServerSpawn> Exported(Table t, uint mapId)
+    {
+        int map = t.Col("mapid"), kind = t.Col("kind");
+        foreach (var r in t.Rows.Where(r => r.Length >= 10 && !(TryNum(r, map, out uint m) && m != 0 && m != mapId)))
+        {
+            if (!Enum.TryParse<ServerSpawnKind>(r.ElementAtOrDefault(kind), ignoreCase: true, out var k))
                 continue;
-
-            int idxMap = FindCol(stmt.Columns, "mapid", "map_id", "source_mapid");
-            int idxExit = FindCol(stmt.Columns, "passway_idx", "idx", "portal_idx", "exit_idx", "index");
-            int idxTargetMap = FindCol(stmt.Columns, "portal_mapid", "target_mapid", "portal_map", "target_map", "dest_mapid");
-            int idxTargetX = FindCol(stmt.Columns, "portal_x", "target_x", "portal_cellx", "dest_x", "x");
-            int idxTargetY = FindCol(stmt.Columns, "portal_y", "target_y", "portal_celly", "dest_y", "y");
-
-            foreach (var row in stmt.Rows)
+            yield return new ServerSpawn
             {
-                uint srcMap;
-                int exitNum;
-                uint dstMap;
-                int dstX, dstY;
-
-                if (stmt.Columns.Length > 0 && idxMap >= 0 && idxExit >= 0 && idxTargetMap >= 0 && idxTargetX >= 0 && idxTargetY >= 0)
-                {
-                    if (!TryUint(row, idxMap, out srcMap) || !TryInt(row, idxExit, out exitNum)
-                        || !TryUint(row, idxTargetMap, out dstMap) || !TryInt(row, idxTargetX, out dstX)
-                        || !TryInt(row, idxTargetY, out dstY))
-                        continue;
-                }
-                else if (row.Length >= 6)
-                {
-                    // Standard 6-column cq_passway: (id, mapid, passway_idx, portal_mapid, portal_x, portal_y)
-                    if (!TryUint(row, 1, out srcMap) || !TryInt(row, 2, out exitNum)
-                        || !TryUint(row, 3, out dstMap) || !TryInt(row, 4, out dstX) || !TryInt(row, 5, out dstY))
-                        continue;
-                }
-                else if (row.Length == 5)
-                {
-                    // 5-column cq_passway without id: (mapid, passway_idx, portal_mapid, portal_x, portal_y)
-                    if (!TryUint(row, 0, out srcMap) || !TryInt(row, 1, out exitNum)
-                        || !TryUint(row, 2, out dstMap) || !TryInt(row, 3, out dstX) || !TryInt(row, 4, out dstY))
-                        continue;
-                }
-                else
-                {
-                    continue;
-                }
-
-                if (srcMap > 0 && dstMap > 0)
-                    links.Add(new(srcMap, exitNum, dstMap, Math.Max(0, dstX), Math.Max(0, dstY), $"Exit {exitNum}"));
-            }
+                Kind = k,
+                EntityId = Num(r, t.Col("entityid"), 0),
+                Name = r.ElementAtOrDefault(t.Col("name")) ?? k.ToString(),
+                X = Num(r, t.Col("x"), 0),
+                Y = Num(r, t.Col("y"), 0),
+                Width = Math.Max(1, Num(r, t.Col("width"), 1)),
+                Height = Math.Max(1, Num(r, t.Col("height"), 1)),
+                TypeOrLook = Num(r, t.Col("typeorlook"), 0),
+                SubTypeOrCount = Num(r, t.Col("countorsubtype"), 0),
+                DirectionOrRest = Num(r, t.Col("directionorrest"), 0),
+                TargetMapId = Num(r, t.Col("targetmapid"), 1002u),
+                TargetX = Num(r, t.Col("targetx"), 0),
+                TargetY = Num(r, t.Col("targety"), 0),
+            }.Sanitize();
         }
-        return DeduplicateLinks(links);
     }
 
-    private static ImmutableArray<ServerSpawn> ParseSpawnsSql(string sql, uint targetMapId)
+    // ---- JSON: { "mapId": ..., "spawns": [ ... ] } or a bare array of objects ----
+
+    private static (JsonElement Items, uint? FileMap) Unwrap(JsonElement root) => root.ValueKind == JsonValueKind.Object
+        ? (root.TryGetProperty("spawns", out var s) ? s : default, root.TryGetProperty("mapId", out var m) && m.TryGetUInt32(out uint id) ? id : null)
+        : (root, null);
+
+    /// <summary>Flattens the objects into one table: a column per property name, cells as text.</summary>
+    private static (IEnumerable<Table>, uint) JsonTable(string json, uint mapId)
     {
-        var spawns = new List<ServerSpawn>();
-        foreach (var stmt in ReadInsertStatements(sql))
-        {
-            if (stmt.Table.EndsWith("passway", StringComparison.OrdinalIgnoreCase))
-            {
-                int idxMap = FindCol(stmt.Columns, "mapid", "map_id");
-                int idxExit = FindCol(stmt.Columns, "passway_idx", "idx", "portal_idx");
-                int idxTargetMap = FindCol(stmt.Columns, "portal_mapid", "target_mapid", "portal_map");
-                int idxTargetX = FindCol(stmt.Columns, "portal_x", "target_x");
-                int idxTargetY = FindCol(stmt.Columns, "portal_y", "target_y");
-
-                foreach (var row in stmt.Rows)
-                {
-                    int off = stmt.Columns.Length == 0 && row.Length >= 6 ? 1 : 0;
-                    uint srcMap = idxMap >= 0 ? UintOr(row, idxMap) : UintOr(row, off);
-                    if (srcMap != targetMapId)
-                        continue;
-                    int exitNum = idxExit >= 0 ? IntOr(row, idxExit) : IntOr(row, off + 1);
-                    uint dstMap = idxTargetMap >= 0 ? UintOr(row, idxTargetMap) : UintOr(row, off + 2);
-                    int dstX = idxTargetX >= 0 ? IntOr(row, idxTargetX) : IntOr(row, off + 3);
-                    int dstY = idxTargetY >= 0 ? IntOr(row, idxTargetY) : IntOr(row, off + 4);
-                    spawns.Add(new ServerSpawn
-                    {
-                        Kind = ServerSpawnKind.Passway,
-                        Name = $"Exit {exitNum}",
-                        TypeOrLook = exitNum,
-                        TargetMapId = dstMap,
-                        TargetX = dstX,
-                        TargetY = dstY,
-                    }.Sanitize());
-                }
-            }
-            else if (stmt.Table.EndsWith("npc", StringComparison.OrdinalIgnoreCase)
-                && !stmt.Table.EndsWith("npctype", StringComparison.OrdinalIgnoreCase))
-            {
-                int idxId = FindCol(stmt.Columns, "id");
-                int idxName = FindCol(stmt.Columns, "name");
-                int idxType = FindCol(stmt.Columns, "type");
-                int idxLook = FindCol(stmt.Columns, "lookface", "look");
-                int idxMap = FindCol(stmt.Columns, "mapid", "map_id");
-                int idxX = FindCol(stmt.Columns, "cellx", "x");
-                int idxY = FindCol(stmt.Columns, "celly", "y");
-
-                foreach (var row in stmt.Rows)
-                {
-                    if (idxMap < 0 || UintOr(row, idxMap) != targetMapId)
-                        continue;
-                    int rawLook = idxLook >= 0 ? IntOr(row, idxLook, 1000) : 1000;
-                    int mesh = rawLook >= 10 ? rawLook / 10 : rawLook;
-                    int dir = rawLook >= 10 ? rawLook % 10 : 2;
-                    spawns.Add(new ServerSpawn
-                    {
-                        Kind = ServerSpawnKind.Npc,
-                        EntityId = idxId >= 0 ? IntOr(row, idxId) : 0,
-                        Name = idxName >= 0 && idxName < row.Length ? row[idxName] : "NPC",
-                        SubTypeOrCount = idxType >= 0 ? IntOr(row, idxType, 2) : 2,
-                        TypeOrLook = mesh,
-                        DirectionOrRest = Math.Clamp(dir, 0, 7),
-                        X = idxX >= 0 ? IntOr(row, idxX) : 0,
-                        Y = idxY >= 0 ? IntOr(row, idxY) : 0,
-                    }.Sanitize());
-                }
-            }
-            else if (stmt.Table.EndsWith("generator", StringComparison.OrdinalIgnoreCase))
-            {
-                int idxId = FindCol(stmt.Columns, "id");
-                int idxMap = FindCol(stmt.Columns, "mapid", "map_id");
-                int idxX = FindCol(stmt.Columns, "bound_x", "x");
-                int idxY = FindCol(stmt.Columns, "bound_y", "y");
-                int idxCx = FindCol(stmt.Columns, "bound_cx", "cx", "width");
-                int idxCy = FindCol(stmt.Columns, "bound_cy", "cy", "height");
-                int idxMax = FindCol(stmt.Columns, "max_per_gen", "maxnpc", "max_count");
-                int idxRest = FindCol(stmt.Columns, "rest_secs", "rest");
-                int idxMonster = FindCol(stmt.Columns, "npctype", "monster_id", "monstertype");
-
-                foreach (var row in stmt.Rows)
-                {
-                    if (idxMap < 0 || UintOr(row, idxMap) != targetMapId)
-                        continue;
-                    int monId = idxMonster >= 0 ? IntOr(row, idxMonster, 1) : 1;
-                    spawns.Add(new ServerSpawn
-                    {
-                        Kind = ServerSpawnKind.Generator,
-                        EntityId = idxId >= 0 ? IntOr(row, idxId) : 0,
-                        Name = $"Monster {monId}",
-                        X = idxX >= 0 ? IntOr(row, idxX) : 0,
-                        Y = idxY >= 0 ? IntOr(row, idxY) : 0,
-                        Width = idxCx >= 0 ? Math.Max(1, IntOr(row, idxCx, 8)) : 8,
-                        Height = idxCy >= 0 ? Math.Max(1, IntOr(row, idxCy, 8)) : 8,
-                        SubTypeOrCount = idxMax >= 0 ? Math.Max(1, IntOr(row, idxMax, 10)) : 10,
-                        DirectionOrRest = idxRest >= 0 ? Math.Max(1, IntOr(row, idxRest, 30)) : 30,
-                        TypeOrLook = monId,
-                    }.Sanitize());
-                }
-            }
-        }
-        return [.. spawns];
-    }
-
-    private static ImmutableArray<PortalLink> ParsePortalsJson(string json, uint defaultMapId)
-    {
-        var links = new List<PortalLink>();
         try
         {
             using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object)
-            {
-                uint mapId = doc.RootElement.TryGetProperty("mapId", out var mProp) && mProp.TryGetUInt32(out uint m) ? m : defaultMapId;
-                if (doc.RootElement.TryGetProperty("spawns", out var sProp) && sProp.ValueKind == JsonValueKind.Array)
-                    ReadJsonSpawnArray(sProp, mapId, links);
-            }
-            else if (doc.RootElement.ValueKind == JsonValueKind.Array)
-            {
-                ReadJsonSpawnArray(doc.RootElement, defaultMapId, links);
-            }
+            var (items, fileMap) = Unwrap(doc.RootElement);
+            if (items.ValueKind != JsonValueKind.Array)
+                return ([], mapId);
+            var objects = items.EnumerateArray()
+                .Where(e => e.ValueKind == JsonValueKind.Object)
+                .Select(e => e.EnumerateObject()
+                    .GroupBy(p => p.Name.ToLowerInvariant())
+                    .ToDictionary(g => g.Key, g => g.First().Value is var v && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : v.GetRawText()))
+                .ToArray();
+            string[] columns = [.. objects.SelectMany(o => o.Keys).Distinct()];
+            return ([new Table("", columns, [.. objects.Select(o => columns.Select(c => o.GetValueOrDefault(c, "")).ToArray())])], fileMap ?? mapId);
         }
         catch (JsonException)
         {
-        }
-        return DeduplicateLinks(links);
-
-        static void ReadJsonSpawnArray(JsonElement arr, uint fallbackMapId, List<PortalLink> into)
-        {
-            foreach (var el in arr.EnumerateArray())
-            {
-                if (el.ValueKind != JsonValueKind.Object)
-                    continue;
-                // Either OpenDMap ServerSpawn format or direct { sourceMapId/mapId, exitNumber/passway_idx, targetMapId/portal_mapid, ... }
-                if (TryGetStr(el, "kind") is { } kindStr && !kindStr.Equals("Passway", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                uint src = TryGetUint(el, "sourceMapId") ?? TryGetUint(el, "mapId") ?? TryGetUint(el, "mapid") ?? fallbackMapId;
-                int exitNum = TryGetInt(el, "exitNumber") ?? TryGetInt(el, "typeOrLook") ?? TryGetInt(el, "passway_idx") ?? 0;
-                uint dst = TryGetUint(el, "targetMapId") ?? TryGetUint(el, "portal_mapid") ?? TryGetUint(el, "target_mapid") ?? 0;
-                int tx = TryGetInt(el, "targetX") ?? TryGetInt(el, "portal_x") ?? TryGetInt(el, "target_x") ?? 0;
-                int ty = TryGetInt(el, "targetY") ?? TryGetInt(el, "portal_y") ?? TryGetInt(el, "target_y") ?? 0;
-                string name = TryGetStr(el, "name") ?? $"Exit {exitNum}";
-                if (src > 0 && dst > 0 && exitNum >= 0)
-                    into.Add(new(src, exitNum, dst, Math.Max(0, tx), Math.Max(0, ty), name));
-            }
+            return ([], mapId);
         }
     }
 
-    private static ImmutableArray<ServerSpawn> ParseSpawnsJson(string json, uint targetMapId)
+    private static ImmutableArray<ServerSpawn> SpawnsJson(string json, uint mapId)
     {
         try
         {
             using var doc = JsonDocument.Parse(json);
-            JsonElement arr = doc.RootElement;
-            if (arr.ValueKind == JsonValueKind.Object)
-            {
-                if (TryGetUint(arr, "mapId") is { } fileMap && fileMap != 0 && fileMap != targetMapId)
-                    return [];
-                if (!arr.TryGetProperty("spawns", out arr))
-                    return [];
-            }
-            if (arr.ValueKind != JsonValueKind.Array)
-                return [];
-            var raw = JsonSerializer.Deserialize<ServerSpawn?[]>(arr.GetRawText(), ServerExporter.JsonOpts) ?? [];
-            return [.. raw.OfType<ServerSpawn>().Select(s => s.Sanitize())];
+            var (items, fileMap) = Unwrap(doc.RootElement);
+            return items.ValueKind != JsonValueKind.Array || fileMap is { } f && f != 0 && f != mapId
+                ? []
+                : [.. (JsonSerializer.Deserialize<ServerSpawn?[]>(items.GetRawText(), ServerExporter.JsonOpts) ?? []).OfType<ServerSpawn>().Select(s => s.Sanitize())];
         }
         catch (JsonException)
         {
@@ -281,513 +225,137 @@ public static class ServerImporter
         }
     }
 
-    private static ImmutableArray<PortalLink> ParsePortalsCsv(string csv, uint defaultMapId)
+    // ---- CSV: header row when the first line has letters ----
+
+    [GeneratedRegex("""(?<=^|,)\s*(?:"(?<v>(?:[^"]|"")*)"[^,]*|(?<v>[^,]*))""")]
+    private static partial Regex CsvField();
+
+    private static string[] CsvLine(string line) => [.. CsvField().Matches(line).Select(m => m.Groups["v"].Value.Replace("\"\"", "\"", StringComparison.Ordinal).Trim())];
+
+    private static Table CsvTable(string csv)
     {
-        var links = new List<PortalLink>();
-        string[] lines = csv.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length == 0)
-            return [];
-
-        string[] first = SplitCsvLine(lines[0]);
-        bool hasHeader = first.Any(c => c.Any(char.IsLetter));
-        string[] cols = hasHeader ? [.. first.Select(CleanIdent)] : [];
-        int idxKind = FindCol(cols, "kind");
-        int idxMap = FindCol(cols, "mapid", "map_id", "sourcemapid");
-        int idxExit = FindCol(cols, "typeorlook", "passway_idx", "exitnumber", "idx");
-        int idxName = FindCol(cols, "name");
-        int idxDst = FindCol(cols, "targetmapid", "portal_mapid", "target_mapid");
-        int idxTx = FindCol(cols, "targetx", "portal_x", "target_x");
-        int idxTy = FindCol(cols, "targety", "portal_y", "target_y");
-
-        for (int i = hasHeader ? 1 : 0; i < lines.Length; i++)
-        {
-            string[] row = SplitCsvLine(lines[i]);
-            if (row.Length < 4)
-                continue;
-            if (idxKind >= 0 && idxKind < row.Length && !row[idxKind].Equals("Passway", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            uint src;
-            int exitNum, tx, ty;
-            uint dst;
-            string label = "";
-
-            if (hasHeader && idxExit >= 0 && idxDst >= 0 && idxTx >= 0 && idxTy >= 0)
-            {
-                src = idxMap >= 0 && TryUint(row, idxMap, out uint m) ? m : defaultMapId;
-                if (!TryInt(row, idxExit, out exitNum) || !TryUint(row, idxDst, out dst)
-                    || !TryInt(row, idxTx, out tx) || !TryInt(row, idxTy, out ty))
-                    continue;
-                if (idxName >= 0 && idxName < row.Length)
-                    label = row[idxName];
-            }
-            else if (row.Length >= 6 && TryUint(row, 1, out src) && TryInt(row, 2, out exitNum)
-                && TryUint(row, 3, out dst) && TryInt(row, 4, out tx) && TryInt(row, 5, out ty))
-            {
-                // 6-col raw CSV (id, mapid, passway_idx, portal_mapid, portal_x, portal_y)
-            }
-            else if (row.Length >= 5 && TryUint(row, 0, out src) && TryInt(row, 1, out exitNum)
-                && TryUint(row, 2, out dst) && TryInt(row, 3, out tx) && TryInt(row, 4, out ty))
-            {
-                // 5-col raw CSV (mapid, passway_idx, portal_mapid, portal_x, portal_y)
-            }
-            else
-            {
-                continue;
-            }
-
-            if (src > 0 && dst > 0)
-                links.Add(new(src, exitNum, dst, Math.Max(0, tx), Math.Max(0, ty), string.IsNullOrWhiteSpace(label) ? $"Exit {exitNum}" : label));
-        }
-
-        return DeduplicateLinks(links);
+        string[][] lines = [.. csv.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Select(CsvLine)];
+        bool header = lines.Length > 0 && lines[0].Any(c => c.Any(char.IsLetter));
+        return header ? new("", [.. lines[0].Select(Clean)], lines[1..]) : new("", [], lines);
     }
 
-    private static ImmutableArray<ServerSpawn> ParseSpawnsCsv(string csv, uint targetMapId)
+    // ---- SQL: one tokenizer, then INSERT/REPLACE INTO name [(columns)] VALUES (row), (row)... ----
+
+    private abstract record Token;
+    /// <summary>A bare keyword, identifier or number.</summary>
+    private sealed record Word(string Text) : Token;
+    /// <summary>A quoted string or identifier, unescaped.</summary>
+    private sealed record Quoted(string Text) : Token;
+    private sealed record Mark(char Char) : Token;
+
+    [GeneratedRegex("""\s+|(?:--|\#)[^\n]*|/\*.*?(?:\*/|$)|(?<q>['"`])(?<s>(?:\\.|\k<q>\k<q>|(?!\k<q>).)*)\k<q>?|\[(?<s>[^\]]*)\]?|(?<w>[\w.]+)|(?<m>.)""", RegexOptions.Singleline)]
+    private static partial Regex SqlToken();
+
+    [GeneratedRegex("""\\(.)|(['"`])\2""", RegexOptions.Singleline)]
+    private static partial Regex SqlEscape();
+
+    private static List<Token> Lex(string sql) =>
+    [
+        .. SqlToken().Matches(sql).Select(m => m.Groups switch
+        {
+            var g when g["s"].Success => new Quoted(SqlEscape().Replace(g["s"].Value, "$1$2")),
+            var g when g["w"].Success => new Word(g["w"].Value),
+            var g when g["m"].Success => new Mark(g["m"].Value[0]),
+            _ => (Token?)null,
+        }).OfType<Token>(),
+    ];
+
+    private static string TextOf(Token token) => token switch
     {
-        var spawns = new List<ServerSpawn>();
-        string[] lines = csv.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length < 2)
-            return [];
+        Word w => w.Text,
+        Quoted q => q.Text,
+        Mark m => m.Char.ToString(),
+        _ => throw new ArgumentOutOfRangeException(nameof(token)),
+    };
 
-        string[] header = [.. SplitCsvLine(lines[0]).Select(CleanIdent)];
-        int idxMap = FindCol(header, "mapid");
-        int idxKind = FindCol(header, "kind");
-        if (idxKind < 0)
+    private static List<Table> SqlTables(string sql)
+    {
+        var tokens = Lex(sql);
+        var tables = new List<Table>();
+        for (int i = 0; i < tokens.Count; i++)
         {
-            // Treat as passway CSV
-            foreach (var link in ParsePortalsCsv(csv, targetMapId).Where(l => l.SourceMapId == targetMapId))
-                spawns.Add(new ServerSpawn
-                {
-                    Kind = ServerSpawnKind.Passway,
-                    Name = link.Label,
-                    TypeOrLook = link.ExitNumber,
-                    TargetMapId = link.TargetMapId,
-                    TargetX = link.TargetX,
-                    TargetY = link.TargetY,
-                }.Sanitize());
-            return [.. spawns];
+            if (tokens[i] is Word { Text: var w } && w.Equals("INTO", StringComparison.OrdinalIgnoreCase) && Insert(tokens, ref i) is { } table)
+                tables.Add(table);
         }
-
-        for (int i = 1; i < lines.Length; i++)
-        {
-            string[] r = SplitCsvLine(lines[i]);
-            if (r.Length < 10)
-                continue;
-            if (idxMap >= 0 && TryUint(r, idxMap, out uint rowMap) && rowMap != 0 && rowMap != targetMapId)
-                continue;
-            if (!Enum.TryParse<ServerSpawnKind>(r[idxKind], ignoreCase: true, out var kind))
-                continue;
-
-            spawns.Add(new ServerSpawn
-            {
-                Kind = kind,
-                EntityId = IntOr(r, FindCol(header, "entityid")),
-                Name = FindCol(header, "name") is >= 0 and int nIdx && nIdx < r.Length ? r[nIdx] : kind.ToString(),
-                X = IntOr(r, FindCol(header, "x")),
-                Y = IntOr(r, FindCol(header, "y")),
-                Width = Math.Max(1, IntOr(r, FindCol(header, "width"), 1)),
-                Height = Math.Max(1, IntOr(r, FindCol(header, "height"), 1)),
-                TypeOrLook = IntOr(r, FindCol(header, "typeorlook")),
-                SubTypeOrCount = IntOr(r, FindCol(header, "countorsubtype")),
-                DirectionOrRest = IntOr(r, FindCol(header, "directionorrest")),
-                TargetMapId = UintOr(r, FindCol(header, "targetmapid"), 1002),
-                TargetX = IntOr(r, FindCol(header, "targetx")),
-                TargetY = IntOr(r, FindCol(header, "targety")),
-            }.Sanitize());
-        }
-        return [.. spawns];
+        return tables;
     }
 
-    private static ImmutableArray<PortalLink> DeduplicateLinks(List<PortalLink> links)
+    /// <summary>From INTO: the last name before the column list or VALUES is the table (so schema.table works). A ';' first means no VALUES.</summary>
+    private static Table? Insert(List<Token> tokens, ref int i)
     {
-        var byKey = new Dictionary<(uint Source, int Exit), PortalLink>();
-        foreach (var l in links)
-            byKey[(l.SourceMapId, l.ExitNumber)] = l;
-        return [.. byKey.Values.OrderBy(l => l.SourceMapId).ThenBy(l => l.ExitNumber)];
-    }
-
-    private sealed record SqlInsert(string Table, string[] Columns, List<string[]> Rows);
-
-    private static List<SqlInsert> ReadInsertStatements(string sql)
-    {
-        var results = new List<SqlInsert>();
-        string clean = StripSqlComments(sql);
-        int pos = 0;
-        while (pos < clean.Length)
+        string name = "";
+        string[] columns = [];
+        for (i++; i < tokens.Count; i++)
         {
-            int ins = IndexOfKeyword(clean, "INTO", pos);
-            if (ins < 0)
-                break;
-            pos = ins + 4;
-            SkipWs(clean, ref pos);
-
-            string table = ReadSqlIdent(clean, ref pos);
-            if (table.Length == 0)
-                continue;
-            // Handle schema.table
-            SkipWs(clean, ref pos);
-            if (pos < clean.Length && clean[pos] == '.')
+            switch (tokens[i])
             {
-                pos++;
-                table = ReadSqlIdent(clean, ref pos);
-            }
-            SkipWs(clean, ref pos);
-
-            string[] cols = [];
-            if (pos < clean.Length && clean[pos] == '(')
-            {
-                // Make sure this isn't VALUES (...) without keyword
-                string group = ReadParenGroup(clean, ref pos);
-                cols = [.. SplitSqlTuple(group).Select(CleanIdent)];
-                SkipWs(clean, ref pos);
-            }
-
-            int valKw = IndexOfKeyword(clean, "VALUES", pos);
-            if (valKw < 0)
-                break;
-            // Ensure no semicolon stands between table and VALUES
-            if (clean.AsSpan(pos, valKw - pos).IndexOf(';') >= 0)
-                continue;
-
-            pos = valKw + 6;
-            var rows = new List<string[]>();
-            while (pos < clean.Length)
-            {
-                SkipWs(clean, ref pos);
-                if (pos >= clean.Length || clean[pos] == ';')
-                {
-                    pos++;
+                case Word { Text: var w } when w.Equals("VALUES", StringComparison.OrdinalIgnoreCase):
+                    return new(Clean(name.Split('.')[^1]), [.. columns.Select(Clean)], Rows(tokens, ref i));
+                case Mark { Char: ';' }:
+                    return null;
+                case Mark { Char: '(' }:
+                    columns = Group(tokens, ref i);
                     break;
-                }
-                if (clean[pos] == ',')
-                {
-                    pos++;
-                    continue;
-                }
-                if (clean[pos] != '(')
-                {
-                    // E.g. ON DUPLICATE KEY UPDATE ... ;
-                    int semi = clean.IndexOf(';', pos);
-                    pos = semi < 0 ? clean.Length : semi + 1;
+                case Word or Quoted:
+                    name = TextOf(tokens[i]);
                     break;
-                }
-                string tuple = ReadParenGroup(clean, ref pos);
-                rows.Add(SplitSqlTuple(tuple));
-            }
-
-            if (rows.Count > 0)
-                results.Add(new(CleanIdent(table), cols, rows));
-        }
-        return results;
-    }
-
-    private static string StripSqlComments(string sql)
-    {
-        var sb = new StringBuilder(sql.Length);
-        int i = 0;
-        while (i < sql.Length)
-        {
-            char c = sql[i];
-            if (c is '\'' or '"' or '`')
-            {
-                char quote = c;
-                sb.Append(c);
-                i++;
-                while (i < sql.Length)
-                {
-                    sb.Append(sql[i]);
-                    if (sql[i] == '\\' && i + 1 < sql.Length)
-                    {
-                        i++;
-                        sb.Append(sql[i]);
-                    }
-                    else if (sql[i] == quote)
-                    {
-                        if (i + 1 < sql.Length && sql[i + 1] == quote)
-                        {
-                            i++;
-                            sb.Append(sql[i]);
-                        }
-                        else
-                        {
-                            i++;
-                            break;
-                        }
-                    }
-                    i++;
-                }
-                continue;
-            }
-            if (c == '-' && i + 1 < sql.Length && sql[i + 1] == '-')
-            {
-                while (i < sql.Length && sql[i] != '\n')
-                    i++;
-                continue;
-            }
-            if (c == '#')
-            {
-                while (i < sql.Length && sql[i] != '\n')
-                    i++;
-                continue;
-            }
-            if (c == '/' && i + 1 < sql.Length && sql[i + 1] == '*')
-            {
-                i += 2;
-                while (i + 1 < sql.Length && !(sql[i] == '*' && sql[i + 1] == '/'))
-                    i++;
-                i += 2;
-                continue;
-            }
-            sb.Append(c);
-            i++;
-        }
-        return sb.ToString();
-    }
-
-    private static int IndexOfKeyword(string text, string kw, int start)
-    {
-        int at = start;
-        while (at < text.Length)
-        {
-            int idx = text.IndexOf(kw, at, StringComparison.OrdinalIgnoreCase);
-            if (idx < 0)
-                return -1;
-            bool leftOk = idx == 0 || !char.IsLetterOrDigit(text[idx - 1]) && text[idx - 1] != '_';
-            int end = idx + kw.Length;
-            bool rightOk = end >= text.Length || !char.IsLetterOrDigit(text[end]) && text[end] != '_';
-            if (leftOk && rightOk && !IsInsideQuotes(text, start, idx))
-                return idx;
-            at = idx + 1;
-        }
-        return -1;
-    }
-
-    private static bool IsInsideQuotes(string text, int from, int to)
-    {
-        char quote = '\0';
-        for (int i = from; i < to; i++)
-        {
-            char c = text[i];
-            if (quote != '\0')
-            {
-                if (c == '\\') i++;
-                else if (c == quote) quote = '\0';
-            }
-            else if (c is '\'' or '"' or '`')
-            {
-                quote = c;
             }
         }
-        return quote != '\0';
-    }
-
-    private static void SkipWs(string s, ref int pos)
-    {
-        while (pos < s.Length && char.IsWhiteSpace(s[pos]))
-            pos++;
-    }
-
-    private static string ReadSqlIdent(string s, ref int pos)
-    {
-        if (pos >= s.Length)
-            return "";
-        if (s[pos] is '`' or '"' or '[')
-        {
-            char end = s[pos] == '[' ? ']' : s[pos];
-            pos++;
-            int start = pos;
-            while (pos < s.Length && s[pos] != end)
-                pos++;
-            string id = s[start..pos];
-            if (pos < s.Length)
-                pos++;
-            return id;
-        }
-        int st = pos;
-        while (pos < s.Length && (char.IsLetterOrDigit(s[pos]) || s[pos] == '_'))
-            pos++;
-        return s[st..pos];
-    }
-
-    private static string ReadParenGroup(string s, ref int pos)
-    {
-        if (pos >= s.Length || s[pos] != '(')
-            return "";
-        pos++;
-        int start = pos;
-        int depth = 1;
-        char quote = '\0';
-        while (pos < s.Length && depth > 0)
-        {
-            char c = s[pos];
-            if (quote != '\0')
-            {
-                if (c == '\\') pos++;
-                else if (c == quote)
-                {
-                    if (pos + 1 < s.Length && s[pos + 1] == quote) pos++;
-                    else quote = '\0';
-                }
-            }
-            else if (c is '\'' or '"' or '`')
-                quote = c;
-            else if (c == '(')
-                depth++;
-            else if (c == ')')
-                depth--;
-            pos++;
-        }
-        return depth == 0 ? s[start..(pos - 1)] : s[start..pos];
-    }
-
-    private static string[] SplitSqlTuple(string tuple)
-    {
-        var parts = new List<string>();
-        var cur = new StringBuilder();
-        char quote = '\0';
-        for (int i = 0; i < tuple.Length; i++)
-        {
-            char c = tuple[i];
-            if (quote != '\0')
-            {
-                if (c == '\\' && i + 1 < tuple.Length)
-                {
-                    cur.Append(tuple[++i]);
-                }
-                else if (c == quote)
-                {
-                    if (i + 1 < tuple.Length && tuple[i + 1] == quote)
-                        cur.Append(tuple[++i]);
-                    else
-                        quote = '\0';
-                }
-                else
-                {
-                    cur.Append(c);
-                }
-            }
-            else if (c is '\'' or '"' or '`')
-            {
-                quote = c;
-            }
-            else if (c == ',')
-            {
-                parts.Add(cur.ToString().Trim());
-                cur.Clear();
-            }
-            else
-            {
-                cur.Append(c);
-            }
-        }
-        if (cur.Length > 0 || parts.Count > 0)
-            parts.Add(cur.ToString().Trim());
-        return [.. parts];
-    }
-
-    private static string[] SplitCsvLine(string line)
-    {
-        var parts = new List<string>();
-        var cur = new StringBuilder();
-        bool inQuotes = false;
-        for (int i = 0; i < line.Length; i++)
-        {
-            char c = line[i];
-            if (inQuotes)
-            {
-                if (c == '"')
-                {
-                    if (i + 1 < line.Length && line[i + 1] == '"')
-                        cur.Append(line[++i]);
-                    else
-                        inQuotes = false;
-                }
-                else
-                    cur.Append(c);
-            }
-            else if (c == '"')
-                inQuotes = true;
-            else if (c == ',')
-            {
-                parts.Add(cur.ToString().Trim());
-                cur.Clear();
-            }
-            else
-                cur.Append(c);
-        }
-        parts.Add(cur.ToString().Trim());
-        return [.. parts];
-    }
-
-    private static string CleanIdent(string s) =>
-        s.Trim().Trim('`', '"', '\'', '[', ']').ToLowerInvariant();
-
-    private static int FindCol(string[] cols, params string[] candidates)
-    {
-        foreach (string cand in candidates)
-            for (int i = 0; i < cols.Length; i++)
-                if (cols[i].Equals(cand, StringComparison.OrdinalIgnoreCase))
-                    return i;
-        return -1;
-    }
-
-    private static bool TryInt(string[] row, int idx, out int val)
-    {
-        val = 0;
-        if (idx < 0 || idx >= row.Length)
-            return false;
-        string s = row[idx].Trim();
-        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-            return int.TryParse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out val);
-        return int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out val);
-    }
-
-    private static bool TryUint(string[] row, int idx, out uint val)
-    {
-        val = 0;
-        if (idx < 0 || idx >= row.Length)
-            return false;
-        string s = row[idx].Trim();
-        if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
-            return uint.TryParse(s.AsSpan(2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out val);
-        return uint.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out val);
-    }
-
-    private static int IntOr(string[] row, int idx, int fallback = 0) => TryInt(row, idx, out int v) ? v : fallback;
-    private static uint UintOr(string[] row, int idx, uint fallback = 0) => TryUint(row, idx, out uint v) ? v : fallback;
-
-    private static string? TryGetStr(JsonElement obj, string prop)
-    {
-        foreach (var p in obj.EnumerateObject())
-            if (p.Name.Equals(prop, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
-                return p.Value.GetString();
         return null;
     }
 
-    private static int? TryGetInt(JsonElement obj, string prop)
+    private static List<string[]> Rows(List<Token> tokens, ref int i)
     {
-        foreach (var p in obj.EnumerateObject())
-            if (p.Name.Equals(prop, StringComparison.OrdinalIgnoreCase))
-            {
-                if (p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out int v))
-                    return v;
-                if (p.Value.ValueKind == JsonValueKind.String && int.TryParse(p.Value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int sv))
-                    return sv;
-            }
-        return null;
+        var rows = new List<string[]>();
+        for (i++; i < tokens.Count && tokens[i] is Mark { Char: '(' or ',' } mark; i++)
+        {
+            if (mark.Char == '(')
+                rows.Add(Group(tokens, ref i));
+        }
+        return rows;
     }
 
-    private static uint? TryGetUint(JsonElement obj, string prop)
+    /// <summary>The comma-separated cells of a parenthesised group starting at i; leaves i on its closing parenthesis.</summary>
+    private static string[] Group(List<Token> tokens, ref int i)
     {
-        foreach (var p in obj.EnumerateObject())
-            if (p.Name.Equals(prop, StringComparison.OrdinalIgnoreCase))
+        var cells = new List<string>();
+        var cell = new StringBuilder();
+        int depth = 0;
+        for (; i < tokens.Count; i++)
+        {
+            depth += tokens[i] switch { Mark { Char: '(' } => 1, Mark { Char: ')' } => -1, _ => 0 };
+            if (depth == 0 || tokens[i] is Mark { Char: ',' })
             {
-                if (p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetUInt32(out uint v))
-                    return v;
-                if (p.Value.ValueKind == JsonValueKind.String && uint.TryParse(p.Value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out uint sv))
-                    return sv;
+                cells.Add(cell.ToString().Trim());
+                cell.Clear();
             }
-        return null;
+            else if (depth > 1 || tokens[i] is not Mark { Char: '(' })
+            {
+                cell.Append(TextOf(tokens[i]));
+            }
+            if (depth == 0)
+                break;
+        }
+        return [.. cells];
+    }
+
+    // ---- cells ----
+
+    private static string Clean(string s) => s.Trim().Trim('`', '"', '\'', '[', ']').ToLowerInvariant();
+
+    private static T Num<T>(string[] row, int index, T missing) where T : struct, IBinaryInteger<T> => TryNum(row, index, out T v) ? v : missing;
+
+    /// <summary>A decimal or 0x-hex cell; false when the index is out of range or the cell is not a number.</summary>
+    private static bool TryNum<T>(string[] row, int index, out T value) where T : struct, IBinaryInteger<T>
+    {
+        var s = row.ElementAtOrDefault(index).AsSpan().Trim();
+        return s.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? T.TryParse(s[2..], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out value)
+            : T.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
     }
 }

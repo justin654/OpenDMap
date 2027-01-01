@@ -11,162 +11,86 @@ namespace OpenDMap.Editing;
 /// </summary>
 public static class ClientPortals
 {
-    public sealed record Data(
-        ImmutableDictionary<uint, string> DisplayNames,
-        ImmutableArray<PortalLink> Portals)
+    public sealed record Data(ImmutableDictionary<uint, string> DisplayNames, ImmutableArray<PortalLink> Portals)
     {
         public static readonly Data Empty = new(ImmutableDictionary<uint, string>.Empty, []);
     }
 
-    public static Data Read(GameFiles files)
+    public static Data Read(GameFiles files) =>
+        new(DisplayNames(Sections(files, "ini/GameMapEx.ini")), Relations(Sections(files, "ini/MapRelationInfo.ini")));
+
+    /// <summary>One [section] of an ini file; the first value of a key wins.</summary>
+    private sealed record Section(string Name, Dictionary<string, string> Keys)
     {
-        var names = ReadDisplayNames(files);
-        var portals = ReadMapRelations(files);
-        return new(names, portals);
+        public uint Id(string key) => ParseId(Keys.GetValueOrDefault(key));
+        public int Int(string key, int missing) =>
+            Keys.TryGetValue(key, out string? s) ? int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : 0 : missing;
     }
 
-    private static ImmutableDictionary<uint, string> ReadDisplayNames(GameFiles files)
+    private sealed record Relation(uint MapId, int Index, uint LinkMapId, int LinkIndex, int CellX, int CellY);
+
+    private static List<Section> Sections(GameFiles files, string path)
     {
-        byte[]? raw = TryRead(files, "ini/GameMapEx.ini");
-        if (raw is null || raw.Length == 0)
-            return ImmutableDictionary<uint, string>.Empty;
-
-        var builder = ImmutableDictionary.CreateBuilder<uint, string>();
-        string text = GameText.Encoding.GetString(raw);
-        uint currentMap = 0;
-
-        foreach (string rawLine in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        var sections = new List<Section>();
+        foreach (string raw in ReadText(files, path).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
-            string line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith(';') || line.StartsWith('/'))
-                continue;
-            if (line is ['[', .. var sec, ']'])
-            {
-                string cleanSec = sec.Trim();
-                if (cleanSec.StartsWith("Map", StringComparison.OrdinalIgnoreCase))
-                    cleanSec = cleanSec[3..].Trim();
-                currentMap = uint.TryParse(cleanSec, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id) ? id : 0;
-                continue;
-            }
-            if (currentMap == 0)
-                continue;
-            int eq = line.IndexOf('=');
-            if (eq <= 0)
-                continue;
-            string key = line[..eq].Trim();
-            if (key.Equals("Name", StringComparison.OrdinalIgnoreCase))
-            {
-                string val = line[(eq + 1)..].Trim();
-                if (val.Length > 0 && !builder.ContainsKey(currentMap))
-                    builder[currentMap] = val;
-            }
+            string line = raw.Trim();
+            if (line is ['[', .. var name, ']'])
+                sections.Add(new(name.Trim(), new(StringComparer.OrdinalIgnoreCase)));
+            else if (sections.Count > 0 && line.IndexOf('=') is > 0 and var eq && line[0] is not (';' or '/'))
+                sections[^1].Keys.TryAdd(line[..eq].Trim(), line[(eq + 1)..].Trim());
         }
-        return builder.ToImmutable();
+        return sections;
     }
 
-    private sealed record RelationRow(uint MapId, int Index, uint LinkMapId, int LinkIndex, int CellX, int CellY);
+    /// <summary>[1002] or [Map1002] sections with a Name; the first one per map wins.</summary>
+    private static ImmutableDictionary<uint, string> DisplayNames(List<Section> sections) =>
+        sections
+            .Select(s => (Id: ParseId(s.Name.StartsWith("Map", StringComparison.OrdinalIgnoreCase) ? s.Name[3..].Trim() : s.Name),
+                Name: s.Keys.GetValueOrDefault("Name") ?? ""))
+            .Where(s => s.Id > 0 && s.Name.Length > 0)
+            .GroupBy(s => s.Id)
+            .ToImmutableDictionary(g => g.Key, g => g.First().Name);
 
-    private static ImmutableArray<PortalLink> ReadMapRelations(GameFiles files)
+    /// <summary>Each relation row is an exit; its partner row (LinkMapID, LinkIndex) or any reverse row gives the arrival cell.</summary>
+    private static ImmutableArray<PortalLink> Relations(List<Section> sections)
     {
-        byte[]? raw = TryRead(files, "ini/MapRelationInfo.ini");
-        if (raw is null || raw.Length == 0)
-            return [];
-
-        string text = GameText.Encoding.GetString(raw);
-        var rows = new List<RelationRow>();
-        bool inSection = false;
-        uint mapId = 0, linkMapId = 0;
-        int index = -1, linkIndex = -1, cellX = 0, cellY = 0;
-
-        void Flush()
-        {
-            if (inSection && mapId > 0 && linkMapId > 0 && index >= 0)
-                rows.Add(new(mapId, index, linkMapId, linkIndex, cellX, cellY));
-            mapId = linkMapId = 0;
-            index = linkIndex = -1;
-            cellX = cellY = 0;
-        }
-
-        foreach (string rawLine in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            string line = rawLine.Trim();
-            if (line.Length == 0 || line.StartsWith(';') || line.StartsWith('/'))
-                continue;
-            if (line is ['[', .., ']'])
-            {
-                Flush();
-                inSection = true;
-                continue;
-            }
-            if (!inSection)
-                continue;
-            int eq = line.IndexOf('=');
-            if (eq <= 0)
-                continue;
-            string k = line[..eq].Trim();
-            string v = line[(eq + 1)..].Trim();
-            if (k.Equals("MapID", StringComparison.OrdinalIgnoreCase))
-                _ = uint.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out mapId);
-            else if (k.Equals("Index", StringComparison.OrdinalIgnoreCase))
-                _ = int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out index);
-            else if (k.Equals("LinkMapID", StringComparison.OrdinalIgnoreCase))
-                _ = uint.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out linkMapId);
-            else if (k.Equals("LinkIndex", StringComparison.OrdinalIgnoreCase))
-                _ = int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out linkIndex);
-            else if (k.Equals("CellX", StringComparison.OrdinalIgnoreCase))
-                _ = int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out cellX);
-            else if (k.Equals("CellY", StringComparison.OrdinalIgnoreCase))
-                _ = int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out cellY);
-        }
-        Flush();
-
-        if (rows.Count == 0)
-            return [];
-
-        // Partner lookup: (LinkMapId, LinkIndex) gives the arrival (CellX, CellY) on the destination map
-        var byMapAndIdx = new Dictionary<(uint Map, int Idx), RelationRow>();
-        foreach (var r in rows)
-            byMapAndIdx.TryAdd((r.MapId, r.Index), r);
-
-        var links = new Dictionary<(uint Src, int Exit), PortalLink>();
-        foreach (var r in rows)
-        {
-            int dstX = 0, dstY = 0;
-            if (r.LinkIndex >= 0 && byMapAndIdx.TryGetValue((r.LinkMapId, r.LinkIndex), out var partner))
-            {
-                dstX = partner.CellX;
-                dstY = partner.CellY;
-            }
-            else if (rows.FirstOrDefault(o => o.MapId == r.LinkMapId && o.LinkMapId == r.MapId) is { } reverse)
-            {
-                dstX = reverse.CellX;
-                dstY = reverse.CellY;
-            }
-
-            string label = r.Index >= 1000 ? $"Teleporter {r.Index}" : $"Exit {r.Index}";
-            links[(r.MapId, r.Index)] = new(
-                r.MapId,
-                r.Index,
-                r.LinkMapId,
-                Math.Max(0, dstX),
-                Math.Max(0, dstY),
-                label,
-                SourceX: r.CellX > 0 ? r.CellX : null,
-                SourceY: r.CellY > 0 ? r.CellY : null);
-        }
-
-        return [.. links.Values.OrderBy(l => l.SourceMapId).ThenBy(l => l.ExitNumber)];
+        Relation[] rows =
+        [
+            .. sections
+                .Select(s => new Relation(s.Id("MapID"), s.Int("Index", -1), s.Id("LinkMapID"), s.Int("LinkIndex", -1), s.Int("CellX", 0), s.Int("CellY", 0)))
+                .Where(r => r.MapId > 0 && r.LinkMapId > 0 && r.Index >= 0),
+        ];
+        var byIndex = rows.GroupBy(r => (r.MapId, r.Index)).ToDictionary(g => g.Key, g => g.First());
+        return
+        [
+            .. rows
+                .Select(r =>
+                {
+                    var arrival = byIndex.GetValueOrDefault((r.LinkMapId, r.LinkIndex)) ?? rows.FirstOrDefault(o => o.MapId == r.LinkMapId && o.LinkMapId == r.MapId);
+                    return new PortalLink(r.MapId, r.Index, r.LinkMapId, Math.Max(0, arrival?.CellX ?? 0), Math.Max(0, arrival?.CellY ?? 0),
+                        r.Index >= 1000 ? $"Teleporter {r.Index}" : $"Exit {r.Index}",
+                        r.CellX > 0 ? r.CellX : null,
+                        r.CellY > 0 ? r.CellY : null);
+                })
+                .GroupBy(l => (l.SourceMapId, l.ExitNumber))
+                .Select(g => g.Last())
+                .OrderBy(l => l.SourceMapId)
+                .ThenBy(l => l.ExitNumber),
+        ];
     }
 
-    private static byte[]? TryRead(GameFiles files, string path)
+    private static uint ParseId(string? s) => uint.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint v) ? v : 0;
+
+    private static string ReadText(GameFiles files, string path)
     {
         try
         {
-            return files.Read(path);
+            return files.Read(path) is { } raw ? GameText.Encoding.GetString(raw) : "";
         }
         catch (Exception e) when (FileProblems.Is(e))
         {
-            return null;
+            return "";
         }
     }
 }

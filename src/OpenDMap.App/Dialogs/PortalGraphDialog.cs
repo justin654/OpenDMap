@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using Avalonia;
@@ -7,24 +6,20 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Media.Immutable;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
-using Avalonia.Rendering.SceneGraph;
-using Avalonia.Skia;
-using Avalonia.Threading;
 using OpenDMap.Client;
 using OpenDMap.Editing;
 using OpenDMap.Formats;
 using OpenDMap.Rendering;
-using SkiaSharp;
 
 namespace OpenDMap.App;
 
 public sealed record PortalJumpTarget(uint MapId, int? CellX = null, int? CellY = null);
 
-public sealed record PortalGraphResult(
-    ImmutableArray<ServerSpawn> UpdatedOpenMapSpawns,
-    ImmutableArray<PortalLink> ImportedWorldPortals,
-    PortalJumpTarget? JumpTo);
+public sealed record PortalGraphResult(ImmutableArray<ServerSpawn> UpdatedOpenMapSpawns, ImmutableArray<PortalLink> ImportedWorldPortals, PortalJumpTarget? JumpTo);
 
 internal sealed record PortalMapInfo(uint MapId, string FileName, string DisplayTitle, string File);
 
@@ -34,849 +29,327 @@ internal sealed record PortalMapInfo(uint MapId, string FileName, string Display
 /// </summary>
 internal sealed class PortalGraphDialog : Dialog
 {
-    private readonly uint currentMapId;
-    private readonly string currentMapName;
+    private static readonly ImmutableSolidColorBrush Incoming = new(Color.FromRgb(80, 200, 255));
+    private static readonly Cursor Hand = new(StandardCursorType.Hand);
+
+    private readonly uint openId;
     private readonly GameFiles? clientFiles;
     private readonly Thumbnails? thumbnails;
-    private readonly ImmutableArray<Exit> currentMapExits;
-    private readonly Dictionary<uint, PortalMapInfo> knownMaps;
+    private readonly ImmutableArray<Exit> exits;
+    private readonly Dictionary<uint, PortalMapInfo> maps = [];
     private readonly ImmutableArray<PortalLink> clientPortals;
-    private readonly List<ServerSpawn> openMapSpawns;
-    private readonly List<PortalLink> importedPortals;
-    private readonly MiniMapStore miniMaps;
+    private readonly List<ServerSpawn> spawns;
+    private readonly Dictionary<(uint, int), PortalLink> imported;
+    /// <summary>UI thread only. Empty while loading or without a MiniMap; four pictures are the quarters of one.</summary>
+    private readonly Dictionary<uint, Bitmap[]> miniMaps = [];
+    private readonly PortalGraphCanvas canvas;
+    private readonly ToggleButton localScope = new() { Name = "PortalLocalScope", Classes = { "tool" }, Content = "This map's portals", IsChecked = true };
+    private readonly ToggleButton worldScope = new() { Name = "PortalWorldScope", Classes = { "tool" }, Content = "All connected maps", IsChecked = false };
+    private readonly TextBox search = new() { Name = "PortalSearchBox", PlaceholderText = "Find map by name or ID…", Width = 200 };
+    private readonly TextBlock bannerText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button bannerAction = new() { Classes = { "tool" }, Content = "Show connected maps", Margin = new(10, 0, 0, 0) };
+    private readonly Border banner;
+    private readonly TextBlock inspectorTitle = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel inspector = new() { Spacing = 10, Margin = new(12, 10) };
+    private int? focusedExit;
+    private bool closed;
 
-    private readonly PortalGraphCanvas graphCanvas;
-    private readonly ToggleButton localScopeBtn = new()
-    {
-        Name = "PortalLocalScope",
-        Classes = { "tool" },
-        Content = "This map's portals",
-        IsChecked = true,
-    };
-    private readonly ToggleButton worldScopeBtn = new()
-    {
-        Name = "PortalWorldScope",
-        Classes = { "tool" },
-        Content = "All connected maps",
-        IsChecked = false,
-    };
-    private readonly TextBox searchBox = new()
-    {
-        Name = "PortalSearchBox",
-        PlaceholderText = "Find map by name or ID…",
-        Width = 200,
-    };
-    private readonly Border emptyBanner;
-    private readonly TextBlock emptyBannerText = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Button emptyBannerAction = new() { Classes = { "tool" }, IsVisible = false, Margin = new(10, 0, 0, 0) };
-    private readonly TextBlock inspectorHeaderTitle = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-    private readonly StackPanel inspectorContent = new() { Spacing = 10, Margin = new(12, 10) };
-    private int? focusedExitNumber;
-
-    public PortalGraphDialog(
-        MapState openState,
-        uint currentMapId,
-        string currentMapName,
-        IReadOnlyList<PortalMapInfo> clientMaps,
-        ImmutableArray<PortalLink> clientRelationPortals,
-        IReadOnlyList<PortalLink> existingImportedPortals,
-        GameFiles? clientFiles = null,
-        Thumbnails? thumbnails = null)
+    public PortalGraphDialog(MapState openState, uint currentMapId, string currentMapName, IReadOnlyList<PortalMapInfo> clientMaps,
+        ImmutableArray<PortalLink> clientRelationPortals, IReadOnlyList<PortalLink> existingImportedPortals, GameFiles? clientFiles = null, Thumbnails? thumbnails = null)
         : base($"Portal graph — {currentMapName} (Map {currentMapId})", "Close")
     {
-        this.currentMapId = currentMapId;
-        this.currentMapName = currentMapName;
-        this.clientFiles = clientFiles;
-        this.thumbnails = thumbnails;
-        clientPortals = clientRelationPortals;
-        currentMapExits = [.. openState.Exits.Select(p => p.Thing).OfType<Exit>().OrderBy(e => e.Number)];
-        openMapSpawns = [.. openState.Spawns];
-        importedPortals = [.. existingImportedPortals];
-
-        knownMaps = [];
+        (openId, this.clientFiles, this.thumbnails, clientPortals) = (currentMapId, clientFiles, thumbnails, clientRelationPortals);
+        exits = [.. openState.Exits.Select(p => p.Thing).OfType<Exit>().OrderBy(e => e.Number)];
+        spawns = [.. openState.Spawns];
+        imported = existingImportedPortals.GroupBy(l => (l.SourceMapId, l.ExitNumber)).ToDictionary(g => g.Key, g => g.Last());
         foreach (var m in clientMaps)
-            knownMaps.TryAdd(m.MapId, m);
-        if (!knownMaps.TryGetValue(currentMapId, out var curInfo))
-            knownMaps[currentMapId] = new(currentMapId, currentMapName, currentMapName, "");
-        else if (string.IsNullOrWhiteSpace(curInfo.FileName))
-            knownMaps[currentMapId] = curInfo with { FileName = currentMapName };
+            maps.TryAdd(m.MapId, m);
+        maps[openId] = maps.GetValueOrDefault(openId) is { } known
+            ? known with { FileName = string.IsNullOrWhiteSpace(known.FileName) ? currentMapName : known.FileName }
+            : new(openId, currentMapName, currentMapName, "");
+        (Width, Height, MinWidth, MinHeight) = (1080, 690, 820, 520);
 
-        Width = 1080;
-        Height = 690;
-        MinWidth = 820;
-        MinHeight = 520;
-
-        miniMaps = new MiniMapStore(clientFiles, thumbnails, () =>
+        canvas = new(openId, id => miniMaps.GetValueOrDefault(id) ?? [], ShowInspector, FinishWith) { ClipToBounds = true, Focusable = true };
+        Closed += (_, _) =>
         {
-            if (IsVisible)
-                graphCanvas?.InvalidateVisual();
-        });
-
-        graphCanvas = new PortalGraphCanvas(currentMapId, miniMaps);
-        graphCanvas.SelectionChanged += () =>
-        {
-            if (graphCanvas.SelectedUnlinkedExit is { } exNum)
-                focusedExitNumber = exNum;
-            RebuildInspector();
+            closed = true;
+            foreach (var picture in miniMaps.Values.SelectMany(p => p))
+                picture.Dispose();
+            miniMaps.Clear();
         };
-        graphCanvas.JumpRequested += target => FinishWith(target);
-
-        Closed += (_, _) => miniMaps.Dispose();
-
-        // Top toolbar matching OpenDMap's PaintStrip / ViewOptions segmented style
-        localScopeBtn.Click += (_, _) => SetScope(world: false);
-        worldScopeBtn.Click += (_, _) => SetScope(world: true);
-        var scopeSegments = new Border
+        localScope.Click += (_, _) => SetScope(world: false);
+        worldScope.Click += (_, _) => SetScope(world: true);
+        bannerAction.Click += (_, _) => SetScope(world: true);
+        search.TextChanged += (_, _) =>
         {
-            Classes = { "segments" },
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { localScopeBtn, worldScopeBtn } },
-        };
-
-        var fitBtn = ButtonFor("Whole graph", () => graphCanvas.FitAll());
-        var centerBtn = ButtonFor("Center open map", () => graphCanvas.FocusNode(currentMapId));
-        fitBtn.Classes.Add("tool");
-        centerBtn.Classes.Add("tool");
-        var viewSegments = new Border
-        {
-            Classes = { "segments" },
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { fitBtn, centerBtn } },
-        };
-
-        var importBtn = ButtonFor("Import cq__passway…", ImportPortalsFileAsync);
-        importBtn.Classes.Add("tool");
-        ToolTip.SetTip(importBtn, "Load portal destinations from a MySQL cq_passway.sql dump, .csv, or .json file");
-
-        searchBox.TextChanged += (_, _) =>
-        {
-            string q = searchBox.Text?.Trim() ?? "";
-            if (q.Length > 0 && worldScopeBtn.IsChecked != true && TotalWorldLinksCount() > 0)
+            string q = search.Text?.Trim() ?? "";
+            if (q.Length > 0 && worldScope.IsChecked != true && Links().Count > 0)
                 SetScope(world: true);
-            graphCanvas.Filter = q;
+            canvas.Filter = q;
         };
-
-        DockPanel.SetDock(importBtn, Dock.Right);
-        var topBar = new DockPanel
+        var import = Docked(Dock.Right, Style(ButtonFor("Import cq__passway…", ImportAsync), "tool"));
+        ToolTip.SetTip(import, "Load portal destinations from a MySQL cq_passway.sql dump, .csv, or .json file");
+        banner = new Border
         {
-            Margin = new(0, 0, 0, 10),
-            HorizontalSpacing = 10,
-            Children =
-            {
-                importBtn,
-                scopeSegments,
-                viewSegments,
-                searchBox,
-            },
+            Classes = { "message" }, Margin = new(14), MaxWidth = 560, IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
+            Child = new DockPanel { Children = { Docked(Dock.Right, bannerAction), bannerText } },
         };
-
-        // Contextual empty-state callout banner (uses OpenDMap's .message style from Controls.axaml)
-        emptyBannerAction.Click += OnSwitchToWorldClick;
-        DockPanel.SetDock(emptyBannerAction, Dock.Right);
-        emptyBanner = new Border
+        var viewButtons = Segments(Style(ButtonFor("Whole graph", canvas.FitAll), "tool"), Style(ButtonFor("Center open map", () => canvas.FocusNode(openId)), "tool"));
+        var topBar = new DockPanel { Margin = new(0, 0, 0, 10), HorizontalSpacing = 10, Children = { import, Segments(localScope, worldScope), viewButtons, search } };
+        var header = new Border { Classes = { "header", "single" }, Padding = new(12, 0), BorderBrush = Colours.Line, BorderThickness = new(0, 0, 0, 1), Child = inspectorTitle };
+        var inspectorPane = Pane(Colours.Panel, Docked(Dock.Top, header), new ScrollViewer { Content = inspector });
+        (inspectorPane.Width, inspectorPane.Margin) = (312, new(12, 0, 0, 0));
+        Page = new DockPanel
         {
-            Classes = { "message" },
-            Margin = new(14),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            MaxWidth = 560,
-            IsVisible = false,
-            Child = new DockPanel { Children = { emptyBannerAction, emptyBannerText } },
+            Children = { Docked(Dock.Top, topBar), Docked(Dock.Right, inspectorPane), Pane(Colours.Canvas, Docked(Dock.Bottom, LegendBar()), new Panel { Children = { canvas, banner } }) },
         };
-
-        // Bottom legend strip styled like MainWindow's StatusBar
-        var legendBar = BuildLegendBar();
-        DockPanel.SetDock(legendBar, Dock.Bottom);
-
-        var canvasHost = new Border
-        {
-            Background = Colours.Canvas,
-            BorderBrush = Colours.Edge,
-            BorderThickness = new(1),
-            CornerRadius = new(4),
-            ClipToBounds = true,
-            Child = new DockPanel
-            {
-                Children =
-                {
-                    legendBar,
-                    new Panel { Children = { graphCanvas, emptyBanner } },
-                },
-            },
-        };
-
-        // Right-hand inspector styled like OpenDMap's DockedPanel (Properties / Layers)
-        var inspectorHeader = new Border
-        {
-            Classes = { "header", "single" },
-            Padding = new(12, 0),
-            BorderBrush = Colours.Line,
-            BorderThickness = new(0, 0, 0, 1),
-            Child = inspectorHeaderTitle,
-        };
-        DockPanel.SetDock(inspectorHeader, Dock.Top);
-
-        var inspectorPane = new Border
-        {
-            Width = 312,
-            Margin = new(12, 0, 0, 0),
-            Background = Colours.Panel,
-            BorderBrush = Colours.Edge,
-            BorderThickness = new(1),
-            CornerRadius = new(4),
-            ClipToBounds = true,
-            Child = new DockPanel
-            {
-                Children =
-                {
-                    inspectorHeader,
-                    new ScrollViewer { Content = inspectorContent },
-                },
-            },
-        };
-        DockPanel.SetDock(inspectorPane, Dock.Right);
-
-        DockPanel.SetDock(topBar, Dock.Top);
-        Page = new DockPanel { Children = { topBar, inspectorPane, canvasHost } };
-
         Action("Save to project", () => FinishWith(null), enter: true);
-
-        RebuildGraph(resetLayout: true);
-        graphCanvas.SelectNode(currentMapId);
-        RebuildInspector();
-    }
-
-    private static Border BuildLegendBar()
-    {
-        static StackPanel Key(IBrush dotBrush, string text, bool dashed = false) => new()
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 5,
-            VerticalAlignment = VerticalAlignment.Center,
-            Children =
-            {
-                new Border
-                {
-                    Width = 9,
-                    Height = 9,
-                    CornerRadius = new(5),
-                    Background = dashed ? Brushes.Transparent : dotBrush,
-                    BorderBrush = dotBrush,
-                    BorderThickness = new(dashed ? 1.4 : 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                },
-                new TextBlock { Classes = { "dim" }, Text = text, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center },
-            },
-        };
-
-        var leftKeys = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 14,
-            Children =
-            {
-                Key(Colours.Accent, "Outgoing exit"),
-                Key(new SolidColorBrush(Color.FromRgb(80, 200, 255)), "Incoming portal"),
-                Key(Colours.Mark, "Unlinked exit on this map", dashed: true),
-            },
-        };
-        var rightHint = new TextBlock
-        {
-            Classes = { "dim" },
-            Text = "Double-click any map or arrow to open it",
-            FontSize = 11.5,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        DockPanel.SetDock(rightHint, Dock.Right);
-        return new Border
-        {
-            Height = 26,
-            Padding = new(10, 0),
-            Background = Colours.Well,
-            BorderBrush = Colours.Line,
-            BorderThickness = new(0, 1, 0, 0),
-            Child = new DockPanel { Children = { rightHint, leftKeys } },
-        };
+        Rebuild();
+        ShowInspector();
     }
 
     private void SetScope(bool world)
     {
-        localScopeBtn.IsChecked = !world;
-        worldScopeBtn.IsChecked = world;
-        RebuildGraph(resetLayout: true);
+        (localScope.IsChecked, worldScope.IsChecked) = (!world, world);
+        Rebuild();
     }
 
-    private void FinishWith(PortalJumpTarget? jump) =>
-        Finish(new PortalGraphResult([.. openMapSpawns], [.. importedPortals], jump));
+    private void FinishWith(PortalJumpTarget? jump) => Finish(new PortalGraphResult([.. spawns], [.. imported.Values], jump));
 
-    private int TotalWorldLinksCount() => EffectiveLinks().Count;
+    private Action? JumpTo(uint mapId, int? x = null, int? y = null) => maps.ContainsKey(mapId) ? () => FinishWith(new(mapId, x, y)) : null;
 
-    /// <summary>
-    /// Merges client MapRelationInfo.ini portals, imported cq_passway portals, and the open map's project Passway entries.
-    /// Also matches MapRelationInfo source cells onto placed .DMap Exit numbers for the open map.
-    /// </summary>
-    private List<PortalLink> EffectiveLinks()
+    private string MapTitle(uint id) => maps.TryGetValue(id, out var m) && !string.IsNullOrWhiteSpace(m.DisplayTitle) ? m.DisplayTitle : $"Map {id}";
+
+    private string Subtitle(uint id) =>
+        maps.TryGetValue(id, out var m) && !string.IsNullOrWhiteSpace(m.FileName) && !m.FileName.Equals(m.DisplayTitle, StringComparison.OrdinalIgnoreCase)
+            ? $"Map {id} · {m.FileName}"
+            : $"Map {id}";
+
+    /// <summary>A client relation on the open map whose index isn't a placed Exit takes the number of the Exit within 14 cells of its cell.</summary>
+    private int ExitFor(PortalLink l) =>
+        l.SourceMapId != openId || exits.Any(e => e.Number == l.ExitNumber) || l.SourceX is not { } sx || l.SourceY is not { } sy
+            ? l.ExitNumber
+            : exits.Select(e => (e.Number, Distance: Math.Abs(e.X - sx) + Math.Abs(e.Y - sy))).Where(e => e.Distance <= 14)
+                .OrderBy(e => e.Distance).Select(e => (int?)e.Number).FirstOrDefault() ?? l.ExitNumber;
+
+    /// <summary>Client MapRelationInfo.ini portals, overridden by imported cq_passway portals, overridden by the open map's Passway spawns.</summary>
+    private List<PortalLink> Links()
     {
-        var merged = new Dictionary<(uint Src, int Exit), PortalLink>();
-
-        foreach (var l in clientPortals)
-        {
-            int exitNum = l.ExitNumber;
-            if (l.SourceMapId == currentMapId && !currentMapExits.Any(e => e.Number == exitNum)
-                && l.SourceX is { } sx && l.SourceY is { } sy)
-            {
-                var nearest = currentMapExits
-                    .Select(e => (Exit: e, Dist: Math.Abs(e.X - sx) + Math.Abs(e.Y - sy)))
-                    .Where(x => x.Dist <= 14)
-                    .OrderBy(x => x.Dist)
-                    .FirstOrDefault();
-                if (nearest.Exit is not null)
-                    exitNum = nearest.Exit.Number;
-            }
-            merged[(l.SourceMapId, exitNum)] = l with { ExitNumber = exitNum };
-        }
-
-        foreach (var l in importedPortals)
+        var merged = new Dictionary<(uint, int), PortalLink>();
+        foreach (var l in clientPortals.Select(l => l with { ExitNumber = ExitFor(l) }).Concat(imported.Values))
             merged[(l.SourceMapId, l.ExitNumber)] = l;
-
-        foreach (var sp in openMapSpawns.Where(s => s.Kind == ServerSpawnKind.Passway))
+        foreach (var s in spawns.Where(s => s.Kind == ServerSpawnKind.Passway))
         {
-            var mapEx = currentMapExits.FirstOrDefault(e => e.Number == sp.TypeOrLook);
-            merged[(currentMapId, sp.TypeOrLook)] = new(
-                currentMapId,
-                sp.TypeOrLook,
-                sp.TargetMapId,
-                sp.TargetX,
-                sp.TargetY,
-                sp.Name,
-                SourceX: mapEx?.X ?? (sp.X > 0 ? sp.X : null),
-                SourceY: mapEx?.Y ?? (sp.Y > 0 ? sp.Y : null));
+            var at = exits.FirstOrDefault(e => e.Number == s.TypeOrLook);
+            merged[(openId, s.TypeOrLook)] = new(openId, s.TypeOrLook, s.TargetMapId, s.TargetX, s.TargetY, s.Name, at?.X ?? (s.X > 0 ? s.X : null), at?.Y ?? (s.Y > 0 ? s.Y : null));
         }
-
         return [.. merged.Values.OrderBy(l => l.SourceMapId).ThenBy(l => l.ExitNumber)];
     }
 
-    private string DisplayTitleOf(uint mapId) =>
-        knownMaps.TryGetValue(mapId, out var info) && !string.IsNullOrWhiteSpace(info.DisplayTitle)
-            ? info.DisplayTitle
-            : $"Map {mapId}";
-
-    private string SubtitleOf(uint mapId)
+    /// <summary>The open map and its neighbours, plus theirs when it has at most six.</summary>
+    private static HashSet<uint> Around(uint id, List<PortalLink> links)
     {
-        if (!knownMaps.TryGetValue(mapId, out var info) || string.IsNullOrWhiteSpace(info.FileName))
-            return $"Map {mapId}";
-        return info.FileName.Equals(info.DisplayTitle, StringComparison.OrdinalIgnoreCase)
-            ? $"Map {mapId}"
-            : $"Map {mapId} · {info.FileName}";
+        HashSet<uint> Grow(HashSet<uint> set) =>
+            [.. set, .. links.Where(l => set.Contains(l.SourceMapId)).Select(l => l.TargetMapId), .. links.Where(l => set.Contains(l.TargetMapId)).Select(l => l.SourceMapId)];
+        var near = Grow([id]);
+        return near.Count - 1 is > 0 and <= 6 ? Grow(near) : near;
     }
 
-    private void RebuildGraph(bool resetLayout)
+    private void Rebuild()
     {
-        var allLinks = EffectiveLinks();
-        bool showWorld = worldScopeBtn.IsChecked == true;
+        var all = Links();
+        bool world = worldScope.IsChecked == true;
+        var shown = world ? [openId, .. all.SelectMany(l => new[] { l.SourceMapId, l.TargetMapId })] : Around(openId, all);
+        var edges = all.Where(l => shown.Contains(l.SourceMapId) && shown.Contains(l.TargetMapId)).ToList();
+        var linked = all.Where(l => l.SourceMapId == openId).Select(l => l.ExitNumber).ToHashSet();
+        List<Exit> unlinked = world ? [] : [.. exits.Where(e => !linked.Contains(e.Number))];
+        foreach (uint id in shown)
+            _ = LoadMiniMapAsync(id);
+        canvas.SetGraph([.. shown.OrderBy(id => id != openId).ThenBy(id => id)
+            .Select(id => new GraphNode(id, MapTitle(id), Subtitle(id), all.Count(l => l.SourceMapId == id), all.Count(l => l.TargetMapId == id)))], edges, unlinked);
 
-        var visibleMaps = new HashSet<uint> { currentMapId };
-        if (!showWorld)
+        (banner.IsVisible, bannerAction.IsVisible) = (edges.Count == 0, !world && all.Count > 0);
+        int n = unlinked.Count;
+        bannerText.Text = (bannerAction.IsVisible, n) switch
         {
-            // Direct outgoing & incoming neighbors of the open map (plus 2nd hop only if direct neighbors are <= 6)
-            var direct = new HashSet<uint>();
-            foreach (var l in allLinks)
-            {
-                if (l.SourceMapId == currentMapId && visibleMaps.Add(l.TargetMapId))
-                    direct.Add(l.TargetMapId);
-                if (l.TargetMapId == currentMapId && visibleMaps.Add(l.SourceMapId))
-                    direct.Add(l.SourceMapId);
-            }
-            if (direct.Count is > 0 and <= 6)
-            {
-                foreach (var l in allLinks)
-                {
-                    if (direct.Contains(l.SourceMapId))
-                        visibleMaps.Add(l.TargetMapId);
-                    if (direct.Contains(l.TargetMapId))
-                        visibleMaps.Add(l.SourceMapId);
-                }
-            }
+            (true, > 0) => $"This map has {n} unlinked {(n == 1 ? "exit" : "exits")}. Click an exit slot to choose its target map, or view all {all.Count} connected portals in this client.",
+            (true, _) => $"This map has no portals linked to it yet. This client has {all.Count} portal connections across other maps.",
+            (false, > 0) => "Conquer stores exit destinations on the server (cq_passway). Click an exit above to pick its target map, or import your server's cq_passway.sql.",
+            _ => "No exits or portal links are known for this map yet. Place an exit on the map (X) or click 'Import cq_passway…' above to load your server's portal table.",
+        };
+    }
+
+    private void ShowInspector()
+    {
+        inspector.Children.Clear();
+        switch (canvas.Selected)
+        {
+            case ExitPick { Link: var edge }:
+                ShowPortal(edge);
+                break;
+            case SlotPick slot:
+                focusedExit = slot.Exit;
+                ShowMap(openId);
+                break;
+            case MapPick map:
+                ShowMap(map.MapId);
+                break;
         }
+    }
+
+    private void ShowPortal(PortalLink e)
+    {
+        inspectorTitle.Text = $"Portal · Exit {e.ExitNumber}";
+        string from = e.SourceX is { } sx && e.SourceY is { } sy ? $" at cell {sx}, {sy}" : "";
+        inspector.Children.Add(Card(new(10, 8), 4, Text($"From:  {MapTitle(e.SourceMapId)} (Map {e.SourceMapId}){from}"), Text($"Via:     Exit {e.ExitNumber}", dim: true),
+            Text($"To:      {MapTitle(e.TargetMapId)} (Map {e.TargetMapId}) · cell {e.TargetX}, {e.TargetY}")));
+        if (JumpTo(e.TargetMapId, e.TargetX, e.TargetY) is { } go)
+            inspector.Children.Add(Wide(ButtonFor($"Go to {MapTitle(e.TargetMapId)} ({e.TargetX}, {e.TargetY})", go), "accent"));
+    }
+
+    private void ShowMap(uint id)
+    {
+        bool open = id == openId;
+        string title = MapTitle(id);
+        inspectorTitle.Text = open ? $"{title} (Open map)" : title;
+        var thumb = Docked(Dock.Left, new ThumbnailBox(48, true) { BorderBrush = Colours.Edge, BorderThickness = new(1) });
+        if (thumbnails is not null && MiniMapFrames(id) is [var frame, ..])
+            thumb.Show(stop => thumbnails.GetPicture(frame, stop, 96));
+        var name = Stack(2, [new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+            new TextBlock { Classes = { "dim" }, Text = Subtitle(id), FontSize = 11.5 }]);
+        name.VerticalAlignment = VerticalAlignment.Center;
+        inspector.Children.Add(new DockPanel { HorizontalSpacing = 10, Children = { thumb, name } });
+        if (!open && JumpTo(id) is { } go)
+            inspector.Children.Add(Wide(ButtonFor($"Open {title}", go), "accent"));
+
+        var links = Links();
+        Control[] outgoing = [.. links.Where(l => l.SourceMapId == id).Select(l => Row($"Exit {l.ExitNumber}  →  {MapTitle(l.TargetMapId)}",
+            $"Arrives at cell {l.TargetX}, {l.TargetY} (Map {l.TargetMapId})", Colours.Accent, JumpTo(l.TargetMapId, l.TargetX, l.TargetY)))];
+        Control[] incoming = [.. links.Where(l => l.TargetMapId == id).Select(l => Row($"From {MapTitle(l.SourceMapId)} (Exit {l.ExitNumber})",
+            $"Lands here at cell {l.TargetX}, {l.TargetY}", Incoming, JumpTo(l.SourceMapId, l.SourceX, l.SourceY)))];
+        if (open)
+            ShowExits(links);
         else
-        {
-            // Only maps that actually participate in at least one portal connection (never dump random unlinked squares!)
-            foreach (var l in allLinks)
-            {
-                visibleMaps.Add(l.SourceMapId);
-                visibleMaps.Add(l.TargetMapId);
-            }
-        }
-
-        var visibleLinks = allLinks
-            .Where(l => visibleMaps.Contains(l.SourceMapId) && visibleMaps.Contains(l.TargetMapId))
-            .ToList();
-
-        // Any .DMap Exits placed on the open map that don't have a destination yet are shown as explicit unlinked exit slots
-        var linkedExitNums = allLinks.Where(l => l.SourceMapId == currentMapId).Select(l => l.ExitNumber).ToHashSet();
-        var unlinkedSlots = !showWorld
-            ? currentMapExits.Where(e => !linkedExitNums.Contains(e.Number)).ToList()
-            : [];
-
-        var nodes = visibleMaps
-            .OrderBy(id => id == currentMapId ? 0 : 1)
-            .ThenBy(id => id)
-            .Select(id =>
-            {
-                int outCount = allLinks.Count(l => l.SourceMapId == id);
-                int inCount = allLinks.Count(l => l.TargetMapId == id);
-                return new GraphNode(id, DisplayTitleOf(id), SubtitleOf(id), outCount, inCount, knownMaps.ContainsKey(id));
-            })
-            .ToList();
-
-        foreach (var n in nodes)
-            miniMaps.Request(n.MapId);
-
-        graphCanvas.SetGraph(nodes, visibleLinks, unlinkedSlots, resetLayout);
-        UpdateEmptyBanner(visibleLinks.Count, unlinkedSlots.Count, allLinks.Count, showWorld);
+            Section($"Outgoing exits ({outgoing.Length})", outgoing);
+        Section($"Incoming portals ({incoming.Length})", incoming);
+        if (!open && outgoing.Length + incoming.Length == 0)
+            inspector.Children.Add(Text("No portal links recorded for this map.", dim: true));
     }
 
-    private void UpdateEmptyBanner(int visibleLinkCount, int unlinkedExitCount, int totalWorldLinks, bool showWorld)
+    private void Section(string label, Control[] rows)
     {
-        if (visibleLinkCount > 0)
-        {
-            emptyBanner.IsVisible = false;
+        if (rows.Length == 0)
             return;
-        }
-
-        emptyBanner.IsVisible = true;
-        if (!showWorld && totalWorldLinks > 0)
-        {
-            emptyBannerText.Text = unlinkedExitCount > 0
-                ? $"This map has {unlinkedExitCount} unlinked {(unlinkedExitCount == 1 ? "exit" : "exits")}. Click an exit slot to choose its target map, or view all {totalWorldLinks} connected portals in this client."
-                : $"This map has no portals linked to it yet. This client has {totalWorldLinks} portal connections across other maps.";
-            emptyBannerAction.Content = "Show connected maps";
-            emptyBannerAction.IsVisible = true;
-        }
-        else if (unlinkedExitCount > 0)
-        {
-            emptyBannerText.Text =
-                "Conquer stores exit destinations on the server (cq_passway). Click an exit above to pick its target map, or import your server's cq_passway.sql.";
-            emptyBannerAction.IsVisible = false;
-        }
-        else
-        {
-            emptyBannerText.Text =
-                "No exits or portal links are known for this map yet. Place an exit on the map (X) or click 'Import cq_passway…' above to load your server's portal table.";
-            emptyBannerAction.IsVisible = false;
-        }
+        inspector.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.SemiBold, Margin = new(0, 4, 0, 0) });
+        inspector.Children.Add(Stack(4, rows));
     }
 
-    private void OnSwitchToWorldClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => SetScope(world: true);
-
-    private void RebuildInspector()
+    /// <summary>Every placed or linked exit of the open map, and the form that links one.</summary>
+    private void ShowExits(List<PortalLink> links)
     {
-        inspectorContent.Children.Clear();
-
-        if (graphCanvas.SelectedEdge is { } edge)
+        var byExit = links.Where(l => l.SourceMapId == openId).ToDictionary(l => l.ExitNumber);
+        int[] numbers = [.. exits.Select(e => e.Number).Concat(byExit.Keys).Distinct().Order()];
+        int first = focusedExit ?? (numbers.Length > 0 ? numbers[0] : 1);
+        var exitBox = new NumberBox("PortalExitNumBox", 68) { Minimum = 0, Maximum = int.MaxValue, Value = first };
+        var mapBox = new NumberBox("PortalTargetMapBox", 82) { Minimum = 1, Maximum = uint.MaxValue, Value = 1002 };
+        var xBox = new NumberBox("PortalTargetXBox", 66) { Minimum = 0, Maximum = 99999, Value = 430 };
+        var yBox = new NumberBox("PortalTargetYBox", 66) { Minimum = 0, Maximum = 99999, Value = 380 };
+        int Whole(NumberBox box, decimal missing, decimal max) => (int)Math.Clamp(box.Value ?? missing, 0m, max);
+        void Load(int exit)
         {
-            inspectorHeaderTitle.Text = $"Portal · Exit {edge.ExitNumber}";
-            string srcTitle = DisplayTitleOf(edge.SourceMapId);
-            string dstTitle = DisplayTitleOf(edge.TargetMapId);
-            string srcCoords = edge.SourceX is { } sx && edge.SourceY is { } sy ? $" at cell {sx}, {sy}" : "";
-
-            inspectorContent.Children.Add(new Border
-            {
-                Background = Colours.Well,
-                BorderBrush = Colours.Edge,
-                BorderThickness = new(1),
-                CornerRadius = new(4),
-                Padding = new(10, 8),
-                Child = new StackPanel
-                {
-                    Spacing = 4,
-                    Children =
-                    {
-                        Text($"From:  {srcTitle} (Map {edge.SourceMapId}){srcCoords}"),
-                        Text($"Via:     Exit {edge.ExitNumber}", dim: true),
-                        Text($"To:      {dstTitle} (Map {edge.TargetMapId}) · cell {edge.TargetX}, {edge.TargetY}"),
-                    },
-                },
-            });
-
-            if (knownMaps.ContainsKey(edge.TargetMapId))
-            {
-                var jumpBtn = ButtonFor($"Go to {dstTitle} ({edge.TargetX}, {edge.TargetY})",
-                    () => FinishWith(new(edge.TargetMapId, edge.TargetX, edge.TargetY)));
-                jumpBtn.Classes.Add("accent");
-                jumpBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
-                jumpBtn.HorizontalContentAlignment = HorizontalAlignment.Center;
-                inspectorContent.Children.Add(jumpBtn);
-            }
-            return;
+            focusedExit = exit;
+            if (byExit.TryGetValue(exit, out var l))
+                (mapBox.Value, xBox.Value, yBox.Value) = (l.TargetMapId, l.TargetX, l.TargetY);
         }
+        Load(first);
+        exitBox.ValueChanged += (_, _) => Load(Whole(exitBox, 0m, int.MaxValue));
 
-        uint selectedId = graphCanvas.SelectedNodeId ?? currentMapId;
-        bool isCurrent = selectedId == currentMapId;
-        string title = DisplayTitleOf(selectedId);
-        inspectorHeaderTitle.Text = isCurrent ? $"{title} (Open map)" : title;
-
-        // Map summary header with MiniMap thumbnail
-        var thumbBox = new ThumbnailBox(48, true)
-        {
-            Background = Colours.Well,
-            BorderBrush = Colours.Edge,
-            BorderThickness = new(1),
-        };
-        if (thumbnails is not null && miniMaps.FindMiniMapFrame(selectedId) is { } framePath)
-            thumbBox.Show(stop => thumbnails.GetPicture(framePath, stop, 96));
-
-        var headInfo = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Spacing = 2,
-            Children =
+        inspector.Children.Add(new TextBlock { Text = $"Exits on this map ({numbers.Length})", FontWeight = FontWeight.SemiBold, Margin = new(0, 4, 0, 0) });
+        inspector.Children.Add(numbers.Length == 0
+            ? Text("No Exit markers placed on this map yet. You can still pre-link an exit index below.", dim: true)
+            : Stack(4, numbers.Take(20).Select(n =>
             {
-                new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Classes = { "dim" }, Text = SubtitleOf(selectedId), FontSize = 11.5 },
-            },
-        };
-        DockPanel.SetDock(thumbBox, Dock.Left);
-        var mapCard = new DockPanel { HorizontalSpacing = 10, Children = { thumbBox, headInfo } };
-        inspectorContent.Children.Add(mapCard);
+                string where = exits.FirstOrDefault(e => e.Number == n) is { } at ? $" ({at.X}, {at.Y})" : "";
+                return byExit.TryGetValue(n, out var l)
+                    ? Row($"Exit {n}{where}  →  {MapTitle(l.TargetMapId)}", $"Map {l.TargetMapId} · cell {l.TargetX}, {l.TargetY}", Colours.Accent, JumpTo(l.TargetMapId, l.TargetX, l.TargetY), () => exitBox.Value = n)
+                    : Row($"Exit {n}{where}  →  Not linked", "Click to set destination below", Colours.Mark, null, () => exitBox.Value = n);
+            })));
 
-        if (!isCurrent && knownMaps.ContainsKey(selectedId))
-        {
-            var openBtn = ButtonFor($"Open {title}", () => FinishWith(new(selectedId)));
-            openBtn.Classes.Add("accent");
-            openBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
-            openBtn.HorizontalContentAlignment = HorizontalAlignment.Center;
-            inspectorContent.Children.Add(openBtn);
-        }
-
-        var links = EffectiveLinks();
-        var outgoing = links.Where(l => l.SourceMapId == selectedId).ToArray();
-        var incoming = links.Where(l => l.TargetMapId == selectedId).ToArray();
-
-        if (isCurrent)
-            AddOpenMapExitsSection(links);
-        else if (outgoing.Length > 0)
-        {
-            inspectorContent.Children.Add(SectionLabel($"Outgoing exits ({outgoing.Length})"));
-            var outList = new StackPanel { Spacing = 4 };
-            foreach (var l in outgoing)
-            {
-                outList.Children.Add(PortalRowCard(
-                    $"Exit {l.ExitNumber}  →  {DisplayTitleOf(l.TargetMapId)}",
-                    $"Arrives at cell {l.TargetX}, {l.TargetY} (Map {l.TargetMapId})",
-                    Colours.Accent,
-                    knownMaps.ContainsKey(l.TargetMapId) ? () => FinishWith(new(l.TargetMapId, l.TargetX, l.TargetY)) : null));
-            }
-            inspectorContent.Children.Add(outList);
-        }
-
-        if (incoming.Length > 0)
-        {
-            inspectorContent.Children.Add(SectionLabel($"Incoming portals ({incoming.Length})"));
-            var inList = new StackPanel { Spacing = 4 };
-            foreach (var l in incoming)
-            {
-                inList.Children.Add(PortalRowCard(
-                    $"From {DisplayTitleOf(l.SourceMapId)} (Exit {l.ExitNumber})",
-                    $"Lands here at cell {l.TargetX}, {l.TargetY}",
-                    new SolidColorBrush(Color.FromRgb(80, 200, 255)),
-                    knownMaps.ContainsKey(l.SourceMapId)
-                        ? () => FinishWith(new(l.SourceMapId, l.SourceX, l.SourceY))
-                        : null));
-            }
-            inspectorContent.Children.Add(inList);
-        }
-
-        if (!isCurrent && outgoing.Length == 0 && incoming.Length == 0)
-            inspectorContent.Children.Add(Text("No portal links recorded for this map.", dim: true));
+        var pick = new Button { Classes = { "tool" }, Content = "Choose map ▾", Height = 24, Padding = new(8, 0) };
+        pick.Click += (_, _) => ShowMapPicker(pick, id => mapBox.Value = id);
+        var set = Wide(ButtonFor("Set exit destination", () => LinkExit(Whole(exitBox, 0m, int.MaxValue),
+            (uint)Math.Clamp(mapBox.Value ?? 1002m, 1m, uint.MaxValue), Whole(xBox, 0m, 99999m), Whole(yBox, 0m, 99999m))), "tool");
+        inspector.Children.Add(Card(new(10), 7, new TextBlock { Text = "Link or edit exit destination", FontWeight = FontWeight.SemiBold, FontSize = 11.5 },
+            FormRow("Exit #", exitBox), FormRow("To map", mapBox, pick), FormRow("Arrival X, Y", xBox, yBox), set));
     }
 
-    private void AddOpenMapExitsSection(List<PortalLink> links)
+    private void LinkExit(int exit, uint mapId, int x, int y)
     {
-        var outByExit = links.Where(l => l.SourceMapId == currentMapId).ToDictionary(l => l.ExitNumber);
-        var allExitNums = currentMapExits.Select(e => e.Number).Concat(outByExit.Keys).Distinct().Order().ToArray();
-
-        inspectorContent.Children.Add(SectionLabel($"Exits on this map ({allExitNums.Length})"));
-
-        int initialExit = focusedExitNumber
-            ?? (allExitNums.Length > 0 ? allExitNums[0] : 1);
-
-        var exitBox = new NumberBox("PortalExitNumBox", 68) { Minimum = 0, Maximum = int.MaxValue, Value = initialExit };
-        var dstMapBox = new NumberBox("PortalTargetMapBox", 82) { Minimum = 1, Maximum = uint.MaxValue, Value = 1002 };
-        var dstXBox = new NumberBox("PortalTargetXBox", 66) { Minimum = 0, Maximum = 99999, Value = 430 };
-        var dstYBox = new NumberBox("PortalTargetYBox", 66) { Minimum = 0, Maximum = 99999, Value = 380 };
-
-        void LoadExitIntoEditor(int exNum)
+        var at = exits.FirstOrDefault(e => e.Number == exit);
+        spawns.RemoveAll(s => s.Kind == ServerSpawnKind.Passway && s.TypeOrLook == exit);
+        spawns.Add(new ServerSpawn
         {
-            focusedExitNumber = exNum;
-            exitBox.Value = exNum;
-            if (outByExit.TryGetValue(exNum, out var lk))
-            {
-                dstMapBox.Value = lk.TargetMapId;
-                dstXBox.Value = lk.TargetX;
-                dstYBox.Value = lk.TargetY;
-            }
-        }
-
-        if (allExitNums.Length > 0)
-        {
-            var rowsPanel = new StackPanel { Spacing = 4 };
-            foreach (int exNum in allExitNums.Take(20))
-            {
-                int curNum = exNum;
-                var placedEx = currentMapExits.FirstOrDefault(e => e.Number == curNum);
-                string where = placedEx is not null ? $" ({placedEx.X}, {placedEx.Y})" : "";
-                if (outByExit.TryGetValue(curNum, out var lk))
-                {
-                    rowsPanel.Children.Add(PortalRowCard(
-                        $"Exit {curNum}{where}  →  {DisplayTitleOf(lk.TargetMapId)}",
-                        $"Map {lk.TargetMapId} · cell {lk.TargetX}, {lk.TargetY}",
-                        Colours.Accent,
-                        knownMaps.ContainsKey(lk.TargetMapId) ? () => FinishWith(new(lk.TargetMapId, lk.TargetX, lk.TargetY)) : null,
-                        onSelect: () => LoadExitIntoEditor(curNum)));
-                }
-                else
-                {
-                    rowsPanel.Children.Add(PortalRowCard(
-                        $"Exit {curNum}{where}  →  Not linked",
-                        "Click to set destination below",
-                        Colours.Mark,
-                        onJump: null,
-                        onSelect: () => LoadExitIntoEditor(curNum)));
-                }
-            }
-            inspectorContent.Children.Add(rowsPanel);
-        }
-        else
-        {
-            inspectorContent.Children.Add(Text("No Exit markers placed on this map yet. You can still pre-link an exit index below.", dim: true));
-        }
-
-        LoadExitIntoEditor(initialExit);
-        exitBox.ValueChanged += (_, _) =>
-        {
-            int exNum = (int)Math.Clamp(exitBox.Value ?? 0m, 0m, int.MaxValue);
-            if (outByExit.TryGetValue(exNum, out var lk))
-            {
-                dstMapBox.Value = lk.TargetMapId;
-                dstXBox.Value = lk.TargetX;
-                dstYBox.Value = lk.TargetY;
-            }
-        };
-
-        // Editor box for setting or updating an exit destination
-        var pickMapBtn = new Button { Classes = { "tool" }, Content = "Choose map ▾", Height = 24, Padding = new(8, 0) };
-        pickMapBtn.Click += (_, _) => ShowMapPickerFlyout(pickMapBtn, pickedId => dstMapBox.Value = pickedId);
-
-        var setBtn = ButtonFor("Set exit destination", () =>
-        {
-            int exNum = (int)Math.Clamp(exitBox.Value ?? 0m, 0m, int.MaxValue);
-            uint dstMap = (uint)Math.Clamp(dstMapBox.Value ?? 1002m, 1m, uint.MaxValue);
-            int tx = (int)Math.Clamp(dstXBox.Value ?? 0m, 0m, 99999m);
-            int ty = (int)Math.Clamp(dstYBox.Value ?? 0m, 0m, 99999m);
-            var mapEx = currentMapExits.FirstOrDefault(e => e.Number == exNum);
-            int srcX = mapEx?.X ?? 0, srcY = mapEx?.Y ?? 0;
-
-            openMapSpawns.RemoveAll(s => s.Kind == ServerSpawnKind.Passway && s.TypeOrLook == exNum);
-            openMapSpawns.Add(new ServerSpawn
-            {
-                Kind = ServerSpawnKind.Passway,
-                Name = $"Exit {exNum}",
-                X = srcX,
-                Y = srcY,
-                TypeOrLook = exNum,
-                TargetMapId = dstMap,
-                TargetX = tx,
-                TargetY = ty,
-            }.Sanitize());
-
-            focusedExitNumber = exNum;
-            ShowMessage($"Linked Exit {exNum} → {DisplayTitleOf(dstMap)} ({tx}, {ty})", wrong: false);
-            RebuildGraph(resetLayout: true);
-            graphCanvas.SelectNode(currentMapId);
-            RebuildInspector();
-        });
-        setBtn.Classes.Add("tool");
-        setBtn.HorizontalAlignment = HorizontalAlignment.Stretch;
-        setBtn.HorizontalContentAlignment = HorizontalAlignment.Center;
-
-        inspectorContent.Children.Add(new Border
-        {
-            Background = Colours.Well,
-            BorderBrush = Colours.Edge,
-            BorderThickness = new(1),
-            CornerRadius = new(4),
-            Padding = new(10),
-            Child = new StackPanel
-            {
-                Spacing = 7,
-                Children =
-                {
-                    new TextBlock { Text = "Link or edit exit destination", FontWeight = FontWeight.SemiBold, FontSize = 11.5 },
-                    FormRow("Exit #", exitBox),
-                    FormRow("To map", dstMapBox, pickMapBtn),
-                    FormRow("Arrival X, Y", dstXBox, dstYBox),
-                    setBtn,
-                },
-            },
-        });
+            Kind = ServerSpawnKind.Passway, Name = $"Exit {exit}", X = at?.X ?? 0, Y = at?.Y ?? 0, TypeOrLook = exit, TargetMapId = mapId, TargetX = x, TargetY = y,
+        }.Sanitize());
+        focusedExit = exit;
+        ShowMessage($"Linked Exit {exit} → {MapTitle(mapId)} ({x}, {y})", wrong: false);
+        Rebuild();
+        canvas.Select(new MapPick(openId));
+        ShowInspector();
     }
 
-    private void ShowMapPickerFlyout(Control anchor, Action<uint> onPick)
+    private void ShowMapPicker(Control anchor, Action<uint> pick)
     {
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         var filter = new TextBox { PlaceholderText = "Search client maps…", Width = 240 };
         var list = new ListBox { Height = 210, Width = 240 };
-        uint[] shownIds = [];
-
-        void FillMaps()
+        PortalMapInfo[] shown = [];
+        void Fill()
         {
             string q = filter.Text?.Trim() ?? "";
-            var matches = knownMaps.Values
-                .Where(m => q.Length == 0
-                    || m.DisplayTitle.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || m.FileName.Contains(q, StringComparison.OrdinalIgnoreCase)
-                    || m.MapId.ToString(CultureInfo.InvariantCulture).Contains(q, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(m => m.MapId)
-                .Take(100)
-                .ToArray();
-            shownIds = [.. matches.Select(m => m.MapId)];
-            list.ItemsSource = matches.Select(m =>
-                m.FileName.Equals(m.DisplayTitle, StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(m.FileName)
-                    ? $"{m.MapId} — {m.DisplayTitle}"
-                    : $"{m.MapId} — {m.DisplayTitle} ({m.FileName})").ToArray();
+            shown = [.. maps.Values.Where(m => $"{m.DisplayTitle}\n{m.FileName}\n{m.MapId}".Contains(q, StringComparison.OrdinalIgnoreCase)).OrderBy(m => m.MapId).Take(100)];
+            list.ItemsSource = shown.Select(m => string.IsNullOrEmpty(m.FileName) || m.FileName.Equals(m.DisplayTitle, StringComparison.OrdinalIgnoreCase)
+                ? $"{m.MapId} — {m.DisplayTitle}"
+                : $"{m.MapId} — {m.DisplayTitle} ({m.FileName})").ToArray();
         }
-
-        filter.TextChanged += (_, _) => FillMaps();
+        filter.TextChanged += (_, _) => Fill();
         list.SelectionChanged += (_, _) =>
         {
-            int idx = list.SelectedIndex;
-            if (idx >= 0 && idx < shownIds.Length)
-            {
-                onPick(shownIds[idx]);
-                flyout.Hide();
-            }
+            if (shown.ElementAtOrDefault(list.SelectedIndex) is not { } m)
+                return;
+            pick(m.MapId);
+            flyout.Hide();
         };
-        FillMaps();
+        Fill();
         flyout.Content = new StackPanel { Spacing = 6, Margin = new(6), Children = { filter, list } };
         flyout.ShowAt(anchor);
     }
 
-    private static TextBlock SectionLabel(string text) => new()
-    {
-        Text = text,
-        FontWeight = FontWeight.SemiBold,
-        Margin = new(0, 4, 0, 0),
-    };
-
-    private static Grid FormRow(string label, params Control[] controls)
-    {
-        var lbl = new TextBlock { Classes = { "dim" }, Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 11.5 };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        foreach (var c in controls)
-            row.Children.Add(c);
-        Grid.SetColumn(row, 1);
-        return new Grid { ColumnDefinitions = new("74,*"), Children = { lbl, row } };
-    }
-
-    private static Border PortalRowCard(string topText, string subText, IBrush dotBrush, Action? onJump, Action? onSelect = null)
-    {
-        var dock = new DockPanel();
-        if (onJump is not null)
-        {
-            var goBtn = new Button
-            {
-                Classes = { "tool" },
-                Content = "Go",
-                Height = 22,
-                Padding = new(8, 0),
-                Margin = new(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            goBtn.Click += (_, e) =>
-            {
-                e.Handled = true;
-                onJump();
-            };
-            DockPanel.SetDock(goBtn, Dock.Right);
-            dock.Children.Add(goBtn);
-        }
-
-        var dot = new Border
-        {
-            Width = 7,
-            Height = 7,
-            CornerRadius = new(4),
-            Background = dotBrush,
-            Margin = new(0, 4, 7, 0),
-            VerticalAlignment = VerticalAlignment.Top,
-        };
-        DockPanel.SetDock(dot, Dock.Left);
-        dock.Children.Add(dot);
-
-        dock.Children.Add(new StackPanel
-        {
-            Spacing = 1,
-            Children =
-            {
-                new TextBlock { Text = topText, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Classes = { "dim" }, Text = subText, FontSize = 10.5, TextTrimming = TextTrimming.CharacterEllipsis },
-            },
-        });
-
-        var card = new Border
-        {
-            Background = Colours.Well,
-            BorderBrush = Colours.Line,
-            BorderThickness = new(1),
-            CornerRadius = new(3),
-            Padding = new(8, 5),
-            Child = dock,
-        };
-        if (onSelect is not null)
-        {
-            card.Cursor = new Cursor(StandardCursorType.Hand);
-            card.PointerPressed += (_, _) => onSelect();
-        }
-        return card;
-    }
-
-    private async Task ImportPortalsFileAsync()
+    private async Task ImportAsync()
     {
         var picked = await StorageProvider.OpenFilePickerAsync(new()
         {
             Title = "Import cq_passway (.sql, .csv, .json)",
-            FileTypeFilter =
-            [
-                new FilePickerFileType("Server portal files") { Patterns = ["*.sql", "*.csv", "*.json", "*.txt"] },
-            ],
+            FileTypeFilter = [new FilePickerFileType("Server portal files") { Patterns = ["*.sql", "*.csv", "*.json", "*.txt"] }],
         });
         if (picked is not [var file, ..] || file.TryGetLocalPath() is not { } path)
             return;
-
         try
         {
             string text = await Task.Run(() => File.ReadAllText(path));
-            var parsed = ServerImporter.ParsePortals(text, currentMapId);
+            var parsed = ServerImporter.ParsePortals(text, openId);
             if (parsed.IsEmpty)
             {
                 ShowMessage($"No cq_passway portal rows found in {Path.GetFileName(path)}.");
                 return;
             }
-
-            var byKey = importedPortals.ToDictionary(l => (l.SourceMapId, l.ExitNumber));
             foreach (var l in parsed)
-                byKey[(l.SourceMapId, l.ExitNumber)] = l;
-            importedPortals.Clear();
-            importedPortals.AddRange(byKey.Values);
-
-            // If the imported file has portals on other maps but none on this map, show the connected world view
-            bool touchesOpen = parsed.Any(l => l.SourceMapId == currentMapId || l.TargetMapId == currentMapId);
-            if (!touchesOpen)
-                SetScope(world: true);
-            else
-                RebuildGraph(resetLayout: true);
-
+                imported[(l.SourceMapId, l.ExitNumber)] = l;
+            // A file with portals elsewhere but none touching this map is shown in the connected world view
+            SetScope(world: worldScope.IsChecked == true || !parsed.Any(l => l.SourceMapId == openId || l.TargetMapId == openId));
             ShowMessage($"Imported {parsed.Length} portal {(parsed.Length == 1 ? "link" : "links")} from {Path.GetFileName(path)}.", wrong: false);
-            RebuildInspector();
+            ShowInspector();
         }
         catch (Exception e) when (FileProblems.OnDisk(e))
         {
@@ -884,189 +357,185 @@ internal sealed class PortalGraphDialog : Dialog
         }
     }
 
-    internal sealed record GraphNode(uint MapId, string Title, string Subtitle, int OutCount, int InCount, bool InClient);
-
-    /// <summary>
-    /// Loads 96x96 MiniMap radar SKImages in the background from ani/MiniMap (.ani / .json) via <see cref="Thumbnails"/>,
-    /// synchronizing render-thread drawing and dialog disposal with a lock so no SKImage is ever used after disposal.
-    /// </summary>
-    private sealed class MiniMapStore(GameFiles? files, Thumbnails? thumbnails, Action onUiRedraw) : IDisposable
+    /// <summary>The MiniMap frames worth showing: all four quarters of a classic one, else the second of two or the first.</summary>
+    private string[] MiniMapFrames(uint id)
     {
-        public static readonly SKSamplingOptions SmoothSampling = new(SKFilterMode.Linear);
-        private readonly Lock gate = new();
-        private readonly Dictionary<uint, SKImage?> cache = [];
-        private readonly ConcurrentDictionary<uint, byte> requested = new();
-        private int redrawPending;
-        private volatile bool disposed;
-
-        public bool TryDraw(SKCanvas canvas, uint mapId, SKRect dest, float cornerRadius, byte alpha)
+        if (clientFiles is not { } files)
+            return [];
+        string key = id.ToString(CultureInfo.InvariantCulture);
+        bool Has(string frame) => files.FindPicture(frame) is not null;
+        try
         {
-            lock (gate)
+            string[] frames = files.Frames("ani/MiniMap.ani", key) ?? files.Frames("ani/MiniMapPre.ani", key) ?? [];
+            return frames switch
             {
-                if (disposed || !cache.TryGetValue(mapId, out var img) || img is null)
-                    return false;
-                using var imgPaint = new SKPaint { Color = SKColors.White.WithAlpha(alpha) };
-                canvas.Save();
-                canvas.ClipRoundRect(new SKRoundRect(dest, cornerRadius), antialias: true);
-                canvas.DrawImage(img, dest, SmoothSampling, imgPaint);
-                canvas.Restore();
-                return true;
-            }
+                [_, _, _, _] when frames.All(Has) => frames,
+                [_, var second] when Has(second) => [second],
+                [var one, ..] when Has(one) => [one],
+                _ => [],
+            };
         }
-
-        public string? FindMiniMapFrame(uint mapId)
+        catch (Exception e) when (FileProblems.Is(e))
         {
-            if (files is null)
-                return null;
-            try
-            {
-                string key = mapId.ToString(CultureInfo.InvariantCulture);
-                string[]? frames = files.Frames("ani/MiniMap.ani", key) ?? files.Frames("ani/MiniMapPre.ani", key);
-                if (frames is not { Length: > 0 })
-                    return null;
-                string pick = frames.Length == 2 ? frames[1] : frames[0];
-                return files.FindPicture(pick);
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        public void Request(uint mapId)
-        {
-            if (files is null || thumbnails is null || disposed || !requested.TryAdd(mapId, 1))
-                return;
-
-            _ = LoadAsync(mapId);
-        }
-
-        private async Task LoadAsync(uint mapId)
-        {
-            SKImage? img = await LoadMiniMapAsync(mapId);
-            bool notify = false;
-            lock (gate)
-            {
-                if (disposed)
-                {
-                    img?.Dispose();
-                    return;
-                }
-                cache[mapId] = img;
-                notify = img is not null;
-            }
-
-            if (notify && Interlocked.Exchange(ref redrawPending, 1) == 0)
-            {
-                Dispatcher.UIThread.Post(() =>
-                {
-                    Interlocked.Exchange(ref redrawPending, 0);
-                    if (!disposed)
-                        onUiRedraw();
-                }, DispatcherPriority.Background);
-            }
-        }
-
-        private async Task<SKImage?> LoadMiniMapAsync(uint mapId)
-        {
-            try
-            {
-                string key = mapId.ToString(CultureInfo.InvariantCulture);
-                string[]? frames = files!.Frames("ani/MiniMap.ani", key) ?? files.Frames("ani/MiniMapPre.ani", key);
-                if (frames is not { Length: > 0 })
-                    return null;
-
-                static SKImage FromThumb(Thumbnail t) =>
-                    SKImage.FromPixelCopy(new SKImageInfo(t.Width, t.Height, SKColorType.Bgra8888, SKAlphaType.Premul), t.Pixels);
-
-                // Classic 4-quadrant MiniMap (a=TL, b=TR, c=BL, d=BR)
-                if (frames.Length == 4 && frames.All(f => files.FindPicture(f) is not null))
-                {
-                    var quads = new Thumbnail?[4];
-                    for (int q = 0; q < 4; q++)
-                        quads[q] = await thumbnails!.GetPicture(frames[q], default, 64);
-                    if (quads.All(q => q is not null))
-                    {
-                        using var surface = SKSurface.Create(new SKImageInfo(96, 96, SKColorType.Bgra8888, SKAlphaType.Premul));
-                        surface.Canvas.Clear(new SKColor(24, 24, 24));
-                        (int X, int Y)[] spots = [(0, 0), (48, 0), (0, 48), (48, 48)];
-                        for (int q = 0; q < 4; q++)
-                        {
-                            using var qImg = FromThumb(quads[q]!);
-                            surface.Canvas.DrawImage(qImg, SKRect.Create(spots[q].X, spots[q].Y, 48, 48), SmoothSampling);
-                        }
-                        return surface.Snapshot();
-                    }
-                }
-
-                string chosen = frames.Length == 2 && files.FindPicture(frames[1]) is not null ? frames[1] : frames[0];
-                if (files.FindPicture(chosen) is null)
-                    return null;
-                if (await thumbnails!.GetPicture(chosen, default, 96) is not { } thumb)
-                    return null;
-                return FromThumb(thumb);
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        public void Dispose()
-        {
-            lock (gate)
-            {
-                disposed = true;
-                foreach (var img in cache.Values)
-                    img?.Dispose();
-                cache.Clear();
-            }
+            return [];
         }
     }
 
-    private sealed class PortalGraphCanvas : Control
+    /// <summary>
+    /// Continues on the UI thread, so the canvas is redrawn from outside its render pass. The canvas draws Avalonia bitmaps, which
+    /// the compositor keeps alive while it renders, so disposing them when the dialog closes is safe on any thread.
+    /// </summary>
+    private async Task LoadMiniMapAsync(uint id)
     {
-        private const float NodeW = 216f, NodeH = 66f;
-        private const float SlotW = 166f, SlotH = 42f;
+        if (thumbnails is null || !miniMaps.TryAdd(id, []) || MiniMapFrames(id) is not { Length: > 0 } frames)
+            return;
+        try
+        {
+            var pictures = await Task.WhenAll(frames.Select(f => thumbnails.GetPicture(f, default, frames.Length == 4 ? 64 : 96)));
+            if (closed || pictures.Any(p => p is null))
+                return;
+            miniMaps[id] = [.. pictures.OfType<Thumbnail>().Select(p => Bitmaps.Of(p.Pixels, p.Width, p.Height, AlphaFormat.Premul))];
+            canvas.InvalidateVisual();
+        }
+        catch (OperationCanceledException)
+        {
+            // the client was closed
+        }
+    }
 
-        private readonly uint openMapId;
-        private readonly MiniMapStore miniMaps;
-        private readonly Dictionary<uint, SKPoint> positions = [];
-        private readonly Dictionary<int, SKPoint> slotPositions = [];
+    private static T Docked<T>(Dock dock, T control) where T : Control
+    {
+        DockPanel.SetDock(control, dock);
+        return control;
+    }
+
+    private static Button Style(Button button, string style)
+    {
+        button.Classes.Add(style);
+        return button;
+    }
+
+    private static Button Wide(Button button, string style)
+    {
+        (button.HorizontalAlignment, button.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Center);
+        return Style(button, style);
+    }
+
+    private static Border Segments(params Control[] buttons) => new() { Classes = { "segments" }, Child = Stack(0, buttons, Orientation.Horizontal) };
+
+    private static StackPanel Stack(double spacing, IEnumerable<Control> children, Orientation orientation = Orientation.Vertical)
+    {
+        var stack = new StackPanel { Spacing = spacing, Orientation = orientation };
+        stack.Children.AddRange(children);
+        return stack;
+    }
+
+    private static Border Pane(IBrush background, Control docked, Control fill) => new()
+    {
+        Background = background, BorderBrush = Colours.Edge, BorderThickness = new(1), CornerRadius = new(4), ClipToBounds = true, Child = new DockPanel { Children = { docked, fill } },
+    };
+
+    private static Border Card(Thickness padding, double spacing, params Control[] children) =>
+        new() { Background = Colours.Well, BorderBrush = Colours.Edge, BorderThickness = new(1), CornerRadius = new(4), Padding = padding, Child = Stack(spacing, children) };
+
+    private static TextBlock Small(string text, double size = 11.5) => new() { Classes = { "dim" }, Text = text, FontSize = size, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+
+    private static Grid FormRow(string label, params Control[] controls)
+    {
+        var row = Stack(6, controls, Orientation.Horizontal);
+        Grid.SetColumn(row, 1);
+        return new Grid { ColumnDefinitions = new("74,*"), Children = { Small(label), row } };
+    }
+
+    private static Border Dot(IBrush brush, double size, bool hollow = false) => new()
+    {
+        Width = size, Height = size, CornerRadius = new(size / 2), Background = hollow ? Brushes.Transparent : brush, BorderBrush = brush,
+        BorderThickness = new(hollow ? 1.4 : 0), VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    private static Border LegendBar()
+    {
+        static StackPanel Key(IBrush brush, string text, bool hollow = false) => Stack(5, [Dot(brush, 9, hollow), Small(text)], Orientation.Horizontal);
+        var keys = Stack(14, [Key(Colours.Accent, "Outgoing exit"), Key(Incoming, "Incoming portal"), Key(Colours.Mark, "Unlinked exit on this map", hollow: true)], Orientation.Horizontal);
+        return new Border
+        {
+            Height = 26, Padding = new(10, 0), Background = Colours.Well, BorderBrush = Colours.Line, BorderThickness = new(0, 1, 0, 0),
+            Child = new DockPanel { Children = { Docked(Dock.Right, Small("Double-click any map or arrow to open it")), keys } },
+        };
+    }
+
+    /// <summary>A portal row: a dot, two lines, a Go button when it can jump, and a hand cursor when clicking it chooses it.</summary>
+    private static Border Row(string top, string below, IBrush dot, Action? go, Action? choose = null)
+    {
+        var dock = new DockPanel();
+        if (go is not null)
+        {
+            var button = Docked(Dock.Right, new Button { Classes = { "tool" }, Content = "Go", Height = 22, Padding = new(8, 0), Margin = new(6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+            button.Click += (_, e) =>
+            {
+                e.Handled = true;
+                go();
+            };
+            dock.Children.Add(button);
+        }
+        var mark = Docked(Dock.Left, Dot(dot, 7));
+        (mark.Margin, mark.VerticalAlignment) = (new(0, 4, 7, 0), VerticalAlignment.Top);
+        var lines = Stack(1, [new TextBlock { Text = top, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis }, Small(below, 10.5)]);
+        dock.Children.AddRange([mark, lines]);
+        var card = new Border { Background = Colours.Well, BorderBrush = Colours.Line, BorderThickness = new(1), CornerRadius = new(3), Padding = new(8, 5), Child = dock };
+        if (choose is not null)
+        {
+            card.Cursor = Hand;
+            card.PointerPressed += (_, _) => choose();
+        }
+        return card;
+    }
+
+    private sealed record GraphNode(uint MapId, string Title, string Subtitle, int OutCount, int InCount);
+
+    /// <summary>What the pointer is on or what was clicked in the graph.</summary>
+    private abstract record Pick;
+    private sealed record MapPick(uint MapId) : Pick;
+    /// <summary>A portal arrow.</summary>
+    private sealed record ExitPick(PortalLink Link) : Pick;
+    /// <summary>An unlinked exit slot beside the open map.</summary>
+    private sealed record SlotPick(int Exit) : Pick;
+
+    /// <summary>A portal arrow in world coordinates: a quadratic curve from card edge to card edge.</summary>
+    private sealed record Curve(PortalLink Link, Point Start, Point Control, Point End, int Siblings)
+    {
+        public Point At(double t) => Start * ((1 - t) * (1 - t)) + Control * (2 * (1 - t) * t) + End * (t * t);
+    }
+
+    /// <summary>
+    /// Maps as cards in rings around a root per island of connected maps, drawn in world coordinates through a pan and zoom
+    /// transform. Sizes meant in screen pixels (lines, pills, clamped fonts) are divided by the zoom.
+    /// </summary>
+    /// <param name="chose">A click chose a map, arrow or slot.</param>
+    /// <param name="jump">A double click asks to open a map.</param>
+    private sealed class PortalGraphCanvas(uint openId, Func<uint, Bitmap[]> miniMap, Action chose, Action<PortalJumpTarget> jump) : Control
+    {
+        private const double NodeW = 216, NodeH = 66, SlotW = 166, SlotH = 42;
+        private static readonly Color Neutral = Color.FromArgb(165, 0x6E, 0x6E, 0x6E);
+        private static readonly ImmutablePen GridPen = new(new ImmutableSolidColorBrush(Color.FromArgb(8, 255, 255, 255)));
+
+        private readonly Dictionary<uint, Point> at = [];
+        private readonly Dictionary<int, Point> slotAt = [];
         private List<GraphNode> nodes = [];
         private List<PortalLink> edges = [];
-        private List<Exit> unlinkedExits = [];
+        private List<Exit> slots = [];
         private string filter = "";
+        private Vector pan;
+        private double zoom = 1;
+        private bool fitPending = true, panning;
+        private Pick? hovered;
+        private uint? dragged;
+        private Point last;
 
-        private SKPoint pan;
-        private float zoom = 1f;
-        private bool needsInitialFit = true;
-
-        private uint? hoveredNode, draggedNode;
-        private int? hoveredSlot;
-        private PortalLink? hoveredEdge;
-        private Point lastPointer;
-        private bool panning;
-
-        public uint? SelectedNodeId { get; private set; }
-        public PortalLink? SelectedEdge { get; private set; }
-        public int? SelectedUnlinkedExit { get; private set; }
-
-        public event Action? SelectionChanged;
-        public event Action<PortalJumpTarget>? JumpRequested;
-
-        public PortalGraphCanvas(uint openMapId, MiniMapStore miniMaps)
-        {
-            this.openMapId = openMapId;
-            this.miniMaps = miniMaps;
-            SelectedNodeId = openMapId;
-            ClipToBounds = true;
-            Focusable = true;
-        }
+        public Pick Selected { get; private set; } = new MapPick(openId);
 
         public string Filter
         {
-            get => filter;
             set
             {
                 filter = value;
@@ -1074,828 +543,373 @@ internal sealed class PortalGraphDialog : Dialog
             }
         }
 
-        public void SelectNode(uint mapId)
+        private uint? SelectedMap => Selected switch
         {
-            SelectedNodeId = mapId;
-            SelectedEdge = null;
-            SelectedUnlinkedExit = null;
+            MapPick m => m.MapId,
+            SlotPick => openId,
+            _ => null,
+        };
+
+        private Vector Centre => new(Bounds.Width / 2, Bounds.Height / 2);
+        private double Px(double screen) => screen / zoom;
+        private double Font(double size, double min, double max) => Math.Clamp(size * zoom, min, max) / zoom;
+        private Point ToWorld(Point screen) => (Point)(((Vector)screen - Centre) / zoom - pan);
+        private bool Lit(Pick pick) => Selected == pick || hovered == pick;
+
+        public void Select(Pick pick)
+        {
+            Selected = pick;
             InvalidateVisual();
         }
 
-        public void SetGraph(List<GraphNode> nextNodes, List<PortalLink> nextEdges, List<Exit> nextUnlinked, bool resetLayout)
+        public void SetGraph(List<GraphNode> nextNodes, List<PortalLink> nextEdges, List<Exit> unlinked)
         {
-            nodes = nextNodes;
-            edges = nextEdges;
-            unlinkedExits = nextUnlinked;
-            if (resetLayout || positions.Count == 0)
-            {
-                ComputeLayout();
-                if (Bounds.Width > 20 && Bounds.Height > 20)
-                    ApplyFit();
-                else
-                    needsInitialFit = true;
-            }
-            else
-            {
-                foreach (var n in nodes)
-                    if (!positions.ContainsKey(n.MapId))
-                        positions[n.MapId] = new(0, 0);
-            }
-            InvalidateVisual();
+            (nodes, edges, slots) = (nextNodes, nextEdges, unlinked);
+            Layout();
+            FitAll();
         }
 
-        private void ComputeLayout()
-        {
-            positions.Clear();
-            slotPositions.Clear();
-            if (nodes.Count == 0)
-                return;
-
-            var idSet = nodes.Select(n => n.MapId).ToHashSet();
-            var adj = nodes.ToDictionary(n => n.MapId, _ => new HashSet<uint>());
-            foreach (var e in edges)
-            {
-                if (idSet.Contains(e.SourceMapId) && idSet.Contains(e.TargetMapId) && e.SourceMapId != e.TargetMapId)
-                {
-                    adj[e.SourceMapId].Add(e.TargetMapId);
-                    adj[e.TargetMapId].Add(e.SourceMapId);
-                }
-            }
-
-            // Partition into connected components so every island of maps gets a clean radial hub-and-spoke layout
-            var visited = new HashSet<uint>();
-            var components = new List<(uint Root, List<uint> Members)>();
-
-            void CollectComponent(uint seed, uint preferredRoot)
-            {
-                var comp = new List<uint>();
-                var q = new Queue<uint>();
-                visited.Add(seed);
-                q.Enqueue(seed);
-                while (q.Count > 0)
-                {
-                    uint cur = q.Dequeue();
-                    comp.Add(cur);
-                    foreach (uint nb in adj[cur].OrderBy(x => x))
-                        if (visited.Add(nb))
-                            q.Enqueue(nb);
-                }
-                uint root = preferredRoot != 0 && comp.Contains(preferredRoot)
-                    ? preferredRoot
-                    : comp.OrderByDescending(id => adj[id].Count).ThenBy(id => id).First();
-                components.Add((root, comp));
-            }
-
-            if (idSet.Contains(openMapId))
-                CollectComponent(openMapId, openMapId);
-
-            foreach (var n in nodes.OrderByDescending(x => adj[x.MapId].Count).ThenBy(x => x.MapId))
-                if (!visited.Contains(n.MapId))
-                    CollectComponent(n.MapId, 0);
-
-            // Lay out each component radially in its own local coordinates, then pack bounding boxes cleanly
-            var laidBoxes = new List<(Dictionary<uint, SKPoint> LocalPos, Dictionary<int, SKPoint> LocalSlots, SKRect Bounds)>();
-            foreach (var (root, members) in components)
-            {
-                var localPos = new Dictionary<uint, SKPoint>();
-                var localSlots = new Dictionary<int, SKPoint>();
-                bool isOpenComp = root == openMapId && unlinkedExits.Count > 0;
-
-                var dist = new Dictionary<uint, int> { [root] = 0 };
-                var parentAngle = new Dictionary<uint, double>();
-                localPos[root] = new(0, 0);
-
-                var q = new Queue<uint>();
-                q.Enqueue(root);
-                while (q.Count > 0)
-                {
-                    uint cur = q.Dequeue();
-                    int d = dist[cur];
-                    foreach (uint nb in adj[cur].OrderBy(x => x))
-                        if (!dist.ContainsKey(nb))
-                        {
-                            dist[nb] = d + 1;
-                            q.Enqueue(nb);
-                        }
-                }
-
-                var ring1Maps = dist.Where(kv => kv.Value == 1).Select(kv => kv.Key).OrderBy(id => id).ToArray();
-                int extraSlots = isOpenComp ? unlinkedExits.Count : 0;
-                int ring1Total = ring1Maps.Length + extraSlots;
-                if (ring1Total > 0)
-                {
-                    float r1 = Math.Max(350f, ring1Total * 285f / MathF.Tau);
-                    for (int i = 0; i < ring1Maps.Length; i++)
-                    {
-                        double angle = -Math.PI / 2 + i * (Math.Tau / ring1Total);
-                        parentAngle[ring1Maps[i]] = angle;
-                        localPos[ring1Maps[i]] = new((float)(Math.Cos(angle) * r1), (float)(Math.Sin(angle) * r1 * 0.80));
-                    }
-                    if (isOpenComp)
-                    {
-                        for (int i = 0; i < unlinkedExits.Count; i++)
-                        {
-                            double angle = -Math.PI / 2 + (ring1Maps.Length + i) * (Math.Tau / ring1Total);
-                            float slotR = ring1Maps.Length == 0 ? Math.Max(250f, unlinkedExits.Count * 205f / MathF.Tau) : r1 * 0.88f;
-                            localSlots[unlinkedExits[i].Number] = new((float)(Math.Cos(angle) * slotR), (float)(Math.Sin(angle) * slotR * 0.80));
-                        }
-                    }
-                }
-
-                var outerRings = dist.Where(kv => kv.Value >= 2).GroupBy(kv => kv.Value).OrderBy(g => g.Key).ToArray();
-                foreach (var ring in outerRings)
-                {
-                    int rIdx = ring.Key;
-                    uint[] ringMembers = [.. ring
-                        .Select(kv => kv.Key)
-                        .OrderBy(id =>
-                        {
-                            var parents = adj[id].Where(p => dist.TryGetValue(p, out int pd) && pd == rIdx - 1).ToArray();
-                            return parents.Length == 0 ? 0.0 : parents.Average(p => parentAngle.GetValueOrDefault(p, 0.0));
-                        })
-                        .ThenBy(id => id)];
-
-                    float radius = Math.Max(345f * rIdx, ringMembers.Length * 270f / MathF.Tau);
-                    for (int i = 0; i < ringMembers.Length; i++)
-                    {
-                        double angle = -Math.PI / 2 + i * (Math.Tau / ringMembers.Length);
-                        parentAngle[ringMembers[i]] = angle;
-                        localPos[ringMembers[i]] = new((float)(Math.Cos(angle) * radius), (float)(Math.Sin(angle) * radius * 0.80));
-                    }
-                }
-
-                var pts = localPos.Values.Concat(localSlots.Values).ToArray();
-                var box = new SKRect(
-                    pts.Min(p => p.X) - NodeW * 0.6f,
-                    pts.Min(p => p.Y) - NodeH * 0.8f,
-                    pts.Max(p => p.X) + NodeW * 0.6f,
-                    pts.Max(p => p.Y) + NodeH * 0.8f);
-                laidBoxes.Add((localPos, localSlots, box));
-            }
-
-            if (laidBoxes.Count == 1)
-            {
-                foreach (var kv in laidBoxes[0].LocalPos)
-                    positions[kv.Key] = kv.Value;
-                foreach (var kv in laidBoxes[0].LocalSlots)
-                    slotPositions[kv.Key] = kv.Value;
-                return;
-            }
-
-            // Pack multiple connected components into clean rows so islands never overlap or tangle
-            const float gapX = 140f, gapY = 130f;
-            float maxRowWidth = Math.Max(1400f, laidBoxes.Max(b => b.Bounds.Width) * 1.4f);
-            float curX = 0f, curY = 0f, rowHeight = 0f;
-
-            foreach (var (localPos, localSlots, box) in laidBoxes)
-            {
-                if (curX > 0f && curX + box.Width > maxRowWidth)
-                {
-                    curX = 0f;
-                    curY += rowHeight + gapY;
-                    rowHeight = 0f;
-                }
-
-                float shiftX = curX - box.Left;
-                float shiftY = curY - box.Top;
-                foreach (var (id, p) in localPos)
-                    positions[id] = new(p.X + shiftX, p.Y + shiftY);
-                foreach (var (ex, p) in localSlots)
-                    slotPositions[ex] = new(p.X + shiftX, p.Y + shiftY);
-
-                curX += box.Width + gapX;
-                rowHeight = Math.Max(rowHeight, box.Height);
-            }
-        }
-
-        /// <summary>Computes zoom and pan to fit all nodes without triggering InvalidateVisual (safe during layout/state updates).</summary>
-        private void ApplyFit()
-        {
-            if (positions.Count == 0 || Bounds.Width < 20 || Bounds.Height < 20)
-                return;
-
-            var allPts = positions.Values.Concat(slotPositions.Values).ToArray();
-            float minX = allPts.Min(p => p.X) - NodeW * 0.75f;
-            float maxX = allPts.Max(p => p.X) + NodeW * 0.75f;
-            float minY = allPts.Min(p => p.Y) - NodeH * 1.1f;
-            float maxY = allPts.Max(p => p.Y) + NodeH * 1.1f;
-
-            float w = Math.Max(340f, maxX - minX);
-            float h = Math.Max(240f, maxY - minY);
-            zoom = Math.Clamp(Math.Min((float)Bounds.Width / w, (float)Bounds.Height / h) * 0.88f, 0.16f, 1.15f);
-            pan = new(-(minX + maxX) * 0.5f, -(minY + maxY) * 0.5f);
-            needsInitialFit = false;
-        }
-
+        /// <summary>The fit waits for the next render, when the size is known; it only sets fields, so it is safe there.</summary>
         public void FitAll()
         {
-            ApplyFit();
+            fitPending = true;
             InvalidateVisual();
         }
 
         public void FocusNode(uint mapId)
         {
-            if (!positions.TryGetValue(mapId, out var pos))
+            if (!at.TryGetValue(mapId, out var p))
                 return;
-            zoom = 1f;
-            pan = new(-pos.X, -pos.Y);
-            needsInitialFit = false;
+            (zoom, pan, fitPending) = (1, -(Vector)p, false);
             InvalidateVisual();
         }
 
-        protected override void OnSizeChanged(SizeChangedEventArgs e)
+        private void Fit()
         {
-            base.OnSizeChanged(e);
-            if (needsInitialFit && e.NewSize.Width > 20 && e.NewSize.Height > 20)
+            if (at.Count == 0 || Bounds.Width < 20 || Bounds.Height < 20)
+                return;
+            var box = Box(at.Values.Concat(slotAt.Values), NodeW * 0.75, NodeH * 1.1);
+            zoom = Math.Clamp(Math.Min(Bounds.Width / Math.Max(340, box.Width), Bounds.Height / Math.Max(240, box.Height)) * 0.88, 0.16, 1.15);
+            (pan, fitPending) = (-(Vector)box.Center, false);
+        }
+
+        private static Rect Box(IEnumerable<Point> points, double padX, double padY)
+        {
+            Point[] p = [.. points];
+            return new(new Point(p.Min(q => q.X) - padX, p.Min(q => q.Y) - padY), new Point(p.Max(q => q.X) + padX, p.Max(q => q.Y) + padY));
+        }
+
+        private static Point Polar(int i, int count, double radius)
+        {
+            double angle = -Math.PI / 2 + i * Math.Tau / count;
+            return new(Math.Cos(angle) * radius, Math.Sin(angle) * radius * 0.8);
+        }
+
+        /// <summary>Islands of connected maps, the open map's first, each in rings around its best-connected map, packed in rows.</summary>
+        private void Layout()
+        {
+            at.Clear();
+            slotAt.Clear();
+            var adjacent = nodes.ToDictionary(n => n.MapId, _ => new SortedSet<uint>());
+            foreach (var e in edges.Where(e => e.SourceMapId != e.TargetMapId))
             {
-                ApplyFit();
-                InvalidateVisual();
+                adjacent[e.SourceMapId].Add(e.TargetMapId);
+                adjacent[e.TargetMapId].Add(e.SourceMapId);
+            }
+            var placed = new HashSet<uint>();
+            // Each root is the best-connected map not yet placed; Island() places its whole island before the next one is looked at
+            var islands = nodes.Select(n => n.MapId).OrderBy(id => id != openId).ThenByDescending(id => adjacent[id].Count).ThenBy(id => id)
+                .Where(placed.Add).Select(root => Island(root, adjacent, placed)).ToList();
+            double rowWidth = Math.Max(1400, islands.Max(i => i.Box.Width) * 1.4), x = 0, y = 0, rowHeight = 0;
+            foreach (var (maps, exitSlots, box) in islands)
+            {
+                if (x > 0 && x + box.Width > rowWidth)
+                    (x, y, rowHeight) = (0, y + rowHeight + 130, 0);
+                var shift = new Vector(x - box.Left, y - box.Top);
+                foreach (var (id, p) in maps)
+                    at[id] = p + shift;
+                foreach (var (exit, p) in exitSlots)
+                    slotAt[exit] = p + shift;
+                (x, rowHeight) = (x + box.Width + 140, Math.Max(rowHeight, box.Height));
             }
         }
 
-        private SKPoint ScreenToWorld(Point pt)
+        /// <summary>
+        /// Rings by hops from the root; the first ring also holds the open map's unlinked exit slots, and outer rings are
+        /// ordered by the angle of their parents so spokes don't cross.
+        /// </summary>
+        private (Dictionary<uint, Point> Maps, Dictionary<int, Point> Slots, Rect Box) Island(uint root, Dictionary<uint, SortedSet<uint>> adjacent, HashSet<uint> placed)
         {
-            float cx = (float)Bounds.Width * 0.5f, cy = (float)Bounds.Height * 0.5f;
-            return new(((float)pt.X - cx) / zoom - pan.X, ((float)pt.Y - cy) / zoom - pan.Y);
-        }
-
-        private SKPoint WorldToScreen(SKPoint world)
-        {
-            float cx = (float)Bounds.Width * 0.5f, cy = (float)Bounds.Height * 0.5f;
-            return new((world.X + pan.X) * zoom + cx, (world.Y + pan.Y) * zoom + cy);
-        }
-
-        private uint? HitNode(SKPoint world)
-        {
-            for (int i = nodes.Count - 1; i >= 0; i--)
+            var ring = new Dictionary<uint, int> { [root] = 0 };
+            var queue = new Queue<uint>([root]);
+            while (queue.TryDequeue(out uint current))
             {
-                uint id = nodes[i].MapId;
-                if (!positions.TryGetValue(id, out var p))
-                    continue;
-                if (MathF.Abs(world.X - p.X) <= NodeW * 0.5f && MathF.Abs(world.Y - p.Y) <= NodeH * 0.5f)
-                    return id;
-            }
-            return null;
-        }
-
-        private int? HitSlot(SKPoint world)
-        {
-            foreach (var ex in unlinkedExits)
-            {
-                if (!slotPositions.TryGetValue(ex.Number, out var p))
-                    continue;
-                if (MathF.Abs(world.X - p.X) <= SlotW * 0.5f && MathF.Abs(world.Y - p.Y) <= SlotH * 0.5f)
-                    return ex.Number;
-            }
-            return null;
-        }
-
-        private PortalLink? HitEdge(Point screenPt)
-        {
-            var pairGroups = edges.GroupBy(e => (Math.Min(e.SourceMapId, e.TargetMapId), Math.Max(e.SourceMapId, e.TargetMapId)))
-                .ToDictionary(g => g.Key, g => g.ToList());
-
-            float bestDist = 12f;
-            PortalLink? best = null;
-            foreach (var e in edges)
-            {
-                if (!positions.TryGetValue(e.SourceMapId, out var a) || !positions.TryGetValue(e.TargetMapId, out var b))
-                    continue;
-                var key = (Math.Min(e.SourceMapId, e.TargetMapId), Math.Max(e.SourceMapId, e.TargetMapId));
-                var siblings = pairGroups[key];
-                int idx = siblings.IndexOf(e);
-                var (s0, ctrl, s1) = EdgeCurveScreen(WorldToScreen(a), WorldToScreen(b), e.SourceMapId, e.TargetMapId, idx, siblings.Count, zoom);
-                for (int step = 1; step <= 16; step++)
+                foreach (uint next in adjacent[current])
                 {
-                    float t = step / 17f;
-                    var q = EvalQuad(s0, ctrl, s1, t);
-                    float d = MathF.Sqrt(MathF.Pow(q.X - (float)screenPt.X, 2) + MathF.Pow(q.Y - (float)screenPt.Y, 2));
-                    if (d < bestDist)
-                    {
-                        bestDist = d;
-                        best = e;
-                    }
+                    if (ring.TryAdd(next, ring[current] + 1))
+                        queue.Enqueue(next);
                 }
             }
-            return best;
-        }
-
-        internal static (SKPoint Start, SKPoint Ctrl, SKPoint End) EdgeCurveScreen(
-            SKPoint sa, SKPoint sb, uint srcId, uint dstId, int idx, int total, float z)
-        {
-            if (srcId == dstId)
+            placed.UnionWith(ring.Keys);
+            var maps = new Dictionary<uint, Point> { [root] = default };
+            var turn = new Dictionary<uint, double>();
+            var mySlots = root == openId ? slots : [];
+            int firstRing = ring.Count(r => r.Value == 1);
+            foreach (var group in ring.Where(r => r.Value > 0).GroupBy(r => r.Value, r => r.Key).OrderBy(g => g.Key))
             {
-                float loopLift = (NodeH + 46f + idx * 24f) * z;
-                float loopSpread = (42f + idx * 14f) * z;
-                return (new(sa.X + 24f * z, sa.Y - NodeH * 0.5f * z),
-                    new(sa.X + loopSpread, sa.Y - loopLift),
-                    new(sa.X - 24f * z, sa.Y - NodeH * 0.5f * z));
+                int k = group.Key;
+                uint[] members = [.. group.OrderBy(id => adjacent[id].Where(p => ring[p] == k - 1).Select(p => turn.GetValueOrDefault(p)).DefaultIfEmpty().Average()).ThenBy(id => id)];
+                int count = members.Length + (k == 1 ? mySlots.Count : 0);
+                double radius = k == 1 ? Math.Max(350, count * 285 / Math.Tau) : Math.Max(345 * k, count * 270 / Math.Tau);
+                for (int i = 0; i < members.Length; i++)
+                    (maps[members[i]], turn[members[i]]) = (Polar(i, count, radius), i / (double)count);
             }
-
-            // Clip start/end cleanly to the rectangular border of the 216x66 cards so arrows touch card edges!
-            var canonA = srcId < dstId ? sa : sb;
-            var canonB = srcId < dstId ? sb : sa;
-            float cdx = canonB.X - canonA.X, cdy = canonB.Y - canonA.Y;
-            float clen = MathF.Max(1f, MathF.Sqrt(cdx * cdx + cdy * cdy));
-            float nx = -cdy / clen, ny = cdx / clen;
-
-            float spread = total == 1 ? 14f * z : (idx - (total - 1) * 0.5f) * 34f * MathF.Min(1.25f, z);
-            var ctrl = new SKPoint((sa.X + sb.X) * 0.5f + nx * spread, (sa.Y + sb.Y) * 0.5f + ny * spread);
-
-            var start = ClipRayToBox(sa, ctrl, (NodeW * 0.5f + 2f) * z, (NodeH * 0.5f + 2f) * z);
-            var end = ClipRayToBox(sb, ctrl, (NodeW * 0.5f + 5f) * z, (NodeH * 0.5f + 5f) * z);
-            return (start, ctrl, end);
+            double slotRadius = firstRing == 0 ? Math.Max(250, mySlots.Count * 205 / Math.Tau) : Math.Max(350, (firstRing + mySlots.Count) * 285 / Math.Tau) * 0.88;
+            var exitSlots = new Dictionary<int, Point>();
+            for (int i = 0; i < mySlots.Count; i++)
+                exitSlots[mySlots[i].Number] = Polar(firstRing + i, firstRing + mySlots.Count, slotRadius);
+            return (maps, exitSlots, Box(maps.Values.Concat(exitSlots.Values), NodeW * 0.6, NodeH * 0.8));
         }
 
-        private static SKPoint ClipRayToBox(SKPoint center, SKPoint towards, float halfW, float halfH)
+        private IEnumerable<Curve> Curves() =>
+            edges.GroupBy(e => (Math.Min(e.SourceMapId, e.TargetMapId), Math.Max(e.SourceMapId, e.TargetMapId))).SelectMany(g => g.Select((e, i) => CurveOf(e, i, g.Count())));
+
+        /// <summary>Parallel arrows between two maps fan out; an arrow from a map to itself is a loop above it.</summary>
+        private Curve CurveOf(PortalLink e, int i, int count)
         {
-            float dx = towards.X - center.X, dy = towards.Y - center.Y;
-            if (MathF.Abs(dx) < 0.01f && MathF.Abs(dy) < 0.01f)
-                return center;
-            float tx = MathF.Abs(dx) > 0.01f ? halfW / MathF.Abs(dx) : float.MaxValue;
-            float ty = MathF.Abs(dy) > 0.01f ? halfH / MathF.Abs(dy) : float.MaxValue;
-            float t = MathF.Min(1f, MathF.Min(tx, ty));
-            return new(center.X + dx * t, center.Y + dy * t);
+            Point a = at[e.SourceMapId], b = at[e.TargetMapId];
+            if (e.SourceMapId == e.TargetMapId)
+                return new(e, a + new Vector(24, -NodeH / 2), a + new Vector(42 + i * 14, -(NodeH + 46 + i * 24)), a + new Vector(-24, -NodeH / 2), count);
+            Vector d = e.SourceMapId < e.TargetMapId ? b - a : a - b;
+            double spread = count == 1 ? 14 : (i - (count - 1) * 0.5) * 34 * Math.Min(1, 1.25 / zoom);
+            Point control = (a + b) / 2 + new Vector(-d.Y, d.X) / Math.Max(1, d.Length) * spread;
+            return new(e, EdgeOf(a, control, NodeW / 2 + 2, NodeH / 2 + 2), control, EdgeOf(b, control, NodeW / 2 + 5, NodeH / 2 + 5), count);
         }
 
-        internal static SKPoint EvalQuad(SKPoint p0, SKPoint p1, SKPoint p2, float t)
+        /// <summary>Where the ray from a box's centre towards a point leaves the box.</summary>
+        private static Point EdgeOf(Point centre, Point towards, double halfW, double halfH)
         {
-            float u = 1f - t;
-            return new(u * u * p0.X + 2f * u * t * p1.X + t * t * p2.X,
-                u * u * p0.Y + 2f * u * t * p1.Y + t * t * p2.Y);
+            Vector d = towards - centre;
+            return centre + d * Math.Min(1, Math.Min(halfW / Math.Max(Math.Abs(d.X), 0.01), halfH / Math.Max(Math.Abs(d.Y), 0.01)));
         }
+
+        private static Rect Card(Point centre, double width, double height) => new(centre.X - width / 2, centre.Y - height / 2, width, height);
+
+        private Pick? Hit(Point screen)
+        {
+            var w = ToWorld(screen);
+            return nodes.LastOrDefault(n => Card(at[n.MapId], NodeW, NodeH).Contains(w)) is { } node ? new MapPick(node.MapId)
+                : slots.FirstOrDefault(s => Card(slotAt[s.Number], SlotW, SlotH).Contains(w)) is { } slot ? new SlotPick(slot.Number)
+                : Curves().Select(c => (c.Link, Distance: Enumerable.Range(1, 16).Min(s => Point.Distance(c.At(s / 17.0), w))))
+                    .Where(c => c.Distance < Px(12)).OrderBy(c => c.Distance).Select(c => new ExitPick(c.Link)).FirstOrDefault();
+        }
+
+        private PortalJumpTarget? JumpFor(Pick? pick) => pick switch
+        {
+            MapPick m when m.MapId != openId => new(m.MapId),
+            ExitPick { Link: var l } => new(l.TargetMapId, l.TargetX, l.TargetY),
+            _ => null,
+        };
 
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
             base.OnPointerPressed(e);
             Focus();
-            var pt = e.GetPosition(this);
-            lastPointer = pt;
-            var props = e.GetCurrentPoint(this).Properties;
-            var world = ScreenToWorld(pt);
-
-            if (props.IsLeftButtonPressed)
-            {
-                if (HitNode(world) is { } nodeId)
-                {
-                    if (e.ClickCount == 2 && nodeId != openMapId)
-                    {
-                        JumpRequested?.Invoke(new(nodeId));
-                        e.Handled = true;
-                        return;
-                    }
-                    SelectedNodeId = nodeId;
-                    SelectedEdge = null;
-                    SelectedUnlinkedExit = null;
-                    draggedNode = nodeId;
-                    e.Pointer.Capture(this);
-                    SelectionChanged?.Invoke();
-                    InvalidateVisual();
-                    e.Handled = true;
-                    return;
-                }
-                if (HitSlot(world) is { } slotExitNum)
-                {
-                    SelectedNodeId = openMapId;
-                    SelectedEdge = null;
-                    SelectedUnlinkedExit = slotExitNum;
-                    SelectionChanged?.Invoke();
-                    InvalidateVisual();
-                    e.Handled = true;
-                    return;
-                }
-                if (HitEdge(pt) is { } edge)
-                {
-                    if (e.ClickCount == 2)
-                    {
-                        JumpRequested?.Invoke(new(edge.TargetMapId, edge.TargetX, edge.TargetY));
-                        e.Handled = true;
-                        return;
-                    }
-                    SelectedEdge = edge;
-                    SelectedNodeId = null;
-                    SelectedUnlinkedExit = null;
-                    SelectionChanged?.Invoke();
-                    InvalidateVisual();
-                    e.Handled = true;
-                    return;
-                }
-            }
-
-            panning = true;
-            e.Pointer.Capture(this);
+            last = e.GetPosition(this);
+            var hit = e.GetCurrentPoint(this).Properties.IsLeftButtonPressed ? Hit(last) : null;
             e.Handled = true;
+            if (e.ClickCount == 2 && JumpFor(hit) is { } target)
+            {
+                jump(target);
+                return;
+            }
+            (panning, dragged) = (hit is null, (hit as MapPick)?.MapId);
+            if (hit is null or MapPick)
+                e.Pointer.Capture(this);
+            if (hit is null)
+                return;
+            Select(hit);
+            chose();
         }
 
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             base.OnPointerMoved(e);
-            var pt = e.GetPosition(this);
-            if (draggedNode is { } dId && positions.ContainsKey(dId))
-            {
-                var cur = positions[dId];
-                positions[dId] = new(cur.X + (float)(pt.X - lastPointer.X) / zoom, cur.Y + (float)(pt.Y - lastPointer.Y) / zoom);
-                lastPointer = pt;
-                InvalidateVisual();
+            var p = e.GetPosition(this);
+            var delta = (p - last) / zoom;
+            last = p;
+            if (dragged is { } id)
+                at[id] += delta;
+            else if (panning)
+                (pan, fitPending) = (pan + delta, false);
+            else if (Hit(p) is var hit && hit != hovered)
+                (hovered, Cursor) = (hit, hit is null ? null : Hand);
+            else
                 return;
-            }
-            if (panning)
-            {
-                pan = new(pan.X + (float)(pt.X - lastPointer.X) / zoom, pan.Y + (float)(pt.Y - lastPointer.Y) / zoom);
-                lastPointer = pt;
-                needsInitialFit = false;
-                InvalidateVisual();
-                return;
-            }
-
-            var world = ScreenToWorld(pt);
-            var nextNode = HitNode(world);
-            var nextSlot = nextNode is null ? HitSlot(world) : null;
-            var nextEdge = nextNode is null && nextSlot is null ? HitEdge(pt) : null;
-            if (nextNode != hoveredNode || nextSlot != hoveredSlot || nextEdge != hoveredEdge)
-            {
-                hoveredNode = nextNode;
-                hoveredSlot = nextSlot;
-                hoveredEdge = nextEdge;
-                Cursor = nextNode is not null || nextSlot is not null || nextEdge is not null
-                    ? new Cursor(StandardCursorType.Hand)
-                    : new Cursor(StandardCursorType.Arrow);
-                InvalidateVisual();
-            }
+            InvalidateVisual();
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
         {
             base.OnPointerReleased(e);
-            draggedNode = null;
-            panning = false;
+            (dragged, panning) = (null, false);
             e.Pointer.Capture(null);
         }
 
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
         {
             base.OnPointerWheelChanged(e);
-            var pt = e.GetPosition(this);
-            var before = ScreenToWorld(pt);
-            zoom = Math.Clamp(zoom * MathF.Pow(1.18f, (float)e.Delta.Y), 0.18f, 2.2f);
-            float cx = (float)Bounds.Width * 0.5f, cy = (float)Bounds.Height * 0.5f;
-            pan = new(((float)pt.X - cx) / zoom - before.X, ((float)pt.Y - cy) / zoom - before.Y);
-            needsInitialFit = false;
+            var p = e.GetPosition(this);
+            var before = (Vector)ToWorld(p);
+            zoom = Math.Clamp(zoom * Math.Pow(1.18, e.Delta.Y), 0.18, 2.2);
+            (pan, fitPending, e.Handled) = (((Vector)p - Centre) / zoom - before, false, true);
             InvalidateVisual();
-            e.Handled = true;
         }
 
-        public override void Render(DrawingContext context)
+        public override void Render(DrawingContext dc)
         {
-            // Never call InvalidateVisual() or FitAll() inside Render(): Avalonia forbids visual invalidation during a render pass.
-            if (needsInitialFit && Bounds.Width > 20 && Bounds.Height > 20)
-                ApplyFit();
-            context.Custom(new GraphDrawOp(
-                new Rect(Bounds.Size),
-                openMapId,
-                miniMaps,
-                [.. nodes],
-                [.. edges],
-                [.. unlinkedExits],
-                new Dictionary<uint, SKPoint>(positions),
-                new Dictionary<int, SKPoint>(slotPositions),
-                pan,
-                zoom,
-                filter,
-                SelectedNodeId,
-                SelectedEdge,
-                SelectedUnlinkedExit,
-                hoveredNode,
-                hoveredSlot,
-                hoveredEdge));
+            // Never call InvalidateVisual() here, directly or through FitAll(): Avalonia forbids invalidation during a render pass.
+            if (fitPending)
+                Fit();
+            dc.FillRectangle(Colours.Canvas, new Rect(Bounds.Size));
+            double step = Math.Max(28, 64 * zoom);
+            var origin = (pan * zoom + Centre) / step;
+            for (double x = (origin.X - Math.Floor(origin.X)) * step; x < Bounds.Width; x += step)
+                dc.DrawLine(GridPen, new(x, 0), new(x, Bounds.Height));
+            for (double y = (origin.Y - Math.Floor(origin.Y)) * step; y < Bounds.Height; y += step)
+                dc.DrawLine(GridPen, new(0, y), new(Bounds.Width, y));
+
+            using var view = dc.PushTransform(Matrix.CreateTranslation(pan) * Matrix.CreateScale(zoom, zoom) * Matrix.CreateTranslation(Centre));
+            var matching = nodes.Where(n => $"{n.Title}\n{n.Subtitle}\n{n.MapId}".Contains(filter, StringComparison.OrdinalIgnoreCase)).Select(n => n.MapId).ToHashSet();
+            foreach (var exit in slots)
+                DrawSlot(dc, exit);
+            foreach (var c in Curves())
+                DrawEdge(dc, c, filter.Length > 0 && !matching.Contains(c.Link.SourceMapId) && !matching.Contains(c.Link.TargetMapId));
+            foreach (var n in nodes)
+                DrawNode(dc, n, filter.Length > 0 && !matching.Contains(n.MapId));
         }
 
-        private sealed class GraphDrawOp(
-            Rect bounds,
-            uint openMapId,
-            MiniMapStore miniMaps,
-            GraphNode[] nodes,
-            PortalLink[] edges,
-            Exit[] unlinkedExits,
-            Dictionary<uint, SKPoint> positions,
-            Dictionary<int, SKPoint> slotPositions,
-            SKPoint pan,
-            float zoom,
-            string filter,
-            uint? selectedNode,
-            PortalLink? selectedEdge,
-            int? selectedSlot,
-            uint? hoveredNode,
-            int? hoveredSlot,
-            PortalLink? hoveredEdge) : ICustomDrawOperation
+        private FormattedText Format(string text, double size, IBrush brush, double maxWidth = 1e5) =>
+            new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Typeface.Default, size, brush)
+            {
+                MaxTextWidth = Math.Max(Px(12), maxWidth), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis,
+            };
+
+        private static void Write(DrawingContext dc, FormattedText text, double x, double baseline) => dc.DrawText(text, new(x, baseline - text.Baseline));
+
+        private static StreamGeometry Shape(bool closed, Point start, params Point[] rest)
         {
-            // Exact OpenDMap Colours.cs palette
-            private static readonly SKColor BgCanvas = new(0x1B, 0x1B, 0x1B);
-            private static readonly SKColor BgWell = new(0x1F, 0x1F, 0x1F);
-            private static readonly SKColor BgPanel = new(0x26, 0x26, 0x26);
-            private static readonly SKColor BgRaised = new(0x2E, 0x2E, 0x2E);
-            private static readonly SKColor BorderEdge = new(0x4A, 0x4A, 0x4A);
-            private static readonly SKColor BorderTrack = new(0x5A, 0x5A, 0x5A);
-            private static readonly SKColor TextMain = new(0xDC, 0xDC, 0xDC);
-            private static readonly SKColor TextDim = new(0x9E, 0x9E, 0x9E);
-            private static readonly SKColor AccentGold = new(0xD9, 0x97, 0x3B);
-            private static readonly SKColor ExitBlue = new(80, 200, 255);
+            var shape = new StreamGeometry();
+            using var g = shape.Open();
+            g.BeginFigure(start, isFilled: closed);
+            foreach (var p in rest)
+                g.LineTo(p);
+            g.EndFigure(closed);
+            return shape;
+        }
 
-            public Rect Bounds => bounds;
-            public bool HitTest(Point p) => bounds.Contains(p);
-            public bool Equals(ICustomDrawOperation? other) => false;
-            public void Dispose() { }
+        private void DrawSlot(DrawingContext dc, Exit exit)
+        {
+            Point c = slotAt[exit.Number], open = at[openId];
+            bool lit = Lit(new SlotPick(exit.Number));
+            var pen = new Pen(lit ? Colours.Accent : Colours.Track, Px(1.4), new DashStyle([4.3, 2.9], 0));
+            dc.DrawLine(pen, EdgeOf(open, c, NodeW / 2, NodeH / 2), EdgeOf(c, open, SlotW / 2, SlotH / 2));
+            var rect = Card(c, SlotW, SlotH);
+            dc.DrawRectangle(Colours.Well, pen, rect, 4, 4);
+            if (zoom < 0.4)
+                return;
+            dc.DrawEllipse(Incoming, null, new Point(rect.Left + 12, c.Y - 6), 3.2, 3.2);
+            Write(dc, Format($"Exit {exit.Number} ({exit.X}, {exit.Y})", Font(11.5, 9, 12.5), Colours.Text, SlotW - 26), rect.Left + 21, c.Y - 2);
+            Write(dc, Format("Unlinked · click to set target", Font(10, 8, 11), lit ? Colours.Accent : Colours.TextDim, SlotW - 14), rect.Left + 10, c.Y + 12);
+        }
 
-            public void Render(ImmediateDrawingContext context)
+        /// <summary>Arrows out of the chosen map are gold, into it blue, others grey; hovered or chosen ones white.</summary>
+        private void DrawEdge(DrawingContext dc, Curve c, bool dim)
+        {
+            uint focus = SelectedMap ?? openId;
+            bool lit = Lit(new ExitPick(c.Link)), outgoing = c.Link.SourceMapId == focus, incoming = c.Link.TargetMapId == focus;
+            Color colour = lit ? Colors.White : outgoing ? Colours.Accent.Color : incoming ? Incoming.Color : Neutral;
+            var brush = new ImmutableSolidColorBrush(dim && !lit ? Color.FromArgb(55, colour.R, colour.G, colour.B) : colour);
+            var curve = new StreamGeometry();
+            using (var g = curve.Open())
             {
-                if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature)
-                    return;
-                using var lease = feature.Lease();
-                var canvas = lease.SkCanvas;
-                canvas.Save();
-                canvas.ClipRect(new(0, 0, (float)bounds.Width, (float)bounds.Height));
-                canvas.Clear(BgCanvas);
-
-                float cx = (float)bounds.Width * 0.5f, cy = (float)bounds.Height * 0.5f;
-                SKPoint ToScreen(SKPoint w) => new((w.X + pan.X) * zoom + cx, (w.Y + pan.Y) * zoom + cy);
-
-                // Subtle neutral charcoal grid matching OpenDMap's MapView
-                float gridStep = Math.Max(28f, 64f * zoom);
-                using (var gridPaint = new SKPaint { Color = new SKColor(255, 255, 255, 8), StrokeWidth = 1f })
-                {
-                    float ox = ((pan.X * zoom + cx) % gridStep + gridStep) % gridStep;
-                    float oy = ((pan.Y * zoom + cy) % gridStep + gridStep) % gridStep;
-                    for (float x = ox; x < bounds.Width; x += gridStep)
-                        canvas.DrawLine(x, 0, x, (float)bounds.Height, gridPaint);
-                    for (float y = oy; y < bounds.Height; y += gridStep)
-                        canvas.DrawLine(0, y, (float)bounds.Width, y, gridPaint);
-                }
-
-                bool MatchesFilter(GraphNode n) =>
-                    string.IsNullOrEmpty(filter)
-                    || n.Title.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                    || n.Subtitle.Contains(filter, StringComparison.OrdinalIgnoreCase)
-                    || n.MapId.ToString(CultureInfo.InvariantCulture).Contains(filter, StringComparison.OrdinalIgnoreCase);
-
-                var matchingIds = nodes.Where(MatchesFilter).Select(n => n.MapId).ToHashSet();
-
-                // 1. Draw dashed connectors & slot cards for unlinked Exits on the open map
-                if (unlinkedExits.Length > 0 && positions.TryGetValue(openMapId, out var openWorldPos))
-                {
-                    var openScreen = ToScreen(openWorldPos);
-                    using var dash = SKPathEffect.CreateDash([6f, 4f], 0);
-                    using var dashLine = new SKPaint
-                    {
-                        Style = SKPaintStyle.Stroke,
-                        StrokeWidth = 1.4f,
-                        PathEffect = dash,
-                        IsAntialias = true,
-                    };
-                    using var slotFill = new SKPaint { Style = SKPaintStyle.Fill, Color = BgWell, IsAntialias = true };
-                    using var slotTitleFont = new SKFont(SKTypeface.Default, Math.Clamp(11.5f * zoom, 9f, 12.5f));
-                    using var slotSubFont = new SKFont(SKTypeface.Default, Math.Clamp(10f * zoom, 8f, 11f));
-                    using var txtPaint = new SKPaint { IsAntialias = true };
-
-                    foreach (var ex in unlinkedExits)
-                    {
-                        if (!slotPositions.TryGetValue(ex.Number, out var sw))
-                            continue;
-                        var sp = ToScreen(sw);
-                        bool sel = selectedSlot == ex.Number;
-                        bool hov = hoveredSlot == ex.Number;
-
-                        var p0 = ClipRayToBox(openScreen, sp, NodeW * 0.5f * zoom, NodeH * 0.5f * zoom);
-                        var p1 = ClipRayToBox(sp, openScreen, SlotW * 0.5f * zoom, SlotH * 0.5f * zoom);
-                        dashLine.Color = sel || hov ? AccentGold : BorderTrack;
-                        canvas.DrawLine(p0, p1, dashLine);
-
-                        float hw = SlotW * 0.5f * zoom, hh = SlotH * 0.5f * zoom;
-                        var rect = new SKRect(sp.X - hw, sp.Y - hh, sp.X + hw, sp.Y + hh);
-                        float r = 4f * zoom;
-                        canvas.DrawRoundRect(rect, r, r, slotFill);
-                        canvas.DrawRoundRect(rect, r, r, dashLine);
-
-                        if (zoom < 0.4f)
-                            continue;
-
-                        txtPaint.Color = ExitBlue;
-                        canvas.DrawCircle(rect.Left + 12f * zoom, sp.Y - 6f * zoom, 3.2f * zoom, txtPaint);
-
-                        txtPaint.Color = TextMain;
-                        canvas.DrawText($"Exit {ex.Number} ({ex.X}, {ex.Y})", rect.Left + 21f * zoom, sp.Y - 2f * zoom, slotTitleFont, txtPaint);
-
-                        txtPaint.Color = sel || hov ? AccentGold : TextDim;
-                        canvas.DrawText("Unlinked · click to set target", rect.Left + 10f * zoom, sp.Y + 12f * zoom, slotSubFont, txtPaint);
-                    }
-                }
-
-                // 2. Draw directed portal edges between maps
-                var pairGroups = edges.GroupBy(e => (Math.Min(e.SourceMapId, e.TargetMapId), Math.Max(e.SourceMapId, e.TargetMapId)))
-                    .ToDictionary(g => g.Key, g => g.ToList());
-
-                using var edgePaint = new SKPaint { Style = SKPaintStyle.Stroke, IsAntialias = true };
-                using var arrowFill = new SKPaint { Style = SKPaintStyle.Fill, IsAntialias = true };
-                using var pillFont = new SKFont(SKTypeface.Default, Math.Clamp(10.5f * MathF.Sqrt(zoom), 9f, 11.5f));
-                using var textPaint = new SKPaint { IsAntialias = true };
-
-                uint focusId = selectedNode ?? openMapId;
-
-                foreach (var e in edges)
-                {
-                    if (!positions.TryGetValue(e.SourceMapId, out var wa) || !positions.TryGetValue(e.TargetMapId, out var wb))
-                        continue;
-
-                    var key = (Math.Min(e.SourceMapId, e.TargetMapId), Math.Max(e.SourceMapId, e.TargetMapId));
-                    var siblings = pairGroups[key];
-                    int idx = siblings.IndexOf(e);
-
-                    var (s0, ctrl, s1) = EdgeCurveScreen(ToScreen(wa), ToScreen(wb), e.SourceMapId, e.TargetMapId, idx, siblings.Count, zoom);
-
-                    bool isSel = e == selectedEdge;
-                    bool isHov = e == hoveredEdge;
-                    bool isOutgoing = e.SourceMapId == focusId;
-                    bool isIncoming = e.TargetMapId == focusId;
-                    bool dimmed = !string.IsNullOrEmpty(filter)
-                        && !matchingIds.Contains(e.SourceMapId) && !matchingIds.Contains(e.TargetMapId);
-
-                    SKColor col = isSel || isHov ? SKColors.White
-                        : isOutgoing ? AccentGold
-                        : isIncoming ? ExitBlue
-                        : new SKColor(0x6E, 0x6E, 0x6E, dimmed ? (byte)55 : (byte)165);
-
-                    if (dimmed && !isSel && !isHov)
-                        col = col.WithAlpha(55);
-
-                    edgePaint.Color = col;
-                    edgePaint.StrokeWidth = isSel || isHov ? 2.6f : (isOutgoing || isIncoming) ? 2.0f : 1.35f;
-
-                    using var path = new SKPath();
-                    path.MoveTo(s0);
-                    path.QuadTo(ctrl, s1);
-                    canvas.DrawPath(path, edgePaint);
-
-                    // Arrowhead touching destination card edge
-                    float adx = s1.X - ctrl.X, ady = s1.Y - ctrl.Y;
-                    float alen = MathF.Max(1f, MathF.Sqrt(adx * adx + ady * ady));
-                    float aux = adx / alen, auy = ady / alen;
-                    float arrowSize = Math.Clamp(8f * MathF.Sqrt(zoom), 5.5f, 10f);
-                    using var arrow = new SKPath();
-                    arrow.MoveTo(s1);
-                    arrow.LineTo(s1.X - aux * arrowSize - auy * arrowSize * 0.52f, s1.Y - auy * arrowSize + aux * arrowSize * 0.52f);
-                    arrow.LineTo(s1.X - aux * arrowSize + auy * arrowSize * 0.52f, s1.Y - auy * arrowSize - aux * arrowSize * 0.52f);
-                    arrow.Close();
-                    arrowFill.Color = col;
-                    canvas.DrawPath(arrow, arrowFill);
-
-                    // Clean non-overlapping portal pill labels:
-                    // - Full coordinates on hovered/selected edge or small graphs (<= 8 edges)
-                    // - Compact 'Exit #' on outgoing spokes for dense hubs like Twin City (incoming shows full details on hover/inspector)
-                    bool denseHub = edges.Length > 8;
-                    bool showFullPill = !dimmed && (isSel || isHov || (!denseHub && (isOutgoing || isIncoming) && zoom >= 0.5f));
-                    bool showCompactPill = !showFullPill && !dimmed && isOutgoing && zoom >= 0.52f;
-                    if (showFullPill || showCompactPill)
-                    {
-                        float tPos = isOutgoing && siblings.Count > 1 ? 0.58f : 0.46f;
-                        var mid = EvalQuad(s0, ctrl, s1, tPos);
-                        string badge = showFullPill
-                            ? $"Exit {e.ExitNumber} → {e.TargetX}, {e.TargetY}"
-                            : $"Exit {e.ExitNumber}";
-                        float tw = pillFont.MeasureText(badge);
-                        var pill = new SKRect(mid.X - tw * 0.5f - 5.5f, mid.Y - 8.5f, mid.X + tw * 0.5f + 5.5f, mid.Y + 7.5f);
-                        using var pillBg = new SKPaint { Color = BgWell.WithAlpha(242), IsAntialias = true };
-                        using var pillBorder = new SKPaint { Style = SKPaintStyle.Stroke, Color = col.WithAlpha(160), StrokeWidth = 1f, IsAntialias = true };
-                        canvas.DrawRoundRect(pill, 3f, 3f, pillBg);
-                        canvas.DrawRoundRect(pill, 3f, 3f, pillBorder);
-                        textPaint.Color = isSel || isHov ? SKColors.White : col;
-                        canvas.DrawText(badge, mid.X - tw * 0.5f, mid.Y + 3.5f, pillFont, textPaint);
-                    }
-                }
-
-                // 3. Draw OpenDMap-styled map cards with MiniMap radar thumbnails
-                using var titleFont = new SKFont(SKTypeface.Default, Math.Clamp(12.5f * zoom, 9f, 13.5f));
-                using var subFont = new SKFont(SKTypeface.Default, Math.Clamp(10.5f * zoom, 8f, 11.5f));
-                using var tagFont = new SKFont(SKTypeface.Default, Math.Clamp(9.5f * zoom, 7.5f, 10f));
-                using var cardFill = new SKPaint { Style = SKPaintStyle.Fill, IsAntialias = true };
-                using var cardBorder = new SKPaint { Style = SKPaintStyle.Stroke, IsAntialias = true };
-
-                foreach (var n in nodes)
-                {
-                    if (!positions.TryGetValue(n.MapId, out var wp))
-                        continue;
-                    var sp = ToScreen(wp);
-                    float hw = NodeW * 0.5f * zoom, hh = NodeH * 0.5f * zoom;
-                    if (sp.X + hw < -10 || sp.Y + hh < -10 || sp.X - hw > bounds.Width + 10 || sp.Y - hh > bounds.Height + 10)
-                        continue;
-
-                    bool isOpen = n.MapId == openMapId;
-                    bool isSel = n.MapId == selectedNode;
-                    bool isHov = n.MapId == hoveredNode;
-                    bool dimmed = !string.IsNullOrEmpty(filter) && !matchingIds.Contains(n.MapId);
-
-                    var rect = new SKRect(sp.X - hw, sp.Y - hh, sp.X + hw, sp.Y + hh);
-                    float corner = 4f * zoom;
-
-                    cardFill.Color = (isSel || isHov ? BgRaised : BgPanel).WithAlpha(dimmed ? (byte)110 : (byte)250);
-                    canvas.DrawRoundRect(rect, corner, corner, cardFill);
-
-                    cardBorder.StrokeWidth = isOpen || isSel ? 2.0f : 1.0f;
-                    cardBorder.Color = isOpen ? AccentGold.WithAlpha(dimmed ? (byte)120 : (byte)255)
-                        : isSel ? new SKColor(0xE6, 0xE6, 0xE6)
-                        : isHov ? BorderTrack
-                        : !string.IsNullOrEmpty(filter) && matchingIds.Contains(n.MapId) ? AccentGold
-                        : BorderEdge.WithAlpha(dimmed ? (byte)80 : (byte)255);
-                    canvas.DrawRoundRect(rect, corner, corner, cardBorder);
-
-                    byte alpha = dimmed ? (byte)100 : (byte)255;
-
-                    // At wide world-overview zoom (< 0.48), render a bold centered map label across the whole card so every node stays readable!
-                    if (zoom < 0.48f)
-                    {
-                        using var overviewFont = new SKFont(SKTypeface.Default, Math.Clamp(22f * zoom, 8.5f, 11.5f));
-                        string compactTitle = FitText(n.Title, overviewFont, rect.Width - 8f);
-                        float cw = overviewFont.MeasureText(compactTitle);
-                        textPaint.Color = (isOpen ? AccentGold : TextMain).WithAlpha(alpha);
-                        canvas.DrawText(compactTitle, sp.X - cw * 0.5f, sp.Y + overviewFont.Size * 0.34f, overviewFont, textPaint);
-                        continue;
-                    }
-
-                    // Left 48x48 MiniMap radar thumbnail box
-                    float pad = 9f * zoom;
-                    float thumbSide = 48f * zoom;
-                    var thumbRect = SKRect.Create(rect.Left + pad, sp.Y - thumbSide * 0.5f, thumbSide, thumbSide);
-                    cardFill.Color = BgWell.WithAlpha(alpha);
-                    canvas.DrawRoundRect(thumbRect, 3f * zoom, 3f * zoom, cardFill);
-
-                    if (!miniMaps.TryDraw(canvas, n.MapId, thumbRect, 3f * zoom, alpha))
-                    {
-                        // Subtle isometric diamond glyph inside the well when no minimap radar exists
-                        using var glyphPaint = new SKPaint
-                        {
-                            Style = SKPaintStyle.Stroke,
-                            Color = BorderTrack.WithAlpha(alpha),
-                            StrokeWidth = Math.Max(1f, 1.2f * zoom),
-                            IsAntialias = true,
-                        };
-                        float mx = thumbRect.MidX, my = thumbRect.MidY, rw = 12f * zoom, rh = 7f * zoom;
-                        using var diamond = new SKPath();
-                        diamond.MoveTo(mx, my - rh);
-                        diamond.LineTo(mx + rw, my);
-                        diamond.LineTo(mx, my + rh);
-                        diamond.LineTo(mx - rw, my);
-                        diamond.Close();
-                        canvas.DrawPath(diamond, glyphPaint);
-                    }
-
-                    cardBorder.StrokeWidth = 1f;
-                    cardBorder.Color = new SKColor(0x14, 0x14, 0x14, alpha);
-                    canvas.DrawRoundRect(thumbRect, 3f * zoom, 3f * zoom, cardBorder);
-
-                    // Text block right of thumbnail
-                    float textX = thumbRect.Right + 9f * zoom;
-                    float maxTextW = rect.Right - textX - 8f * zoom;
-
-                    if (isOpen)
-                    {
-                        string tag = "OPEN";
-                        float tagW = tagFont.MeasureText(tag) + 8f * zoom;
-                        var tagRect = SKRect.Create(rect.Right - tagW - 7f * zoom, rect.Top + 7f * zoom, tagW, 14f * zoom);
-                        cardFill.Color = AccentGold.WithAlpha(alpha);
-                        canvas.DrawRoundRect(tagRect, 2.5f * zoom, 2.5f * zoom, cardFill);
-                        textPaint.Color = new SKColor(0x1A, 0x12, 0x06, alpha);
-                        canvas.DrawText(tag, tagRect.Left + 4f * zoom, tagRect.Bottom - 3.5f * zoom, tagFont, textPaint);
-                        maxTextW -= tagW + 4f * zoom;
-                    }
-
-                    string title = FitText(n.Title, titleFont, maxTextW);
-                    textPaint.Color = (isOpen ? SKColors.White : TextMain).WithAlpha(alpha);
-                    canvas.DrawText(title, textX, rect.Top + 21f * zoom, titleFont, textPaint);
-
-                    string sub1 = FitText(n.Subtitle, subFont, rect.Right - textX - 8f * zoom);
-                    textPaint.Color = TextDim.WithAlpha(alpha);
-                    canvas.DrawText(sub1, textX, rect.Top + 37f * zoom, subFont, textPaint);
-
-                    string counts = n.OutCount == 0 && n.InCount == 0
-                        ? "No linked portals"
-                        : $"{n.OutCount} out · {n.InCount} in";
-                    textPaint.Color = new SKColor(0xB5, 0xB5, 0xB5, alpha);
-                    canvas.DrawText(FitText(counts, subFont, rect.Right - textX - 8f * zoom), textX, rect.Top + 53f * zoom, subFont, textPaint);
-                }
-
-                canvas.Restore();
+                g.BeginFigure(c.Start, isFilled: false);
+                g.QuadraticBezierTo(c.Control, c.End);
+                g.EndFigure(isClosed: false);
             }
+            dc.DrawGeometry(null, new Pen(brush, Px(lit ? 2.6 : outgoing || incoming ? 2.0 : 1.35)), curve);
+            Vector along = c.End - c.Control, unit = along / Math.Max(1, along.Length), side = new Vector(-unit.Y, unit.X) * 0.52;
+            double size = Px(Math.Clamp(8 * Math.Sqrt(zoom), 5.5, 10));
+            Point back = c.End - unit * size;
+            dc.DrawGeometry(brush, null, Shape(true, c.End, back + side * size, back - side * size));
+            if (!dim)
+                DrawPill(dc, c, lit, outgoing, outgoing || incoming, colour);
+        }
 
-            private static string FitText(string text, SKFont font, float maxWidth)
+        /// <summary>The exit's number with its arrival cell when hovered, chosen or in a small graph; only the number on outgoing spokes of a busy hub.</summary>
+        private void DrawPill(DrawingContext dc, Curve c, bool lit, bool outgoing, bool touching, Color colour)
+        {
+            bool full = lit || (edges.Count <= 8 && touching && zoom >= 0.5);
+            if (!full && !(outgoing && zoom >= 0.52))
+                return;
+            Point mid = c.At(outgoing && c.Siblings > 1 ? 0.58 : 0.46);
+            var e = c.Link;
+            var text = Format(full ? $"Exit {e.ExitNumber} → {e.TargetX}, {e.TargetY}" : $"Exit {e.ExitNumber}", Px(Math.Clamp(10.5 * Math.Sqrt(zoom), 9, 11.5)),
+                new ImmutableSolidColorBrush(lit ? Colors.White : colour));
+            var pill = new Rect(mid.X - text.Width / 2 - Px(5.5), mid.Y - Px(8.5), text.Width + Px(11), Px(16));
+            dc.DrawRectangle(new ImmutableSolidColorBrush(Colours.Well.Color, 242 / 255.0), new Pen(new ImmutableSolidColorBrush(colour, 160 / 255.0), Px(1)), pill, Px(3), Px(3));
+            Write(dc, text, mid.X - text.Width / 2, mid.Y + Px(3.5));
+        }
+
+        /// <summary>A card; zoomed far out only its title, else the MiniMap (or a diamond), title, map number and file, and link counts.</summary>
+        private void DrawNode(DrawingContext dc, GraphNode n, bool dim)
+        {
+            Point c = at[n.MapId];
+            bool open = n.MapId == openId, chosen = n.MapId == SelectedMap, hover = hovered == new MapPick(n.MapId);
+            var rect = Card(c, NodeW, NodeH);
+            using var fade = dc.PushOpacity(dim ? 0.42 : 1);
+            dc.DrawRectangle(chosen || hover ? Colours.Raised : Colours.Panel, new Pen(BorderOf(open, chosen, hover, dim), Px(open || chosen ? 2 : 1)), rect, 4, 4);
+            if (zoom >= 0.48)
             {
-                if (maxWidth <= 12f || font.MeasureText(text) <= maxWidth)
-                    return text;
-                for (int len = text.Length - 1; len > 1; len--)
-                {
-                    string candidate = text[..len] + "…";
-                    if (font.MeasureText(candidate) <= maxWidth)
-                        return candidate;
-                }
-                return "…";
+                DrawDetails(dc, n, rect, open);
+                return;
             }
+            double size = Font(22, 8.5, 11.5);
+            var label = Format(n.Title, size, open ? Colours.Accent : Colours.Text, NodeW - 8);
+            Write(dc, label, c.X - label.Width / 2, c.Y + size * 0.34);
+        }
+
+        /// <summary>Gold for the open map and for search matches, light for the chosen one.</summary>
+        private IBrush BorderOf(bool open, bool chosen, bool hover, bool dim) =>
+            open ? Colours.Accent : chosen ? Colours.Focus : hover ? Colours.Track : filter.Length > 0 && !dim ? Colours.Accent : Colours.Edge;
+
+        private void DrawDetails(DrawingContext dc, GraphNode n, Rect rect, bool open)
+        {
+            var thumb = new Rect(rect.Left + 9, rect.Center.Y - 24, 48, 48);
+            dc.DrawRectangle(Colours.Well, null, thumb, 3, 3);
+            var pictures = miniMap(n.MapId);
+            using (dc.PushClip(new RoundedRect(thumb, 3)))
+            {
+                for (int i = 0; i < pictures.Length; i++)
+                    dc.DrawImage(pictures[i], pictures.Length == 4 ? new Rect(thumb.X + i % 2 * 24, thumb.Y + i / 2 * 24, 24, 24) : thumb);
+            }
+            var mid = thumb.Center;
+            if (pictures.Length == 0)
+                dc.DrawGeometry(null, new Pen(Colours.Track, Px(Math.Max(1, 1.2 * zoom))), Shape(true, mid + new Vector(0, -7), mid + new Vector(12, 0), mid + new Vector(0, 7), mid + new Vector(-12, 0)));
+            dc.DrawRectangle(null, new Pen(Colours.Line, Px(1)), thumb, 3, 3);
+
+            double x = thumb.Right + 9, width = rect.Right - x - 8, tagWidth = 0;
+            if (open)
+            {
+                var tag = Format("OPEN", Font(9.5, 7.5, 10), Colours.OnAccent);
+                tagWidth = tag.Width + 12;
+                var tagRect = new Rect(rect.Right - tagWidth - 3, rect.Top + 7, tag.Width + 8, 14);
+                dc.DrawRectangle(Colours.Accent, null, tagRect, 2.5, 2.5);
+                Write(dc, tag, tagRect.Left + 4, tagRect.Bottom - 3.5);
+            }
+            Write(dc, Format(n.Title, Font(12.5, 9, 13.5), open ? Colours.White : Colours.Text, width - tagWidth), x, rect.Top + 21);
+            Write(dc, Format(n.Subtitle, Font(10.5, 8, 11.5), Colours.TextDim, width), x, rect.Top + 37);
+            Write(dc, Format(n.OutCount + n.InCount == 0 ? "No linked portals" : $"{n.OutCount} out · {n.InCount} in", Font(10.5, 8, 11.5), Colours.TextSoft, width), x, rect.Top + 53);
         }
     }
 }
