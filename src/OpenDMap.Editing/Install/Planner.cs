@@ -21,6 +21,9 @@ public static partial class Planner
     internal const string Looks = "Sizes and colours of the map's pictures";
     internal const string OnlySizes = "The client's file is about other pictures. "
         + "This one has the sizes of the pictures on this map, and no colours";
+    private const string OtherForm = "The same map in its other form";
+
+    private readonly record struct PresentMap(string Path, byte[]? File, byte[]? Map);
 
     /// <param name="progress">From 0 to 1, while the ground of a painted map is made.</param>
     public static FilePlan ForInstall(MapProject project, MapState state, GameClient client, ClientFacts facts,
@@ -33,76 +36,124 @@ public static partial class Planner
         var plan = new PlanDraft(source, client);
         if (plan.Blockers.Count > 0)
             return plan.Done();
+
         bool isNew = info.Kind != ProjectKind.Change;
+        if (ResolveTarget(plan, client, info, isNew) is not var (mapPath, listed, forms))
+            return plan.Done();
+
+        var present = AddMaps(plan, client, mapPath, forms);
+        var (looksPath, presentLooks, looks) = AddExtras(plan, client, state, mapPath, present.Map);
+        if (!CheckOwnership(plan, client, source, history, isNew, listed, present, looksPath, presentLooks, looks, forms[0]))
+            return plan.Done();
+        if (plan.Blockers.Count > 0)
+            return plan.Done();
+        if (plan.Files.All(f => f.There))
+            return plan.Block(AlreadyThere);
+
+        AddWarnings(plan, client, state.Version > facts.NewestVersion ? state.Version : null, isNew);
+        return plan.Done(client.Maps.Where(m => m.Id != info.Number && SameMap(m.File, mapPath)).Select(m => m.Id));
+    }
+
+    private static (string MapPath, bool Listed, string[] Forms)? ResolveTarget(PlanDraft plan, GameClient client, ProjectInfo info, bool isNew)
+    {
         var numbered = client.Maps.FirstOrDefault(m => m.Id == info.Number);
         bool listed = isNew && numbered is not null && SameMap(numbered.File, info.File);
         if (isNew && numbered is not null && !listed)
-            return plan.Block($"The number {info.Number} already belongs to {Path.GetFileName(numbered.File)} in this client. "
+        {
+            plan.Block($"The number {info.Number} already belongs to {Path.GetFileName(numbered.File)} in this client. "
                 + "Make a copy under a new number instead.");
+            return null;
+        }
         if (!isNew && client.FindMap(info.File) is null)
-            return plan.Block(Gone);
-
+        {
+            plan.Block(Gone);
+            return null;
+        }
         string mapPath = listed ? numbered!.File : info.File;
-        string[] forms = Forms(client, mapPath, isNew && !listed);
-        var present = AddMaps(plan, client, mapPath, forms);
+        return (mapPath, listed, Forms(client, mapPath, isNew && !listed));
+    }
+
+    private static (string LooksPath, byte[]? PresentLooks, byte[]? Looks) AddExtras(
+        PlanDraft plan, GameClient client, MapState state, string mapPath, byte[]? presentMap)
+    {
         string looksPath = plan.Spelled(Path.ChangeExtension(mapPath, ".OtherData"));
         byte[]? presentLooks = client.Read(looksPath);
-        var (looks, whyLooks) = plan.LooksOver(presentLooks, present.Map);
+        var (looks, whyLooks) = plan.LooksOver(presentLooks, presentMap);
         if (looks is not null && !Same(looks, presentLooks))
             plan.Files.Add(new(looksPath, FileRole.OtherData, plan.Loose(looksPath), looks, whyLooks));
         foreach (var (name, data) in state.Files)
             if (!Same(client.Read(name), data))
                 plan.Files.Add(new(plan.Spelled(name), FileRole.Ground, plan.Loose(name), data, "The map's own ground"));
         plan.AddOwn(intoClient: true);
-
-        bool Ours(string path, byte[] data) => Wrote(history, info.Id, path, data);
-        bool Foreign(string path, byte[]? data) => data is not null && !Ours(path, data);
-        bool ours = present.File is null || Ours(present.Path, present.File) || !isNew && Same(present.Map, source.OriginalMap);
-        bool looksOurs = Same(presentLooks, looks) || !isNew && Same(presentLooks, source.Original?.OtherData(null))
-            || !Foreign(looksPath, presentLooks);
-        string? otherGround = state.Files.Where(f => !Same(client.Read(f.Key), f.Value) && Foreign(f.Key, client.Read(f.Key)))
-            .Select(f => f.Key).FirstOrDefault();
-        if (isNew && !listed)
-        {
-            // also with the same content: nothing says that it is this project's file
-            if (!ours || !looksOurs)
-                return plan.Block($"This client already has another map with the name {info.Name}. "
-                    + "Make a copy under a new number and another name instead.");
-            if (otherGround is not null)
-                return plan.Block($"This client already has another ground with the name {otherGround}. "
-                    + "Make a copy under a new number and another name instead.");
-            plan.AddRow(new(info.Number ?? throw new ArgumentException("A new map needs a number."), forms[0], info.PieceSize));
-        }
-        else if (!ours && !plan.IsMap(present.Map) || !looksOurs || otherGround is not null)
-            plan.Ticks.Add(NotOurs);
-
-        if (plan.Blockers.Count > 0)
-            return plan.Done();
-        if (plan.Files.All(f => f.There))
-            return plan.Block(AlreadyThere);
-        AddWarnings(plan, client, state.Version > facts.NewestVersion ? state.Version : null, isNew);
-        return plan.Done(client.Maps.Where(m => m.Id != info.Number && SameMap(m.File, mapPath)).Select(m => m.Id));
+        return (looksPath, presentLooks, looks);
     }
 
-    private const string OtherForm = "The same map in its other form";
+    private static bool CheckOwnership(PlanDraft plan, GameClient client, PlanSource source, IReadOnlyList<InstallRecord> history,
+        bool isNew, bool listed, PresentMap present, string looksPath, byte[]? presentLooks, byte[]? looks, string firstForm)
+    {
+        var (info, state) = (source.Info, source.State);
+        bool Foreign(string path, byte[]? data) => data is not null && !Wrote(history, info.Id, path, data);
+        bool ours = MapIsOurs(history, info.Id, isNew, present, source.OriginalMap);
+        bool looksOurs = LooksIsOurs(isNew, presentLooks, looks, source.Original?.OtherData(null)) || !Foreign(looksPath, presentLooks);
+        string? otherGround = state.Files.Keys.FirstOrDefault(k => client.Read(k) is var existing && !Same(existing, state.Files[k]) && Foreign(k, existing));
+
+        if (!isNew || listed)
+            return WarnIfForeign(plan, !ours && !plan.IsMap(present.Map) || !looksOurs || otherGround is not null);
+        return AddNewMapRow(plan, info, firstForm, ours && looksOurs, otherGround);
+    }
+
+    private static bool WarnIfForeign(PlanDraft plan, bool foreign)
+    {
+        if (foreign)
+            plan.Ticks.Add(NotOurs);
+        return true;
+    }
+
+    private static bool MapIsOurs(IReadOnlyList<InstallRecord> history, Guid id, bool isNew, PresentMap present, byte[]? originalMap) =>
+        present.File is null || Wrote(history, id, present.Path, present.File) || !isNew && Same(present.Map, originalMap);
+
+    private static bool LooksIsOurs(bool isNew, byte[]? presentLooks, byte[]? looks, byte[]? originalLooks) =>
+        Same(presentLooks, looks) || !isNew && Same(presentLooks, originalLooks);
+
+    private static bool AddNewMapRow(PlanDraft plan, ProjectInfo info, string firstForm, bool mapAndLooksOurs, string? otherGround)
+    {
+        // Also with the same content: nothing says that it is this project's file
+        string? clash = !mapAndLooksOurs ? $"map with the name {info.Name}"
+            : otherGround is not null ? $"ground with the name {otherGround}" : null;
+        if (clash is not null)
+        {
+            plan.Block($"This client already has another {clash}. Make a copy under a new number and another name instead.");
+            return false;
+        }
+        plan.AddRow(new(info.Number ?? throw new ArgumentException("A new map needs a number."), firstForm, info.PieceSize));
+        return true;
+    }
 
     /// <summary>Adds the map in every form that lies there, or as one new file. Gives what the client reads now.</summary>
-    private static (string Path, byte[]? File, byte[]? Map) AddMaps(PlanDraft plan, GameClient client, string mapPath, string[] forms)
+    private static PresentMap AddMaps(PlanDraft plan, GameClient client, string mapPath, string[] forms)
     {
         string? found = client.FindMap(mapPath);
         string presentPath = found ?? mapPath;
-        byte[]? present = found is null ? null : client.Read(found), presentMap = present is null ? null : Unpacked(present);
+        byte[]? present = found is null ? null : client.Read(found);
+        var presentMap = new PresentMap(presentPath, present, present is null ? null : Unpacked(present));
         foreach (string path in forms)
+            AddMapForm(plan, path, presentMap, forms.Length > 1);
+        return presentMap;
+    }
+
+    private static void AddMapForm(PlanDraft plan, string path, PresentMap present, bool multiForm)
+    {
+        byte[]? old = plan.Loose(path), oldMap = old is null ? null : Unpacked(old);
+        bool sameAsPresent = SamePath(path, present.Path);
+        if (!plan.IsMap(oldMap ?? (old is null ? present.Map : null)))
         {
-            byte[]? old = plan.Loose(path), oldMap = old is null ? null : Unpacked(old);
-            if (!plan.IsMap(oldMap ?? (old is null ? presentMap : null)))
-                plan.AddMap(path, old, old is null ? present is null ? "The map"
-                    : "The client has this map in a package; a file in the folder wins over it"
-                    : forms.Length > 1 && !SamePath(path, presentPath) ? OtherForm : "The map");
-            if (old is not null && !SamePath(path, presentPath) && !Same(oldMap, presentMap))
-                plan.Notes.Add($"{path} was already different from {presentPath}. Both become this map.");
+            string why = old is null
+                ? present.File is null ? "The map" : "The client has this map in a package; a file in the folder wins over it"
+                : multiForm && !sameAsPresent ? OtherForm : "The map";
+            plan.AddMap(path, old, why);
         }
-        return (presentPath, present, presentMap);
+        if (old is not null && !sameAsPresent && !Same(oldMap, present.Map))
+            plan.Notes.Add($"{path} was already different from {present.Path}. Both become this map.");
     }
 
     /// <param name="unknown">The map's version, if no map of the client has it.</param>

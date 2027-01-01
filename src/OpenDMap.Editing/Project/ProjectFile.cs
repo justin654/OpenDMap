@@ -14,12 +14,11 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
 {
     private const int Format = 3, MaxEntries = 200_000; // 1 had no paint and nothing imported, 2 no water
     private const long MaxEntry = 256L << 20, MaxTotal = 1L << 30;
-    private const string PaintFolder = "paint/", WaterFolder = "water/", FloodedPath = "water/cells.bin";
-    private const string Tiles = "tiles.bin"; // in both folders; only MaxTotal limits it
+    private const string PaintFolder = "paint/", WaterFolder = "water/", FloodedPath = "water/cells.bin", Tiles = "tiles.bin";
     internal static readonly JsonSerializerOptions Options = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true, RespectNullableAnnotations = true,
-            RespectRequiredConstructorParameters = true,
+        RespectRequiredConstructorParameters = true,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false) },
     };
 
@@ -51,7 +50,35 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
     /// <summary>Throws <see cref="GameFileException"/> if it would be too large to be opened again.</summary>
     public ArraySegment<byte> Pack()
     {
+        var entries = BuildEntries();
+        long total = entries.Sum(e => (long)e.Data.Length);
+        if (total > MaxTotal || entries.Count > MaxEntries || entries.Any(e => e.Data.Length > Most(e.Path)))
+            throw TooLarge(total);
+        // Enough from the start: growing would take three times as much for a moment.
+        var result = new MemoryStream((int)total + 300 * entries.Count);
+        using (var zip = new ZipArchive(result, ZipArchiveMode.Create, leaveOpen: true))
+            foreach (var (path, bytes) in entries)
+            {
+                bool stored = path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) || IsTiles(path);
+                using var entry = zip.CreateEntry(path, stored ? CompressionLevel.NoCompression : CompressionLevel.Optimal).Open();
+                entry.Write(bytes);
+            }
+        return result.Length <= MaxTotal && result.TryGetBuffer(out var all) ? all : throw TooLarge(total);
+    }
+
+    private List<(string Path, byte[] Data)> BuildEntries()
+    {
         var entries = new List<(string Path, byte[] Data)>();
+        void Add(string path, byte[]? data) { if (data is not null) entries.Add((path, data)); }
+        void AddPaint(string folder, GroundPaint? paint)
+        {
+            if (paint is null) return;
+            var file = PaintFile.Of(paint);
+            Add(folder + "paint.json", file.Head);
+            Add(folder + Tiles, file.Tiles);
+            Add(folder + "corners.bin", file.Corners);
+        }
+
         Add("project.json", JsonSerializer.SerializeToUtf8Bytes(new Head
         {
             Format = Paint?.Water is null ? 2 : Format,
@@ -73,41 +100,11 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             Add("files/" + path, data);
         foreach (var (path, data) in UnknownEntries)
             Add(path, data);
-
-        long total = entries.Sum(e => (long)e.Data.Length);
-        if (total > MaxTotal || entries.Count > MaxEntries || entries.Any(e => e.Data.Length > Most(e.Path)))
-            throw TooLarge();
-        // enough from the start: growing would take three times as much for a moment
-        var result = new MemoryStream((int)total + 300 * entries.Count);
-        using (var zip = new ZipArchive(result, ZipArchiveMode.Create, leaveOpen: true))
-            foreach (var (path, bytes) in entries)
-            {
-                // these are packed already
-                bool stored = path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase) || IsTiles(path);
-                using var entry = zip.CreateEntry(path, stored ? CompressionLevel.NoCompression : CompressionLevel.Optimal).Open();
-                entry.Write(bytes);
-            }
-        return result.Length <= MaxTotal && result.TryGetBuffer(out var all) ? all : throw TooLarge();
-
-        void Add(string path, byte[]? data)
-        {
-            if (data is not null)
-                entries.Add((path, data));
-        }
-        void AddPaint(string folder, GroundPaint? paint)
-        {
-            if (paint is null)
-                return;
-            var file = PaintFile.Of(paint);
-            Add(folder + "paint.json", file.Head);
-            Add(folder + Tiles, file.Tiles);
-            Add(folder + "corners.bin", file.Corners);
-        }
-        GameFileException TooLarge() => new($"The project is too large: {total >> 20} MB of pictures.");
+        return entries;
     }
 
+    private static GameFileException TooLarge(long total) => new($"The project is too large: {total >> 20} MB of pictures.");
     private static long Most(string path) => IsTiles(path) ? MaxTotal : MaxEntry;
-
     private static bool IsTiles(string path) => path.Equals(PaintFolder + Tiles, StringComparison.OrdinalIgnoreCase)
         || path.Equals(WaterFolder + Tiles, StringComparison.OrdinalIgnoreCase);
 
@@ -115,87 +112,112 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
     public static ProjectFile Unpack(ArraySegment<byte> data, string name, CancellationToken stop = default)
     {
         GameFileException Wrong(string what) => new($"{name} can't be opened: {what}.");
+        GameFileException Damaged() => Wrong("the file is damaged");
         try
         {
             using var zip = new ZipArchive(new MemoryStream(data.Array!, data.Offset, data.Count), ZipArchiveMode.Read);
             if (zip.Entries.Count > MaxEntries)
                 throw Wrong("it holds too many files");
             long total = 0;
-
             var first = zip.GetEntry("project.json") ?? throw Wrong("it is not an OpenDMap project");
             var (info, head) = HeadIn(Read(first, ref total, Wrong, stop), Wrong);
-
-            var entries = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in zip.Entries)
-            {
-                if (entry == first || entry.FullName.EndsWith('/') && entry.Length == 0) // a folder; other programs add those
-                    continue;
-                if (!IsInside(entry.FullName))
-                    throw Wrong($"it holds a file with the forbidden name \"{entry.FullName}\"");
-                if (entry.FullName.Equals(first.FullName, StringComparison.OrdinalIgnoreCase)
-                    || !entries.TryAdd(entry.FullName, Read(entry, ref total, Wrong, stop)))
-                    throw Wrong($"it holds {entry.FullName} twice");
-            }
+            var entries = ReadEntries(zip, first, ref total, Wrong, stop);
             byte[]? Take(string path) => entries.Remove(path, out byte[]? bytes) ? bytes : null;
+
             byte[] map = Take("map.dmap") ?? throw Wrong("it holds no map");
             byte[]? otherData = Take("map.otherdata"), original = Take("original.dmap"), originalOther = Take("original.otherdata");
             if (info.Kind == ProjectKind.New ? (original ?? originalOther) is not null : original is null)
                 throw Wrong(info.Kind == ProjectKind.New ? "a new map can't have an original" : "the map it started from is missing");
-            var files = ImmutableDictionary.CreateBuilder<string, byte[]>();
-            foreach (string path in entries.Keys.Where(p => p.StartsWith("files/", StringComparison.OrdinalIgnoreCase)).ToList())
-                files.Add(IsGround(path[6..], info) || OwnFiles.IsOurs(path[6..]) ? path[6..]
-                    : throw Wrong($"it brings {path[6..]}, which doesn't belong to its map"), Take(path)!);
-            GroundPaint? paint = TakePaint(PaintFolder, isWater: false), water = TakePaint(WaterFolder, isWater: true);
-            byte[]? flooded = Take(FloodedPath);
-            byte[]? spawnsJson = Take("server.json");
-            ImmutableArray<ServerSpawn> spawns = [];
-            if (spawnsJson is not null)
-            {
-                var rawSpawns = JsonSerializer.Deserialize<ServerSpawn?[]>(spawnsJson, ServerExporter.JsonOpts) ?? [];
-                if (rawSpawns.Length > 50_000)
-                    throw Damaged();
-                spawns = [.. rawSpawns.OfType<ServerSpawn>().Select(s => s.Sanitize())];
-            }
-            if (water is null ? flooded is not null : water.Under != paint?.Under)
+
+            var files = TakeFiles(entries, info, Wrong);
+            var paint = CombinePaint(TakePaint(Take, PaintFolder, false, stop, Damaged),
+                TakePaint(Take, WaterFolder, true, stop, Damaged), Take(FloodedPath), info, Damaged);
+            var spawns = ReadSpawns(Take("server.json"), Damaged);
+            if (head.Own?.All(IsPossible) == false)
                 throw Damaged();
-            if (water is not null)
-                paint = paint! with { Water = water };
-            if (paint is { Under: { Blended: false, PieceSize: var size } } && size != info.PieceSize || head.Own?.All(IsPossible) == false)
-                throw Damaged();
-            return new(info, map, otherData, original, originalOther, files.ToImmutable())
+
+            return new(info, map, otherData, original, originalOther, files)
             {
-                Paint = paint, Flooded = flooded, Own = [.. head.Own ?? []], Spawns = spawns,
+                Paint = paint.Paint, Flooded = paint.Flooded, Own = [.. head.Own ?? []], Spawns = spawns,
                 AmbientLight = ParseAmbientHex(head.AmbientLight),
                 UnknownEntries = entries.ToImmutableDictionary(), UnknownFields = head.Unknown,
             };
-
-            GroundPaint? TakePaint(string folder, bool isWater)
-            {
-                byte[]? start = Take(folder + "paint.json"), tiles = Take(folder + Tiles), corners = Take(folder + "corners.bin");
-                if (start is not null && tiles is not null)
-                    return new PaintFile(start, tiles, corners).Read(stop, isWater);
-                return (start ?? tiles ?? corners) is null ? null : throw Damaged();
-            }
         }
         catch (Exception e) when (e is InvalidDataException or IOException or NotSupportedException or JsonException or ArgumentException
             or OverflowException)
         {
             throw Damaged();
         }
+    }
 
-        GameFileException Damaged() => Wrong("the file is damaged");
+    private static Dictionary<string, byte[]> ReadEntries(ZipArchive zip, ZipArchiveEntry first, ref long total,
+        Func<string, GameFileException> wrong, CancellationToken stop)
+    {
+        var entries = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in zip.Entries)
+        {
+            if (entry == first || entry.FullName.EndsWith('/') && entry.Length == 0)
+                continue;
+            if (!IsInside(entry.FullName))
+                throw wrong($"it holds a file with the forbidden name \"{entry.FullName}\"");
+            if (entry.FullName.Equals(first.FullName, StringComparison.OrdinalIgnoreCase)
+                || !entries.TryAdd(entry.FullName, Read(entry, ref total, wrong, stop)))
+                throw wrong($"it holds {entry.FullName} twice");
+        }
+        return entries;
+    }
+
+    private static ImmutableDictionary<string, byte[]> TakeFiles(Dictionary<string, byte[]> entries, ProjectInfo info,
+        Func<string, GameFileException> wrong)
+    {
+        var files = ImmutableDictionary.CreateBuilder<string, byte[]>();
+        foreach (string path in entries.Keys.Where(p => p.StartsWith("files/", StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            entries.Remove(path, out byte[]? bytes);
+            files.Add(IsGround(path[6..], info) || OwnFiles.IsOurs(path[6..]) ? path[6..]
+                : throw wrong($"it brings {path[6..]}, which doesn't belong to its map"), bytes!);
+        }
+        return files.ToImmutable();
+    }
+
+    private static GroundPaint? TakePaint(Func<string, byte[]?> take, string folder, bool isWater,
+        CancellationToken stop, Func<GameFileException> damaged)
+    {
+        byte[]? start = take(folder + "paint.json"), tiles = take(folder + Tiles), corners = take(folder + "corners.bin");
+        if (start is not null && tiles is not null)
+            return new PaintFile(start, tiles, corners).Read(stop, isWater);
+        return (start ?? tiles ?? corners) is null ? null : throw damaged();
+    }
+
+    private static (GroundPaint? Paint, byte[]? Flooded) CombinePaint(GroundPaint? paint, GroundPaint? water,
+        byte[]? flooded, ProjectInfo info, Func<GameFileException> damaged)
+    {
+        if (water is null ? flooded is not null : water.Under != paint?.Under)
+            throw damaged();
+        if (water is not null)
+            paint = paint! with { Water = water };
+        if (paint is { Under: { Blended: false, PieceSize: var size } } && size != info.PieceSize)
+            throw damaged();
+        return (paint, flooded);
+    }
+
+    private static ImmutableArray<ServerSpawn> ReadSpawns(byte[]? json, Func<GameFileException> damaged)
+    {
+        if (json is null)
+            return [];
+        var raw = JsonSerializer.Deserialize<ServerSpawn?[]>(json, ServerExporter.JsonOpts) ?? [];
+        return raw.Length <= 50_000 ? [.. raw.OfType<ServerSpawn>().Select(s => s.Sanitize())] : throw damaged();
     }
 
     private static byte[] Read(ZipArchiveEntry entry, ref long total, Func<string, GameFileException> wrong, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        // .NET never unpacks more than the length that an entry claims
         if (entry.Length < 0 || entry.Length > Most(entry.FullName) || (total += entry.Length) > MaxTotal)
             throw wrong("it is too large");
         byte[] bytes = new byte[entry.Length];
         using var stream = entry.Open();
         stream.ReadExactly(bytes);
-        return Crc(bytes) == entry.Crc32 ? bytes : throw wrong($"{entry.FullName} in it is damaged"); // .NET 10 doesn't check it
+        return Crc(bytes) == entry.Crc32 ? bytes : throw wrong($"{entry.FullName} in it is damaged");
     }
 
     private static (ProjectInfo Info, Head Head) HeadIn(byte[] json, Func<string, GameFileException> wrong)
@@ -215,9 +237,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             _ => throw wrong($"it is of an unknown kind, \"{head.Kind}\""),
         };
         var info = new ProjectInfo(head.Id, kind, head.Name, head.File, head.Number, head.PieceSize);
-        if (Problem(info) is { } problem)
-            throw wrong(problem);
-        return (info, head);
+        return Problem(info) is { } problem ? throw wrong(problem) : (info, head);
     }
 
     private static bool IsPossible(OwnThing thing)
@@ -234,9 +254,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
     public static string GroundPath(string name) => $"map/puzzle/{name}.pul";
     public static bool IsGround(string path, ProjectInfo info) => GameText.PathKey(path) == GameText.PathKey(GroundPath(info.Name));
 
-    /// <summary>
-    /// Asked when a project is made as well as when one is opened, so that nothing can be saved that can't be opened again.
-    /// </summary>
+    /// <summary>Asked when a project is made as well as when one is opened, so that nothing can be saved that can't be opened again.</summary>
     public static string? Problem(ProjectInfo info) =>
         !IsFileName(info.Name) || GameText.PathKey(info.File) is var file && file != GameText.PathKey($"map/map/{info.Name}.dmap")
             && file != GameText.PathKey($"map/map/{info.Name}.7z")
@@ -244,7 +262,6 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
         : info.PieceSize is not (128 or 256) ? $"its ground can't have pieces of {info.PieceSize} pixels"
         : info.Kind != ProjectKind.Change && info.Number is null ? "its map has no number" : null;
 
-    /// <summary>One plain file name that means the same on every system.</summary>
     private static bool IsFileName(string name) => name.Length is > 0 and <= 100 && name == name.Trim(' ', '.')
         && !name.Any(c => char.IsControl(c) || @"/\:*?""<>|".Contains(c)) && !IsDevice(name);
 
@@ -252,7 +269,6 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
     public static bool IsDevice(string name) => name.Split('.')[0].TrimEnd().ToLowerInvariant() is "con" or "prn" or "aux" or "nul"
         or ['c', 'o', 'm', >= '0' and <= '9'] or ['l', 'p', 't', >= '0' and <= '9'];
 
-    /// <summary>A relative path that can't lead out of its folder.</summary>
     private static bool IsInside(string path) => path.Length > 0 && path.IndexOfAny([':', '\\', '\0']) < 0
         && path.Split('/').All(part => part is not ("" or "." or ".."));
 
@@ -275,11 +291,10 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
         if (string.IsNullOrWhiteSpace(hex))
             return 0xFFFFFFFFu;
         string clean = hex.Trim().TrimStart('#');
-        if (clean.Length == 6 && uint.TryParse(clean, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out uint rgb))
-            return 0xFF000000u | rgb;
-        if (clean.Length == 8 && uint.TryParse(clean, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out uint argb))
-            return 0xFF000000u | (argb & 0xFFFFFFu);
-        return 0xFFFFFFFFu;
+        return clean.Length is 6 or 8 && uint.TryParse(clean, System.Globalization.NumberStyles.HexNumber,
+            System.Globalization.CultureInfo.InvariantCulture, out uint value)
+            ? 0xFF000000u | (value & 0xFFFFFFu)
+            : 0xFFFFFFFFu;
     }
 
     public static ProjectInfo? TryInfo(string path)
@@ -293,7 +308,8 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             long total = 0;
             return HeadIn(Read(entry, ref total, what => new(what), default), what => new(what)).Info;
         }
-        catch
+        catch (Exception e) when (FileProblems.Is(e) || e is InvalidDataException or NotSupportedException or JsonException
+            or ArgumentException or OverflowException or GameFileException)
         {
             return null;
         }
