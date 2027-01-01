@@ -1,69 +1,40 @@
-using System.Buffers;
+using System.ComponentModel;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using OpenDMap.Formats;
 
 namespace OpenDMap.App;
 
-/// <summary>One content item returned by an MCP tool call (text or base64-encoded PNG image).</summary>
-internal sealed record McpContentBlock(
-    [property: JsonPropertyName("type")] string Type,
-    [property: JsonPropertyName("text"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Text = null,
-    [property: JsonPropertyName("data"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Data = null,
-    [property: JsonPropertyName("mimeType"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MimeType = null)
-{
-    public static McpContentBlock OfText(string text) => new("text", Text: text);
-    public static McpContentBlock OfPng(ReadOnlySpan<byte> pngBytes) =>
-        new("image", Data: Convert.ToBase64String(pngBytes), MimeType: "image/png");
-}
+/// <summary>One content item returned by an MCP tool call: text, or a base64-encoded PNG image.</summary>
+internal sealed record McpContentBlock(string Type, string? Text = null, string? Data = null, string? MimeType = null);
 
 /// <summary>Result of executing an MCP tool.</summary>
-internal sealed record McpToolResult(
-    [property: JsonPropertyName("content")] IReadOnlyList<McpContentBlock> Content,
-    [property: JsonPropertyName("isError")] bool IsError = false)
+internal sealed record McpToolResult(IReadOnlyList<McpContentBlock> Content, bool IsError = false)
 {
-    public static McpToolResult Fail(string message) => new([McpContentBlock.OfText(message)], IsError: true);
-    public static McpToolResult Text(string text) => new([McpContentBlock.OfText(text)]);
+    public static McpToolResult Fail(string message) => new([new("text", message)], IsError: true);
 
-    public static McpToolResult Json(object payload, byte[]? png = null)
-    {
-        string json = JsonSerializer.Serialize(payload, McpProtocol.CompactJson);
-        return png is { Length: > 0 }
-            ? new([McpContentBlock.OfText(json), McpContentBlock.OfPng(png)])
-            : new([McpContentBlock.OfText(json)]);
-    }
+    public static McpToolResult Json(object payload, byte[]? png = null) =>
+        new([new("text", JsonSerializer.Serialize(payload, McpProtocol.CompactJson)),
+            .. png is null ? [] : new[] { new McpContentBlock("image", Data: Convert.ToBase64String(png), MimeType: "image/png") }]);
 }
 
-/// <summary>Metadata and schema for an exposed MCP tool.</summary>
-internal sealed record McpToolDefinition(
-    string Name,
-    string Description,
-    JsonObject InputSchema,
-    bool IsWriteTool = false,
-    bool RequiresExport = false);
-
-internal interface IMcpExecutor
-{
-    IReadOnlyList<McpToolDefinition> Tools { get; }
-    Task<McpToolResult> CallToolAsync(string name, JsonObject arguments, CancellationToken stop);
-}
+internal delegate Task<McpToolResult> McpCall(string name, JsonObject arguments, CancellationToken stop);
 
 /// <summary>
-/// Implements the Model Context Protocol (MCP) JSON-RPC 2.0 server transport over arbitrary streams (stdio or tests).
-/// Automatically supports both newline-delimited JSON (MCP 2024-11-05 / 2025-03-26 stdio spec) and Content-Length framing.
+/// The Model Context Protocol (MCP) JSON-RPC 2.0 server over a pair of streams (stdio or tests). Reads both newline-delimited
+/// JSON (the MCP stdio framing) and Content-Length framing, and answers in the framing of each request.
 /// </summary>
 internal static class McpProtocol
 {
     public const int MaxMessageBytes = 16 * 1024 * 1024;
-    public const string DefaultProtocolVersion = "2024-11-05";
+    private const string DefaultProtocolVersion = "2024-11-05";
 
     public static readonly JsonSerializerOptions CompactJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        WriteIndented = false,
     };
 
     private const string ServerInstructions =
@@ -73,280 +44,204 @@ internal static class McpProtocol
         "Use search_library / search_textures before placing assets, build_autotile for seamless walls/fences/rooms, scatter_foliage for natural groves, " +
         "and render_preview to visually inspect the map canvas as a PNG image.";
 
-    public static async Task ServeAsync(Stream input, Stream output, IMcpExecutor executor, CancellationToken stop)
+    public static async Task ServeAsync(Stream input, Stream output, McpCall call, CancellationToken stop)
     {
-        using var writeLock = new SemaphoreSlim(1, 1);
-        bool useContentLength = false;
-
-        while (!stop.IsCancellationRequested)
+        while (!stop.IsCancellationRequested && await ReadMessageAsync(input, stop) is ({ } bytes, var contentLength))
         {
-            var read = await ReadMessageAsync(input, stop);
-            if (read is not var (rawBytes, wasContentLength))
-                break;
-
-            useContentLength = wasContentLength;
-            JsonNode? root;
-            try
-            {
-                root = JsonNode.Parse(rawBytes);
-            }
-            catch (JsonException ex)
-            {
-                await WriteMessageAsync(output, MakeError(null, -32700, $"Invalid JSON: {ex.Message}"), useContentLength, writeLock, stop);
-                continue;
-            }
-
-            if (root is JsonObject single)
-            {
-                var reply = await HandleSingleAsync(single, executor, stop);
-                if (reply is not null)
-                    await WriteMessageAsync(output, reply, useContentLength, writeLock, stop);
-            }
-            else if (root is JsonArray batch)
-            {
-                var replies = new JsonArray();
-                foreach (var item in batch)
-                {
-                    if (item is not JsonObject obj)
-                    {
-                        replies.Add(MakeError(null, -32600, "Invalid Request"));
-                        continue;
-                    }
-                    if (await HandleSingleAsync(obj, executor, stop) is { } r)
-                        replies.Add(r);
-                }
-                if (replies.Count > 0)
-                    await WriteMessageAsync(output, replies, useContentLength, writeLock, stop);
-            }
-            else
-            {
-                await WriteMessageAsync(output, MakeError(null, -32600, "Expected JSON object"), useContentLength, writeLock, stop);
-            }
+            if (await ReplyAsync(bytes, call, stop) is { } reply)
+                await WriteMessageAsync(output, reply, contentLength, stop);
         }
     }
 
-    private static async Task<JsonObject?> HandleSingleAsync(JsonObject req, IMcpExecutor executor, CancellationToken stop)
+    private static async Task<JsonNode?> ReplyAsync(byte[] bytes, McpCall call, CancellationToken stop)
     {
-        bool hasId = req.TryGetPropertyValue("id", out JsonNode? idNode);
-        string? method = req["method"]?.GetValue<string>();
-        if (string.IsNullOrWhiteSpace(method))
-            return hasId ? MakeError(idNode, -32600, "Missing method") : null;
+        JsonNode? root;
+        try
+        {
+            root = JsonNode.Parse(bytes);
+        }
+        catch (JsonException ex)
+        {
+            return Error(null, -32700, $"Invalid JSON: {ex.Message}");
+        }
+        if (root is not JsonArray batch)
+            return root is JsonObject single ? await HandleAsync(single, call, stop) : Error(null, -32600, "Expected JSON object");
 
-        // Notifications (no id) never receive a response
-        if (!hasId)
+        var replies = new JsonArray();
+        foreach (var item in batch)
+        {
+            if ((item is JsonObject request ? await HandleAsync(request, call, stop) : Error(null, -32600, "Invalid Request")) is { } reply)
+                replies.Add(reply);
+        }
+        return replies.Count > 0 ? replies : null;
+    }
+
+    private static async Task<JsonObject?> HandleAsync(JsonObject request, McpCall call, CancellationToken stop)
+    {
+        // Notifications (no id) never receive a response.
+        if (!request.TryGetPropertyValue("id", out var id))
             return null;
-
-        var @params = req["params"] as JsonObject;
+        string? method = request["method"] is JsonValue v && v.TryGetValue(out string? m) ? m : null;
+        var parameters = request["params"] as JsonObject;
         try
         {
             return method switch
             {
-                "initialize" => MakeResult(idNode, HandleInitialize(@params)),
-                "ping" => MakeResult(idNode, new JsonObject()),
-                "resources/list" => MakeResult(idNode, new JsonObject { ["resources"] = new JsonArray() }),
-                "resources/templates/list" => MakeResult(idNode, new JsonObject { ["resourceTemplates"] = new JsonArray() }),
-                "prompts/list" => MakeResult(idNode, new JsonObject { ["prompts"] = new JsonArray() }),
-                "tools/list" => MakeResult(idNode, HandleToolsList(executor)),
-                "tools/call" => await HandleToolsCallAsync(idNode, @params, executor, stop),
-                _ => MakeError(idNode, -32601, $"Method not found: {method}"),
+                null or "" => Error(id, -32600, "Missing method"),
+                "initialize" => Result(id, Initialize(parameters)),
+                "ping" => Result(id, new JsonObject()),
+                "resources/list" => Result(id, new JsonObject { ["resources"] = new JsonArray() }),
+                "resources/templates/list" => Result(id, new JsonObject { ["resourceTemplates"] = new JsonArray() }),
+                "prompts/list" => Result(id, new JsonObject { ["prompts"] = new JsonArray() }),
+                "tools/list" => Result(id, new JsonObject { ["tools"] = new JsonArray([.. McpToolExecutor.Tools.Select(Listing)]) }),
+                "tools/call" => await CallAsync(id, parameters, call, stop),
+                _ => Error(id, -32601, $"Method not found: {method}"),
             };
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        catch (Exception ex) when (ex is not OperationCanceledException || !stop.IsCancellationRequested)
         {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            return MakeError(idNode, -32603, ex.GetBaseException().Message);
+            return Error(id, -32603, ex.GetBaseException().Message);
         }
     }
 
-    private static JsonObject HandleInitialize(JsonObject? @params)
+    private static JsonObject Initialize(JsonObject? parameters)
     {
-        string requested = @params?["protocolVersion"]?.GetValue<string>() ?? DefaultProtocolVersion;
-        string negotiated = requested is "2025-03-26" or "2024-11-05" ? requested : DefaultProtocolVersion;
-        string version = typeof(McpProtocol).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
-
+        string requested = parameters?["protocolVersion"]?.GetValue<string>() ?? DefaultProtocolVersion;
         return new JsonObject
         {
-            ["protocolVersion"] = negotiated,
-            ["capabilities"] = new JsonObject
-            {
-                ["tools"] = new JsonObject { ["listChanged"] = false },
-            },
+            ["protocolVersion"] = requested is "2025-03-26" ? requested : DefaultProtocolVersion,
+            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
             ["serverInfo"] = new JsonObject
             {
                 ["name"] = "OpenDMap",
-                ["version"] = version,
+                ["version"] = typeof(McpProtocol).Assembly.GetName().Version?.ToString(3) ?? "0.1.0",
             },
             ["instructions"] = ServerInstructions,
         };
     }
 
-    private static JsonObject HandleToolsList(IMcpExecutor executor)
+    private static JsonNode Listing(McpTool tool) => new JsonObject
     {
-        var arr = new JsonArray();
-        foreach (var t in executor.Tools)
-        {
-            arr.Add(new JsonObject
-            {
-                ["name"] = t.Name,
-                ["description"] = t.Description,
-                ["inputSchema"] = t.InputSchema.DeepClone(),
-            });
-        }
-        return new JsonObject { ["tools"] = arr };
-    }
+        ["name"] = tool.Name,
+        ["description"] = tool.Description,
+        ["inputSchema"] = tool.Schema.DeepClone(),
+    };
 
-    private static async Task<JsonObject> HandleToolsCallAsync(JsonNode? idNode, JsonObject? @params, IMcpExecutor executor, CancellationToken stop)
+    private static async Task<JsonObject> CallAsync(JsonNode? id, JsonObject? parameters, McpCall call, CancellationToken stop)
     {
-        string? name = @params?["name"]?.GetValue<string>();
+        string? name = parameters?["name"]?.GetValue<string>();
         if (string.IsNullOrWhiteSpace(name))
-            return MakeError(idNode, -32602, "Missing tool name");
-
-        var args = (@params?["arguments"] as JsonObject) ?? new JsonObject();
-        McpToolResult result;
-        try
-        {
-            result = await executor.CallToolAsync(name, args, stop);
-        }
-        catch (Exception ex) when (FileProblems.Is(ex) || ex is ArgumentException or InvalidOperationException or JsonException)
-        {
-            result = McpToolResult.Fail(ex.GetBaseException().Message);
-        }
-
-        var node = JsonSerializer.SerializeToNode(result, CompactJson)!;
-        return MakeResult(idNode, node);
+            return Error(id, -32602, "Missing tool name");
+        var result = await call(name, parameters?["arguments"] as JsonObject ?? [], stop);
+        return Result(id, JsonSerializer.SerializeToNode(result, CompactJson)!);
     }
 
-    private static JsonObject MakeResult(JsonNode? id, JsonNode result) => new()
-    {
-        ["jsonrpc"] = "2.0",
-        ["id"] = id?.DeepClone(),
-        ["result"] = result,
-    };
+    private static JsonObject Result(JsonNode? id, JsonNode result) =>
+        new() { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone(), ["result"] = result };
 
-    private static JsonObject MakeError(JsonNode? id, int code, string message) => new()
-    {
-        ["jsonrpc"] = "2.0",
-        ["id"] = id?.DeepClone(),
-        ["error"] = new JsonObject
-        {
-            ["code"] = code,
-            ["message"] = message,
-        },
-    };
+    private static JsonObject Error(JsonNode? id, int code, string message) =>
+        new() { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone(), ["error"] = new JsonObject { ["code"] = code, ["message"] = message } };
 
     private static async Task<(byte[] Payload, bool ContentLength)?> ReadMessageAsync(Stream input, CancellationToken stop)
     {
-        var lineBuf = new List<byte>(256);
-        while (true)
+        while (await ReadLineAsync(input, stop) is { } raw)
         {
-            lineBuf.Clear();
-            int b;
-            while ((b = await ReadByteAsync(input, stop)) >= 0)
-            {
-                if (b == '\n')
-                    break;
-                lineBuf.Add((byte)b);
-                if (lineBuf.Count > MaxMessageBytes)
-                    throw new InvalidDataException("MCP message exceeded 16 MB maximum size.");
-            }
-            if (b < 0 && lineBuf.Count == 0)
-                return null;
-
-            // Trim trailing \r and leading whitespace
-            int end = lineBuf.Count;
-            while (end > 0 && lineBuf[end - 1] is (byte)'\r' or (byte)' ' or (byte)'\t')
-                end--;
-            int start = 0;
-            while (start < end && lineBuf[start] is (byte)' ' or (byte)'\t')
-                start++;
-            if (start >= end)
-                continue; // skip blank keepalive lines
-
-            // Remove UTF-8 BOM if present on the very first line
-            if (end - start >= 3 && lineBuf[start] == 0xEF && lineBuf[start + 1] == 0xBB && lineBuf[start + 2] == 0xBF)
-                start += 3;
-            if (start >= end)
-                continue;
-
-            // Mode 1: Newline-delimited JSON-RPC (standard MCP stdio framing)
-            if (lineBuf[start] is (byte)'{' or (byte)'[')
-                return ([.. lineBuf.Skip(start).Take(end - start)], false);
-
-            // Mode 2: Content-Length header framing
-            string headerLine = Encoding.ASCII.GetString(lineBuf.ToArray(), start, end - start);
-            if (!headerLine.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)
-                || !int.TryParse(headerLine.AsSpan("Content-Length:".Length).Trim(), out int contentLen)
-                || contentLen < 0 || contentLen > MaxMessageBytes)
-                throw new InvalidDataException($"Unexpected MCP framing header: {headerLine}");
-
-            // Consume remaining HTTP-style headers until blank line (\r\n or \n)
-            while (true)
-            {
-                int lineChars = 0;
-                int hb;
-                while ((hb = await ReadByteAsync(input, stop)) >= 0 && hb != '\n')
-                {
-                    if (hb != '\r')
-                        lineChars++;
-                }
-                if (hb < 0)
-                    return null;
-                if (lineChars == 0)
-                    break;
-            }
-
-            byte[] payload = new byte[contentLen];
-            int offset = 0;
-            while (offset < contentLen)
-            {
-                int got = await input.ReadAsync(payload.AsMemory(offset, contentLen - offset), stop);
-                if (got <= 0)
-                    return null;
-                offset += got;
-            }
-            return (payload, true);
+            string line = Encoding.UTF8.GetString(raw).Trim().TrimStart('\uFEFF');
+            if (line.Length == 0)
+                continue; // blank keepalive line
+            if (line[0] is '{' or '[')
+                return (Encoding.UTF8.GetBytes(line), false);
+            return await ReadContentAsync(input, line, stop) is { } payload ? (payload, true) : null;
         }
+        return null;
     }
 
-    private static async ValueTask<int> ReadByteAsync(Stream stream, CancellationToken stop)
+    private static async Task<byte[]?> ReadContentAsync(Stream input, string header, CancellationToken stop)
     {
-        byte[] one = ArrayPool<byte>.Shared.Rent(1);
-        try
-        {
-            int got = await stream.ReadAsync(one.AsMemory(0, 1), stop);
-            return got == 0 ? -1 : one[0];
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(one);
-        }
+        const string Prefix = "Content-Length:";
+        if (!header.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase)
+            || !int.TryParse(header.AsSpan(Prefix.Length).Trim(), out int length) || length is < 0 or > MaxMessageBytes)
+            throw new InvalidDataException($"Unexpected MCP framing header: {header}");
+
+        byte[]? line;
+        do
+            line = await ReadLineAsync(input, stop);
+        while (line is not (null or [] or [(byte)'\r']));
+
+        byte[] payload = new byte[length];
+        return line is not null && await input.ReadAtLeastAsync(payload, length, throwOnEndOfStream: false, stop) >= length ? payload : null;
     }
 
-    private static async Task WriteMessageAsync(Stream output, JsonNode message, bool contentLength, SemaphoreSlim gate, CancellationToken stop)
+    /// <summary>Reads up to the next '\n'; null at the end of the stream.</summary>
+    private static async Task<byte[]?> ReadLineAsync(Stream input, CancellationToken stop)
     {
-        byte[] jsonBytes = Encoding.UTF8.GetBytes(message.ToJsonString(CompactJson));
-        await gate.WaitAsync(stop);
-        try
+        var line = new List<byte>();
+        byte[] one = new byte[1];
+        int got;
+        while ((got = await input.ReadAsync(one, stop)) == 1 && one[0] != '\n')
         {
-            if (contentLength)
-            {
-                byte[] header = Encoding.ASCII.GetBytes($"Content-Length: {jsonBytes.Length}\r\n\r\n");
-                await output.WriteAsync(header, stop);
-                await output.WriteAsync(jsonBytes, stop);
-            }
-            else
-            {
-                await output.WriteAsync(jsonBytes, stop);
-                await output.WriteAsync("\n"u8.ToArray(), stop);
-            }
-            await output.FlushAsync(stop);
+            line.Add(one[0]);
+            if (line.Count > MaxMessageBytes)
+                throw new InvalidDataException("MCP message exceeded 16 MB maximum size.");
         }
-        finally
-        {
-            gate.Release();
-        }
+        return got == 0 && line.Count == 0 ? null : [.. line];
+    }
+
+    private static async Task WriteMessageAsync(Stream output, JsonNode message, bool contentLength, CancellationToken stop)
+    {
+        byte[] json = Encoding.UTF8.GetBytes(message.ToJsonString(CompactJson));
+        byte[] frame = contentLength ? [.. Encoding.ASCII.GetBytes($"Content-Length: {json.Length}\r\n\r\n"), .. json] : [.. json, (byte)'\n'];
+        await output.WriteAsync(frame, stop);
+        await output.FlushAsync(stop);
+    }
+}
+
+/// <summary>
+/// Tool arguments are positional records: the JSON Schema a client sees is made from the record's constructor, and calls are
+/// deserialized straight into it. A parameter without a default value is required; <see cref="DescriptionAttribute"/> describes it.
+/// </summary>
+internal static class McpSchema
+{
+    public static readonly JsonSerializerOptions Arguments = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    private static readonly Dictionary<Type, string> Simple = new()
+    {
+        [typeof(string)] = "string",
+        [typeof(int)] = "integer",
+        [typeof(double)] = "number",
+        [typeof(bool)] = "boolean",
+    };
+
+    public static JsonObject Of(Type type, string? description = null)
+    {
+        var parameters = type.GetConstructors().Single().GetParameters();
+        var schema = Described(new JsonObject { ["type"] = "object" }, description);
+        schema["properties"] = new JsonObject(parameters.Select(p =>
+            KeyValuePair.Create(Name(p), (JsonNode?)Node(p.ParameterType, p.GetCustomAttribute<DescriptionAttribute>()?.Description))));
+        string[] required = [.. parameters.Where(p => !p.HasDefaultValue).Select(Name)];
+        if (required.Length > 0)
+            schema["required"] = new JsonArray([.. required.Select(r => (JsonNode)r)]);
+        return schema;
+    }
+
+    private static string Name(ParameterInfo p) => JsonNamingPolicy.CamelCase.ConvertName(p.Name!);
+
+    private static JsonObject Node(Type type, string? description)
+    {
+        var t = Nullable.GetUnderlyingType(type) ?? type;
+        if (t.IsArray)
+            return Described(new JsonObject { ["type"] = "array" }, description, ("items", Node(t.GetElementType()!, null)));
+        if (t.IsEnum)
+            return Described(new JsonObject { ["type"] = "string" }, description, ("enum", new JsonArray([.. Enum.GetNames(t).Select(n => (JsonNode)n)])));
+        return Simple.TryGetValue(t, out string? simple) ? Described(new JsonObject { ["type"] = simple }, description) : Of(t, description);
+    }
+
+    private static JsonObject Described(JsonObject schema, string? description, params (string Key, JsonNode Value)[] more)
+    {
+        if (description is not null)
+            schema["description"] = description;
+        foreach (var (key, value) in more)
+            schema[key] = value;
+        return schema;
     }
 }

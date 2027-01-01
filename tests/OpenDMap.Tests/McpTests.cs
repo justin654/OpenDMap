@@ -60,7 +60,7 @@ public sealed class McpTests
         input.Position = 0;
 
         using var output = new MemoryStream();
-        await McpProtocol.ServeAsync(input, output, executor, ct);
+        await McpProtocol.ServeAsync(input, output, executor.CallToolAsync, ct);
         string rawOut = Encoding.UTF8.GetString(output.ToArray());
 
         // Notification has no id -> exactly 5 JSON-RPC replies expected (ids 1..5)
@@ -271,10 +271,10 @@ public sealed class McpTests
 
         var cliOpts = new McpCommand.McpOptions(null, null, ForceHeadless: false, null, null, customPipe);
         using var fallback = new HeadlessMcpTarget(cliOpts, bridgeSettings);
-        var hybrid = new McpCommand.HybridMcpExecutor(fallback, cliOpts);
+        var hybrid = McpCommand.Router(cliOpts, new McpToolExecutor(fallback));
 
         // 1. get_status routes over the Named Pipe into the live open window!
-        var statusRes = await hybrid.CallToolAsync("get_status", new JsonObject(), ct);
+        var statusRes = await hybrid("get_status", new JsonObject(), ct);
         Assert.False(statusRes.IsError);
         var statusJson = JsonNode.Parse(statusRes.Content[0].Text!)!;
         Assert.Equal("live_window", statusJson["mode"]?.GetValue<string>());
@@ -282,7 +282,7 @@ public sealed class McpTests
 
         // 2. edit_cells mutates the live open map with an undoable "MCP: ..." history step!
         Assert.False(b.State.Cells[4, 4].IsBlocked);
-        var editRes = await hybrid.CallToolAsync("edit_cells", new JsonObject
+        var editRes = await hybrid("edit_cells", new JsonObject
         {
             ["field"] = "Blocked",
             ["value"] = 1,
@@ -298,7 +298,7 @@ public sealed class McpTests
 
         // 3. Unchecking Allow map edits puts the live bridge into Read-Only mode immediately
         bridgeSettings.McpAllowEdits = false;
-        var blockedEdit = await hybrid.CallToolAsync("edit_cells", new JsonObject
+        var blockedEdit = await hybrid("edit_cells", new JsonObject
         {
             ["field"] = "Blocked",
             ["value"] = 1,
@@ -308,7 +308,7 @@ public sealed class McpTests
         Assert.Contains("Read-Only", blockedEdit.Content[0].Text, StringComparison.OrdinalIgnoreCase);
 
         // Read-only tools (inspect_area / render_preview) continue to work in Read-Only mode
-        var inspectRes = await hybrid.CallToolAsync("inspect_area", new JsonObject
+        var inspectRes = await hybrid("inspect_area", new JsonObject
         {
             ["left"] = 0, ["top"] = 0, ["right"] = 6, ["bottom"] = 6,
         }, ct);
@@ -428,7 +428,7 @@ public sealed class McpTests
             ["points"] = new JsonArray(new JsonObject { ["x"] = 14, ["y"] = 12 }, new JsonObject { ["x"] = 16, ["y"] = 12 }),
         }, ct);
 
-        var snap = await target.GetMapAsync(ct);
+        var snap = await target.GetMapAsync();
         Assert.NotNull(snap?.Project.Editor.State.Paint?.Water);
         Assert.True(snap!.Project.Editor.State.Paint!.Sources.Length >= 2);
         // Painting over a blank sky canvas with edgeTexture + hardEdge extrudes 2.5D vertical cliff sources (IsCliff)
@@ -461,7 +461,7 @@ public sealed class McpTests
         }, ct);
         Assert.NotEmpty(inspectedPlain["groundTextures"]!.AsArray());
 
-        var plainSnap = (await target.GetMapAsync(ct))!;
+        var plainSnap = (await target.GetMapAsync())!;
         var sampleTool = new PaintTool(plainSnap.Project.Editor) { Pixels = plainSnap.Scene.Pixels };
         PaintSource? pickedEdge = null;
         sampleTool.EdgePicked += s => pickedEdge = s;
@@ -470,6 +470,72 @@ public sealed class McpTests
         Assert.NotNull(pickedEdge);
         Assert.Equal(PaintKind.Texture, pickedEdge!.Kind);
         Assert.NotEmpty(pickedEdge.Paths);
+    }
+
+    [Fact]
+    public async Task Tool_schemas_come_from_argument_records_and_library_tools_run_headless()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var tiny = TinyClient.WithGrounds(TinyKind.Ani);
+        var settings = new Settings { McpAllowEdits = true, McpAllowExports = false };
+        var opts = new McpCommand.McpOptions(tiny.Folder, null, ForceHeadless: true, null, null, null);
+        using var target = new HeadlessMcpTarget(opts, settings);
+        var exec = new McpToolExecutor(target);
+
+        // Schemas: required parameters, nested objects, arrays and enums all come from the records.
+        var inspect = McpToolExecutor.Find("inspect_area")!.Schema;
+        Assert.Equal(["left", "top", "right", "bottom"], inspect["required"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal("integer", inspect["properties"]!["left"]!["type"]!.GetValue<string>());
+        var place = McpToolExecutor.Find("place_objects")!.Schema;
+        var item = place["properties"]!["items"]!["items"]!;
+        Assert.Equal(["kind", "x", "y"], item["required"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Contains("Monster", item["properties"]!["kind"]!["enum"]!.AsArray().Select(n => n!.GetValue<string>()));
+        var edit = McpToolExecutor.Find("edit_cells")!.Schema;
+        Assert.Equal("object", edit["properties"]!["rect"]!["type"]!.GetValue<string>());
+        Assert.Null(McpToolExecutor.Find("get_status")!.Schema["required"]);
+
+        // Bad arguments come back as tool errors rather than protocol failures.
+        var bad = await exec.CallToolAsync("edit_cells", new JsonObject { ["field"] = "Nope", ["value"] = 1 }, ct);
+        Assert.True(bad.IsError);
+        var noMap = await exec.CallToolAsync("inspect_area", new JsonObject { ["left"] = 0, ["top"] = 0, ["right"] = 1, ["bottom"] = 1 }, ct);
+        Assert.True(noMap.IsError);
+        Assert.Contains("open_map", noMap.Content[0].Text);
+
+        await CallJson(exec, "open_map", new JsonObject { ["mapNameOrId"] = "plain" }, ct);
+        var found = await CallJson(exec, "search_library", new JsonObject { ["query"] = "Tree", ["kind"] = "Picture" }, ct);
+        Assert.True(found["count"]!.GetValue<int>() >= 1);
+
+        var focus = await CallJson(exec, "focus_view", new JsonObject { ["cellX"] = 3, ["cellY"] = 4 }, ct);
+        Assert.False(focus["focused"]!.GetValue<bool>());
+        Assert.Equal("headless", focus["mode"]!.GetValue<string>());
+
+        var scattered = await CallJson(exec, "scatter_foliage", new JsonObject
+        {
+            ["seedName"] = "Tree",
+            ["rect"] = new JsonObject { ["left"] = 2, ["top"] = 2, ["right"] = 14, ["bottom"] = 12 },
+            ["spacing"] = 2,
+            ["randomSeed"] = 7,
+        }, ct);
+        Assert.True(scattered["scatteredCount"]!.GetValue<int>() > 0);
+
+        var wall = await exec.CallToolAsync("build_autotile", new JsonObject
+        {
+            ["seedOrPreset"] = "Tree",
+            ["shape"] = "Room",
+            ["rect"] = new JsonObject { ["left"] = 4, ["top"] = 4, ["right"] = 9, ["bottom"] = 9 },
+        }, ct);
+        Assert.False(wall.IsError, wall.Content[0].Text);
+        Assert.True(JsonNode.Parse(wall.Content[0].Text!)!["placedPieces"]!.GetValue<int>() > 0);
+        var noRect = await exec.CallToolAsync("build_autotile", new JsonObject { ["seedOrPreset"] = "Tree", ["shape"] = "Room" }, ct);
+        Assert.True(noRect.IsError);
+
+        var listed = await CallJson(exec, "manage_server_spawns", new JsonObject { ["action"] = "List", ["format"] = "Json" }, ct);
+        Assert.Equal("Json", listed["format"]!.GetValue<string>());
+
+        settings.McpAllowEdits = false;
+        var readOnly = await exec.CallToolAsync("manage_server_spawns", new JsonObject { ["action"] = "Clear" }, ct);
+        Assert.True(readOnly.IsError);
+        Assert.Contains("Read-Only", readOnly.Content[0].Text);
     }
 
     private static async Task<JsonNode> CallJson(McpToolExecutor exec, string name, JsonObject args, CancellationToken ct)
