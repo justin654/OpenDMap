@@ -16,6 +16,18 @@ public sealed record Placed(int Id, MapThing Thing)
 /// <summary>A layer behind the map. The Objects of <paramref name="Info"/> are empty: they are the <paramref name="Items"/>.</summary>
 public sealed record PlacedLayer(MapLayer Info, ImmutableArray<Placed> Items);
 
+/// <summary>Project-edited client <c>ini/region.ini</c> and <c>ini/MusicRegion.ini</c> zones, written to the client only on Install.</summary>
+public sealed record EditedRegions(uint MapId, ImmutableArray<MapRegion> Map, ImmutableArray<MusicRegion> Music)
+{
+    public static bool Same(EditedRegions? a, EditedRegions? b) =>
+        ReferenceEquals(a, b) || (a is not null && b is not null && a.MapId == b.MapId
+            && a.Map.SequenceEqual(b.Map) && a.Music.Length == b.Music.Length
+            && a.Music.Zip(b.Music).All(p => p.First.SameDefinition(p.Second)));
+
+    public EditedRegions WithMapId(uint mapId) => mapId == MapId ? this
+        : new(mapId, [.. Map.Select(r => r with { MapId = mapId })], [.. Music.Select(m => m with { MapId = mapId })]);
+}
+
 /// <summary>
 /// The map being edited, as one value that never changes: old ones are the undo list. "Changed" always means another reference, never
 /// record equality.
@@ -60,6 +72,8 @@ public sealed record MapState
     }
     /// <summary>Map-wide Conquer ambient lighting tint (0xFFRRGGBB, matching cq_map.color; 0xFFFFFFFF = full daylight).</summary>
     public uint AmbientLight { get; init; } = 0xFFFFFFFF;
+    /// <summary>Optional project-edited <c>ini/region.ini</c> &amp; <c>ini/MusicRegion.ini</c> zones (applied only on Install/Export).</summary>
+    public EditedRegions? Regions { get; init; }
     /// <summary>The open client sorts lying pictures instead of drawing them in the file's order. Never written to a file.</summary>
     public bool SortsLying { get; init; }
 
@@ -102,6 +116,7 @@ public sealed record MapState
         && ReferenceEquals(Flooded, other.Flooded)
         && Own == other.Own
         && AmbientLight == other.AmbientLight
+        && EditedRegions.Same(Regions, other.Regions)
         && (placedSpawns == other.placedSpawns
             || placedSpawns.Length == other.placedSpawns.Length && Spawns.SequenceEqual(other.Spawns))
         && SortsLying == other.SortsLying;

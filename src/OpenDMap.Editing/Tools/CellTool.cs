@@ -35,7 +35,7 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
         var (x, y) = start = last = CellAt(at);
         if (at.Alt)
         {
-            if (Field == CellField.Blocked || !Editor.State.Places.Contains(x, y))
+            if (Field is CellField.Blocked or CellField.SurfaceFlag || !Editor.State.Places.Contains(x, y))
                 return;
             var cell = Editor.State.Cells[x, y];
             Value = Field == CellField.Height ? cell.Height : cell.GroundType;
@@ -59,7 +59,7 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
         bool inv = Field != CellField.Height && Erase ? !right : right;
         return Field switch
         {
-            CellField.Blocked => new(Field, inv ? 0 : 1),
+            CellField.Blocked or CellField.SurfaceFlag => new(Field, inv ? 0 : 1),
             CellField.Height when Mode != HeightMode.Set => new(Field, right == (Mode == HeightMode.Raise) ? -Value : Value, Add: true),
             _ => new(Field, inv ? 0 : Value),
         };
@@ -70,6 +70,8 @@ public sealed class CellTool(MapEditor editor) : Tool(editor)
     {
         { Field: CellField.Blocked, Value: 0 } => "Free cells",
         { Field: CellField.Blocked } => "Block cells",
+        { Field: CellField.SurfaceFlag, Value: 0 } => "Unflag cells",
+        { Field: CellField.SurfaceFlag } => "Flag cells",
         { Field: CellField.GroundType } => $"Ground type {change.Value}",
         { Add: false } => $"Height {change.Value}",
         _ => $"{(change.Value < 0 ? "Lower" : "Raise")} by {Math.Abs((long)change.Value)}",

@@ -28,6 +28,7 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
     public ImmutableArray<OwnThing> Own { get; init; } = [];
     public ImmutableArray<ServerSpawn> Spawns { get; init; } = [];
     public uint AmbientLight { get; init; } = 0xFFFFFFFF;
+    public EditedRegions? Regions { get; init; }
 
     /// <summary>What this version doesn't know is kept when saving.</summary>
     public ImmutableDictionary<string, byte[]> UnknownEntries { get; init; } = ImmutableDictionary<string, byte[]>.Empty;
@@ -96,6 +97,8 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
         Add(FloodedPath, Flooded);
         if (!Spawns.IsEmpty)
             Add("server.json", JsonSerializer.SerializeToUtf8Bytes(Spawns, Options));
+        if (Regions is not null)
+            Add("regions.json", JsonSerializer.SerializeToUtf8Bytes(Regions, Options));
         foreach (var (path, data) in Files)
             Add("files/" + path, data);
         foreach (var (path, data) in UnknownEntries)
@@ -133,13 +136,14 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             var paint = CombinePaint(TakePaint(Take, PaintFolder, false, stop, Damaged),
                 TakePaint(Take, WaterFolder, true, stop, Damaged), Take(FloodedPath), info, Damaged);
             var spawns = ReadSpawns(Take("server.json"), Damaged);
+            var regions = ReadRegions(Take("regions.json"), Damaged);
             if (head.Own?.All(IsPossible) == false)
                 throw Damaged();
 
             return new(info, map, otherData, original, originalOther, files)
             {
                 Paint = paint.Paint, Flooded = paint.Flooded, Own = [.. head.Own ?? []], Spawns = spawns,
-                AmbientLight = ParseAmbientHex(head.AmbientLight),
+                AmbientLight = ParseAmbientHex(head.AmbientLight), Regions = regions,
                 UnknownEntries = entries.ToImmutableDictionary(), UnknownFields = head.Unknown,
             };
         }
@@ -207,6 +211,16 @@ internal sealed record ProjectFile(ProjectInfo Info, byte[] Map, byte[]? OtherDa
             return [];
         var raw = JsonSerializer.Deserialize<ServerSpawn?[]>(json, ServerExporter.JsonOpts) ?? [];
         return raw.Length <= 50_000 ? [.. raw.OfType<ServerSpawn>().Select(s => s.Sanitize())] : throw damaged();
+    }
+
+    private static EditedRegions? ReadRegions(byte[]? json, Func<GameFileException> damaged)
+    {
+        if (json is null)
+            return null;
+        var parsed = JsonSerializer.Deserialize<EditedRegions>(json, Options) ?? throw damaged();
+        if (parsed.Map.IsDefault || parsed.Music.IsDefault || parsed.Map.Length > 10_000 || parsed.Music.Length > 10_000)
+            throw damaged();
+        return parsed;
     }
 
     private static byte[] Read(ZipArchiveEntry entry, ref long total, Func<string, GameFileException> wrong, CancellationToken stop)

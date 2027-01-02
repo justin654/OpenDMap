@@ -56,6 +56,7 @@ its slider, or drag its name to the left or right, with Shift in steps of ten. A
   Pick an edge texture from the **Edge** button on the paint bar, Shift+click / right-click any tile in **Textures**, or **Alt+Shift+click**
   directly on any open map to sample its ground/cliff texture as your Edge.
 - **Squares** paints in steps of 16 pixels, without a soft edge. **Fill** then takes whole squares, and ends in steps beside water too.
+- **Stochastic** (9) synthesizes a seamless 1024 × 1024 histogram-preserving variation tile for any paintable ground, edge, or water texture so large fields and plazas never show a repeating 256-pixel grid.
 - Alt+click takes the texture from the map (Alt+Shift+click takes it as the **Edge / Shore** material).
 - **Empty**, beside the textures, makes a hole. The backgrounds show through it.
 - Some maps have blended ground. There a texture goes to corners 64 pixels apart and fades by itself. **Fine** paints pixels
@@ -147,9 +148,15 @@ With an **Autotile kit** in your hand:
   sightlines and market stalls on the map without polluting client `.DMap` files. Press Ctrl+Shift+M (**Map**, **Server spawns…**) to
   manage NPCs, monster generator zones, and portal targets and export ready-to-run MySQL SQL (`cq_npc`, `cq_generator`, `cq_passway`),
   JSON, or CSV.
-- **Ambient lighting & per-sprite tint:** With nothing selected, **Properties** lets you set a map-wide **Ambient light** (`cq_map`
-  colour, such as Moonlight Night or Sunset / Dusk, exported automatically in **Server spawns…** SQL). With pictures selected,
-  **Tint / alpha** in **Properties** sets per-sprite `.OtherData` ARGB colour modulation and translucency.
+- **Ambient lighting, layer tints & per-sprite tint:** With nothing selected, **Properties** lets you set map-wide `.OtherData`
+  **Tints** (**Ground** and **Sprites** ARGB colour + `0–255` overbright **Light**, plus per-background **Tint…** in **Layers**),
+  a server **Daylight** preset (`cq_map` colour, exported automatically in **Server spawns…** SQL), and **Zones…** (`Ctrl+Shift+R`).
+  With pictures selected, **Tint / light** in **Properties** sets per-sprite `.OtherData` ARGB colour modulation, translucency, and
+  overbright **Light** (`128` = `1.0x`, `255` = `2.0x`).
+- **Map & music regions:** Press Ctrl+Shift+R (**Map**, **Map & music regions…**, or **Zones…** in **Properties**) to view and edit
+  `ini/region.ini` / `region.json` zones (PK protection, weather, region banners) and `ini/MusicRegion.ini` / `MusicRegion.json`
+  soundtrack zones (including multi-track `.mp3` / `.wav` playlists and audio preview). Changes stay inside your `.odmap` project with
+  full Ctrl+Z undo until **Install…** writes them and backs up the client's original files.
 - **Portal graph & exit navigation:** Press Ctrl+Shift+G (**Map**, **Portal graph…**) to view an interactive world map graph of exits
   and `cq_passway` links, import a server `cq_passway.sql` dump, link exit destinations, or double-click any map node, portal arrow, or
   placed **Exit** on the map canvas to jump straight to the destination map and cell.
@@ -192,11 +199,12 @@ In the list the front one is on top. Drag a background above **Water** to lay it
 
 | Tool | Left button | Right button |
 |---|---|---|
-| **Blocked cells** (B) | blocks | frees |
+| **Blocked cells** (B) | blocks (`5`), or sets walkable `0x04` surface flag (`6`) | frees (`5`), or clears `0x04` flag (`6`) |
 | **Heights** (E) | sets, raises or lowers the height | sets 0, or the other way round |
 | **Ground types** (G) | sets the type | sets 0 |
 
 **Brush**, **Area** and **Fill** work as with Paint. With **Heights** and **Ground types** Alt+click takes the value of a cell.
+**View**, **Cell flags** (Shift+F) overlays walkable `0x04` secondary surface flags in blue alongside blocked cells.
 
 Players jump over a blocked strip that is one cell wide. To close an area off, make it wider than a jump.
 
@@ -214,10 +222,11 @@ in the panel **Properties** afterwards. Where it leads is set on the server.
 
 Choose **Effects** or **Sounds** in the **Library** and click on the map to place them.
 
-- Press the play button at the top (**Animate**, Shift+5) to loop 3D map effects, animated pictures and drifting backgrounds.
-  Turn it off whenever you want the map to stand still while you work.
-- Press the speaker button beside it (**Play sounds**, Shift+9) to hear the map's `.wav` sounds fade in and out by their
-  **Range** and **Volume** as you move around. You can also select a sound and press **Play** in **Properties** to hear it once.
+- Press the play button at the top (**Animate**, Shift+5) to loop 3D map effects (including parallax sky/foreground effects and 3D
+  exit portal whirlpools), animated pictures and drifting backgrounds. Turn it off whenever you want the map to stand still while you work.
+- Press the speaker button beside it (**Play sounds**, Shift+9) to hear the map's spatial `.wav` / `.mp3` sounds and `MusicRegion`
+  soundtracks fade in and out as you move around. You can also select a sound and press **Play** in **Properties** (or `▶` inside
+  **Map & music regions…**) to hear it once.
 
 ## Make a new map
 
@@ -269,9 +278,10 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | **Paint and cells:** Brush, Area, Fill | 1, 2, 3 |
 | **Preset kit:** Line, Path, Room, Block | 1, 2, 3, 5 |
 | **Place:** Scatter, Block | 4, 5 |
-| **Paint:** Stamp, Fine, Squares, Erase, Spline | 4, 5, 6, 7, 8 |
-| **Water:** Block, Squares, Erase, Spline | 5, 6, 7, 8 |
+| **Paint:** Stamp, Fine, Squares, Erase, Spline, Stochastic | 4, 5, 6, 7, 8, 9 |
+| **Water:** Block, Squares, Erase, Spline, Stochastic | 5, 6, 7, 8, 9 |
 | **Blocked and Ground types:** Erase | 4 |
+| **Blocked:** Block mask, Cell flag 0x04 | 5, 6 |
 | **Heights:** Set, Raise, Lower | 4, 5, 6 |
 | **Stamp from a map:** Ground, Cells, Things | 5, 6, 7 |
 | Size | `[` and `]` |
@@ -289,7 +299,7 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Jump reachability | Ctrl+J |
 | Symmetry | Ctrl+Shift+Y |
 | Make preset, Auto-find kits | Ctrl+Shift+K, Ctrl+Alt+K |
-| Make scene, Server spawns, Portal graph, MCP server | Ctrl+Shift+L, Ctrl+Shift+M, Ctrl+Shift+G, Ctrl+Alt+M |
+| Make scene, Server spawns, Map & music regions, Portal graph, MCP server | Ctrl+Shift+L, Ctrl+Shift+M, Ctrl+Shift+R, Ctrl+Shift+G, Ctrl+Alt+M |
 | Save, Save as, Open project | Ctrl+S, Ctrl+Shift+S, Ctrl+O |
 | New map, Copy under a new number | Ctrl+N, Ctrl+Shift+N |
 | Check, Install, Installs | F8, Ctrl+I, Ctrl+Shift+I |
@@ -302,10 +312,10 @@ After a crash, work that was not saved is offered the next time. **File**, **Bri
 | Whole map, True size | Home, Ctrl+0 |
 | Zoom in, Zoom out | +, - |
 | Move the view | Arrow keys, or Space and drag |
-| **View:** Grid, Blocked | Shift+R, Shift+B |
+| **View:** Grid, Blocked, Cell flags | Shift+R, Shift+B, Shift+F |
 | **View:** Heights, Ground types | Shift+E, Shift+G |
 | **View:** Backgrounds, Ground, Water | Shift+1, Shift+2, Shift+W |
 | **View:** Lying objects, Standing objects and scenes | Shift+3, Shift+4 |
 | **View:** Animate, Play sounds | Shift+5, Shift+9 |
-| **View:** Exits, Effects, Sounds | Shift+6, Shift+7, Shift+8 |
+| **View:** Exits, Effects, Sounds, Regions | Shift+6, Shift+7, Shift+8, Shift+Z |
 | Guide, About | F1, Shift+F1 |

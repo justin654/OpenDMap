@@ -87,6 +87,7 @@ internal interface IStrokeArgs
     bool ClosedSpline { get; }
     string? BankPropSeed { get; }
     int BankSpacing { get; }
+    bool Stochastic { get; }
     bool Erase { get; }
     SymmetryMode Symmetry { get; }
 }
@@ -109,6 +110,7 @@ internal sealed record PaintGroundArgs(
     [D("If true with spline=true, closes the curve into a smooth continuous loop (default false).")] bool ClosedSpline = false,
     [D("Optional library prop seed name (e.g. 'tree12', 'flower39', 'nin-rock54') to scatter along both left and right road shoulders.")] string? BankPropSeed = null,
     [D("Cell spacing between roadside props when bankPropSeed is set (2..24, default 4).")] int BankSpacing = 4,
+    [D("If true, synthesizes a 1024×1024 histogram-preserving stochastic super-tile (Heitz & Neyret) to eliminate repeating 256px grid patterns (default false).")] bool Stochastic = false,
     [D("If true, soft-erases painted ground back to the original ground.")] bool Erase = false,
     [D("Optional live symmetry mirror mode.")] SymmetryMode Symmetry = SymmetryMode.Off) : IStrokeArgs;
 
@@ -129,6 +131,7 @@ internal sealed record PaintWaterArgs(
     [D("If true with spline=true, closes the curve into a smooth continuous moat or ring lake (default false).")] bool ClosedSpline = false,
     [D("Optional library prop seed name (e.g. 'tree12', 'flower39', 'nin-rock54') to scatter along both riverbanks.")] string? BankPropSeed = null,
     [D("Cell spacing between riverbank props when bankPropSeed is set (2..24, default 4).")] int BankSpacing = 4,
+    [D("If true, synthesizes a 1024×1024 histogram-preserving stochastic super-tile for water and shoreline bank textures (default false).")] bool Stochastic = false,
     [D("If true, soft-erases painted water back to dry land.")] bool Erase = false,
     [D("Optional live symmetry mirror mode.")] SymmetryMode Symmetry = SymmetryMode.Off) : IStrokeArgs;
 
@@ -158,7 +161,7 @@ internal sealed record PlaceArgs(
     [D("Objects to place (max 1000 per call).")] PlaceItem[]? Items,
     [D("Optional live symmetry mirror mode.")] SymmetryMode Symmetry = SymmetryMode.Off);
 
-internal enum ObjectAction { Delete, Move, Transform, MakeScene, SetTint, SetAmbientLight }
+internal enum ObjectAction { Delete, Move, Transform, MakeScene, SetTint, SetAmbientLight, SetGroundTint, SetLayerTint }
 internal enum ThingKind { Picture, LyingPicture, Scene, Effect, Sound, Exit, Npc, Monster }
 
 internal sealed record ModifyArgs(
@@ -172,7 +175,9 @@ internal sealed record ModifyArgs(
     [D("For Transform: mirror vertically.")] bool FlipVertical = false,
     [D("For Transform: rotation angle in degrees (-180..180).")] double RotateDegrees = 0,
     [D("For Transform: scale factor (0.25..3.0, default 1.0).")] double Scale = 1,
-    [D("For SetTint ('#AARRGGBB' or '#RRGGBB', e.g. '#B4FFFFFF' for 70% alpha or '#FFFFFFFF' to clear) or SetAmbientLight ('#RRGGBB', e.g. '#5872A8' Moonlight Night or '#FFFFFF' Daylight).")] string? TintHex = null);
+    [D("For SetTint / SetGroundTint / SetLayerTint ('#AARRGGBB' or '#RRGGBB') or SetAmbientLight ('#RRGGBB').")] string? TintHex = null,
+    [D("Optional .OtherData Light value (0..255; 128 = 1.0x normal, 255 = 2.0x overbright) for SetTint / SetGroundTint / SetLayerTint.")] int? Light = null,
+    [D("For SetLayerTint: >= 0 targets parallax [SceneLayer{N}], -1 (default) targets standing [InteractiveLayer0], -2 targets lying [TerrainLayer0].")] int? LayerIndex = null);
 
 internal sealed record AutotileArgs(
     [D("Saved preset name or any library Picture key (e.g. 'ct057', 'altar04', 'wall11a').")] string SeedOrPreset,
@@ -199,7 +204,7 @@ internal sealed record AuditArgs(
     [D("Optional walkable start cell X for 16-cell jump reachability & leak analysis (defaults to map center).")] int? JumpStartX = null,
     [D("Optional walkable start cell Y for 16-cell jump analysis.")] int? JumpStartY = null);
 
-internal enum SpawnAction { List, Add, Remove, Clear, Import, PortalGraph }
+internal enum SpawnAction { List, Add, Remove, Clear, Import, PortalGraph, Regions }
 
 internal sealed record SpawnItem(
     [D("Spawn kind.")] ServerSpawnKind Kind, [D("Descriptive label (e.g. 'Arena Guard', 'Bandit Zone').")] string? Name,

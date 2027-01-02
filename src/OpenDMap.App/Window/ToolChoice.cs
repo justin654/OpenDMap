@@ -35,6 +35,7 @@ internal sealed class ToolChoice
             window.ToolOptions.SizeChanged += (_, e) => strip.Room = e.NewSize.Width;
             strip.Changed += () =>
             {
+                ShowWhatChanges();
                 Show();
                 window.View.MoveTool(KeyModifiers.None);
             };
@@ -178,7 +179,8 @@ internal sealed class ToolChoice
         window.Hint(null); // the last message is out of date
     }
 
-    public void ShowWhatChanges() => window.Layers.ShowFor(window.Open?.Tools.Kind ?? ToolKind.View, window.Painting.PaintsWater);
+    public void ShowWhatChanges() =>
+        window.Layers.ShowFor(window.Open?.Tools.Kind ?? ToolKind.View, window.Painting.PaintsWater, window.CellOptions.EditsFlag);
 
     /// <summary>The layer of the tool, or of what is in the hand or selected. None for several.</summary>
     private MapLayers LayerInHand()

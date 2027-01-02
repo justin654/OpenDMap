@@ -18,6 +18,7 @@ internal sealed class Backgrounds
         panel.MoveWanted += (layer, by) => Edit("Move background", s => LayerEdits.Move(s, layer, by));
         panel.SpeedChanged += (layer, across, down) => Edit("Background speed", s => LayerEdits.SetSpeed(s, layer, across, down));
         panel.RollChanged += SetRoll;
+        panel.LookChanged += (layerIndex, look) => Edit("Background tint", s => PictureLooks.SetSceneLayerLook(s, layerIndex, look));
         panel.Entered += () => window.View.Focus();
     }
 

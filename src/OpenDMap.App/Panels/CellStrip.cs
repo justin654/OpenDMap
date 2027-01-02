@@ -14,10 +14,11 @@ public sealed class CellStrip : ToolStrip
     /// <summary>The colour that the ground type has on the map.</summary>
     private readonly Border colour = new() { Name = "TypeColour", Width = 20, Height = 20, CornerRadius = new(3),
         BorderBrush = Colours.Track, BorderThickness = new(1), VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border modePart, erasePart;
+    private readonly Border modePart, maskPart, erasePart;
     private CellTool? tool;
     private ToolKind kind;
     private bool eraseMode;
+    private bool editsFlag;
 
     public CellStrip()
     {
@@ -25,14 +26,18 @@ public sealed class CellStrip : ToolStrip
         size.Usual = Usual.BrushSize;
         value = Number("ValueBox", "", 0, ushort.MaxValue, width: 60, slider: false);
         modePart = Segments(Modes.Select(m => m.Button));
+        maskPart = Segments(Masks.Select(m => m.Button));
         erasePart = Segments(Erase);
         ToolTip.SetTip(size, "Size  [ ]");
-        Children.AddRange([Segments(Shapes.Select(s => s.Button)), erasePart, size, modePart, value, colour]);
+        Children.AddRange([Segments(Shapes.Select(s => s.Button)), maskPart, erasePart, size, modePart, value, colour]);
     }
 
     public (ToggleButton Button, CellShape Shape)[] Shapes { get; } =
         [(Toggle("BrushButton", Icons.Paint), CellShape.Brush), (Toggle("AreaButton", Icons.Area), CellShape.Area),
             (Toggle("FillButton", Icons.Fill), CellShape.Fill)];
+    public (ToggleButton Button, bool Flag)[] Masks { get; } =
+        [(Toggle("BlockedMaskButton", "Blocked"), false), (Toggle("FlagMaskButton", "Flag 0x04"), true)];
+    public bool EditsFlag => kind == ToolKind.Blocked && editsFlag;
     public ToggleButton Erase { get; } = Toggle("CellErase", Icons.Erase);
     public bool EraseMode => kind != ToolKind.Heights && eraseMode;
     public (ToggleButton Button, HeightMode Mode)[] Modes { get; } =
@@ -50,6 +55,13 @@ public sealed class CellStrip : ToolStrip
     {
         tool?.Finish();
         Settings.Shape = shape;
+        RaiseChanged();
+    }
+
+    public void ChooseMask(bool flag)
+    {
+        tool?.Finish();
+        editsFlag = flag;
         RaiseChanged();
     }
 
@@ -88,6 +100,8 @@ public sealed class CellStrip : ToolStrip
             string line = Settings.Shape == CellShape.Brush ? "   Shift: line" : "";
             return kind switch
             {
+                ToolKind.Blocked when EditsFlag && EraseMode => "Left: unflag   Right: flag" + line,
+                ToolKind.Blocked when EditsFlag => "Left: flag   Right: unflag" + line,
                 ToolKind.Blocked when EraseMode => "Left: free   Right: block" + line,
                 ToolKind.Blocked => "Left: block   Right: free" + line,
                 ToolKind.Heights when Settings.Mode == HeightMode.Raise => "Left: raise   Right: lower" + line + pick,
@@ -119,7 +133,10 @@ public sealed class CellStrip : ToolStrip
             button.IsChecked = shape == Settings.Shape;
         foreach (var (button, mode) in Modes)
             button.IsChecked = mode == Settings.Mode;
+        foreach (var (button, flag) in Masks)
+            button.IsChecked = flag == editsFlag;
         bool heights = kind == ToolKind.Heights, set = Settings.Mode == HeightMode.Set;
+        maskPart.IsVisible = kind == ToolKind.Blocked;
         erasePart.IsVisible = !heights;
         Erase.IsChecked = EraseMode;
         size.IsVisible = Settings.Shape == CellShape.Brush;
@@ -146,6 +163,8 @@ public sealed class CellStrip : ToolStrip
     {
         if (tool is not null)
         {
+            if (kind == ToolKind.Blocked)
+                tool.Field = editsFlag ? CellField.SurfaceFlag : CellField.Blocked;
             tool.Shape = Settings.Shape;
             tool.Size = Settings.BrushSize;
             tool.Mode = Settings.Mode;

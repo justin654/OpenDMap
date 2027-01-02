@@ -64,7 +64,10 @@ public sealed partial class MapPainter : IDisposable
                 DrawActors(canvas, window, frame.Actors, time);
         }
         if (layers.HasFlag(MapLayers.Effects))
-            DrawEffects(canvas, window, scene.Effects, time);
+            DrawEffects(canvas, window, scene.Effects, null, time);
+        if (layers.HasFlag(MapLayers.Exits)
+            && (layers.HasFlag(MapLayers.Effects) || time > 0 || frame.Preview.Ghosts.Any(g => g is Formats.Exit)))
+            DrawExitEffects(canvas, window, time);
         Backgrounds(BackgroundPlace.InFront);
         DrawAmbientLight(canvas, window, frame.AmbientLight);
         bool more = cells.Draw(canvas, window, frame, layers, pictures.Wait ? int.MaxValue : 32);
@@ -85,7 +88,12 @@ public sealed partial class MapPainter : IDisposable
         void Backgrounds(BackgroundPlace place)
         {
             if (layers.HasFlag(MapLayers.Backgrounds))
+            {
                 ground.DrawBackgrounds(canvas, window, scene, place, time, hidden ?? []);
+                DrawParallaxSprites(canvas, window, place, time);
+            }
+            if (layers.HasFlag(MapLayers.Effects))
+                DrawEffects(canvas, window, scene.Effects, place, time);
         }
     }
 
@@ -105,7 +113,7 @@ public sealed partial class MapPainter : IDisposable
     private void DrawSprites(SKCanvas canvas, MapWindow window, ImmutableArray<Sprite> sprites, long time)
     {
         var hidden = frame.Preview.Hidden;
-        uint cachedTint = 0xFFFFFFFFu;
+        var cachedLook = LookColor.Neutral;
         SKPaint? tintPaint = null;
         try
         {
@@ -113,54 +121,73 @@ public sealed partial class MapPainter : IDisposable
             {
                 if (!window.Sees(sprite.Place) || hidden.Contains(sprite.Id) || window.Screen(sprite.Place) is not { Width: > 0, Height: > 0 } to)
                     continue;
-                if (sprite.Tint == 0xFFFFFFFFu)
+                if (sprite.Look.IsNeutral)
                 {
                     pictures.Draw(canvas, sprite.Frames[FrameAt(sprite, time)], to, window.Zoom);
                     continue;
                 }
-                if (tintPaint is null || cachedTint != sprite.Tint)
+                if (tintPaint is null || cachedLook != sprite.Look)
                 {
-                    tintPaint?.ColorFilter?.Dispose();
-                    tintPaint?.Dispose();
-                    cachedTint = sprite.Tint;
-                    tintPaint = MakeTintPaint(cachedTint);
+                    Images.DisposeLookPaint(tintPaint);
+                    cachedLook = sprite.Look;
+                    tintPaint = Images.MakeLookPaint(cachedLook);
                 }
                 pictures.Draw(canvas, sprite.Frames[FrameAt(sprite, time)], to, window.Zoom, tintPaint);
             }
         }
         finally
         {
-            tintPaint?.ColorFilter?.Dispose();
-            tintPaint?.Dispose();
+            Images.DisposeLookPaint(tintPaint);
         }
     }
 
-    private static SKPaint MakeTintPaint(uint argb)
+    private void DrawParallaxSprites(SKCanvas canvas, MapWindow window, BackgroundPlace place, long time)
     {
-        float a = ((argb >> 24) & 0xFF) / 255f;
-        float r = ((argb >> 16) & 0xFF) / 255f;
-        float g = ((argb >> 8) & 0xFF) / 255f;
-        float b = (argb & 0xFF) / 255f;
-        return new SKPaint
-        {
-            ColorFilter = SKColorFilter.CreateColorMatrix(
-            [
-                r, 0, 0, 0, 0,
-                0, g, 0, 0, 0,
-                0, 0, b, 0, 0,
-                0, 0, 0, a, 0,
-            ]),
-        };
+        if (scene.LayerSprites.IsEmpty)
+            return;
+        foreach (var ps in scene.LayerSprites)
+            if (ps.Place == place)
+                DrawSprites(canvas, window.Parallax(places, ps.RateX, ps.RateY), [ps.Sprite], time);
     }
 
-    private void DrawEffects(SKCanvas canvas, MapWindow window, ImmutableArray<PlacedEffect> effects, long time)
+    /// <summary>Conquer.exe CTerrainLayer::LoadDataMap (0x00c77a8c) spawns the "Exit" 3D portal whirlpool at every .DMap Exit cell.</summary>
+    private void DrawExitEffects(SKCanvas canvas, MapWindow window, long time)
+    {
+        if (scene.ExitEffect is not var (model, localBounds))
+            return;
+        var hidden = frame.Preview.Hidden;
+        foreach (var item in frame.Exits)
+            if (!hidden.Contains(item.Id) && item.Thing is Formats.Exit exit)
+                DrawSingleExitEffect(canvas, window, exit, model, localBounds, time, opacity: 1f);
+        foreach (var ghost in frame.Preview.Ghosts)
+            if (ghost is Formats.Exit ghostExit)
+                DrawSingleExitEffect(canvas, window, ghostExit, model, localBounds, time, opacity: 0.85f);
+    }
+
+    private void DrawSingleExitEffect(SKCanvas canvas, MapWindow window, Formats.Exit exit, ResolvedEffect model, SKRectI localBounds,
+        long time, float opacity)
+    {
+        var (wx, wy) = places.CellMiddle(exit.X, exit.Y);
+        var bounds = new SKRectI(localBounds.Left + wx, localBounds.Top + wy, localBounds.Right + wx, localBounds.Bottom + wy);
+        if (!window.Sees(bounds))
+            return;
+        var obj = new Formats.EffectObject { Name = new(64, "Exit"), X = wx, Y = wy };
+        EffectPainter.Draw(canvas, window, pictures, new PlacedEffect(0, obj, model, bounds), time, opacity);
+    }
+
+    private void DrawEffects(SKCanvas canvas, MapWindow window, ImmutableArray<PlacedEffect> effects, BackgroundPlace? layerPlace, long time)
     {
         if (effects.IsEmpty)
             return;
         var hidden = frame.Preview.Hidden;
         foreach (var effect in effects)
-            if (!hidden.Contains(effect.Id) && window.Sees(effect.Bounds))
-                EffectPainter.Draw(canvas, window, pictures, effect, time);
+        {
+            if (effect.LayerPlace != layerPlace || hidden.Contains(effect.Id))
+                continue;
+            var view = window.Parallax(places, effect.RateX, effect.RateY);
+            if (view.Sees(effect.Bounds))
+                EffectPainter.Draw(canvas, view, pictures, effect, time);
+        }
     }
 
     private void DrawActors(SKCanvas canvas, MapWindow window, ImmutableArray<PlacedActor> actors, long time)

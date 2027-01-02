@@ -14,6 +14,7 @@ internal sealed class Sounds : IDisposable
     {
         this.window = window;
         window.View.ViewChanged += Sync;
+        player.SampleLoaded += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (playing) Sync(); });
     }
 
     public SoundPlayer Player => player;
@@ -28,11 +29,32 @@ internal sealed class Sounds : IDisposable
             playing = value;
             if (playing && !OperatingSystem.IsWindows())
                 window.Hint("Sound playback is only supported on Windows");
-            if (playing && window.Open?.State.Objects.Any(p => p.Thing is SoundObject) == true)
+            if (playing && window.Open?.HasAnyAudio == true)
                 window.Layers.Show(MapLayers.Sounds);
+            if (!playing)
+                player.StopAll();
             Sync();
+            if (playing)
+                WarnIfMissingAudio();
             window.UpdateActs();
         }
+    }
+
+    private void WarnIfMissingAudio()
+    {
+        if (window.Open is not { } map)
+            return;
+        string? candidate = ActiveRegionTrack(map)
+            ?? map.State.Objects.Select(p => p.Thing).OfType<SoundObject>().FirstOrDefault()?.File.Value;
+        if (!string.IsNullOrWhiteSpace(candidate) && !map.Files.Has(candidate))
+            window.Hint($"Audio files aren't in this client folder ({candidate})");
+    }
+
+    private string? ActiveRegionTrack(OpenMap map)
+    {
+        var (midX, midY) = window.View.Middle;
+        var (cellX, cellY) = map.State.Places.CellAt(midX, midY);
+        return map.MusicRegions.Where(r => r.ContainsCell(cellX, cellY)).MinBy(r => r.Area)?.PrimaryTrack;
     }
 
     public void Toggle() => Playing = !Playing;
@@ -47,12 +69,13 @@ internal sealed class Sounds : IDisposable
         }
         var (midX, midY) = window.View.Middle;
         var mapSounds = map.State.Objects
+            .Concat(map.State.Layers.SelectMany(l => l.Items))
             .Where(p => p.Thing is SoundObject)
             .Select(p => (p.Id, (SoundObject)p.Thing));
         var ghostSounds = map.Tools.Preview.Ghosts
             .OfType<SoundObject>()
             .Select((s, i) => (-1000 - i, s));
-        player.SetMapSounds(map.Files, mapSounds.Concat(ghostSounds), midX, midY);
+        player.SetMapAudio(map.Files, mapSounds.Concat(ghostSounds), ActiveRegionTrack(map), midX, midY);
     }
 
     /// <summary>Auditions a single SoundObject immediately (e.g. from the Properties panel or when picking in the Library).</summary>
@@ -70,6 +93,7 @@ internal sealed class Sounds : IDisposable
             window.Hint($"Can't play {Path.GetFileName(sound.File.Value)}");
     }
 
+    public void StopPreview() => player.StopPreview();
     public void StopAll() => player.StopAll();
 
     public void Dispose() => player.Dispose();

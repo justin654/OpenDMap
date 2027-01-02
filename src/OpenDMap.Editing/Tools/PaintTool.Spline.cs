@@ -222,7 +222,7 @@ public sealed partial class PaintTool
     {
         bool shore = on.ShoreUnderWater;
         int soft = shore ? Math.Clamp(Math.Max(Soft, 42), 28, 68) : Squares || on.OnCorners ? 0 : Soft;
-        var road = new SplineBand(Erase ? new SplineInk.Erase() : SplineInk.Of(Source), (shore ? Size + 0.55 * EdgeSize : Size) * MapGeometry.CellWidth, soft);
-        return (road, on.HasRim ? new(SplineInk.Of(EdgeSource), (Size + (shore ? 2.4 : 2) * EdgeSize) * MapGeometry.CellWidth, EdgeHard ? 0 : soft) : null);
+        var road = new SplineBand(Erase ? new SplineInk.Erase() : SplineInk.Of(Styled(Source)), (shore ? Size + 0.55 * EdgeSize : Size) * MapGeometry.CellWidth, soft);
+        return (road, on.HasRim ? new(SplineInk.Of(Styled(EdgeSource)), (Size + (shore ? 2.4 : 2) * EdgeSize) * MapGeometry.CellWidth, EdgeHard ? 0 : soft) : null);
     }
 }

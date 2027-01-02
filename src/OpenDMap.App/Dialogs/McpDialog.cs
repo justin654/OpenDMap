@@ -194,15 +194,15 @@ public sealed class McpDialog : Dialog
     internal static string MergeClaudeDesktopConfig(string? existingJson, string exePath, string? clientFolder)
     {
         JsonObject root;
-        try
-        {
-            root = !string.IsNullOrWhiteSpace(existingJson) && JsonNode.Parse(existingJson) is JsonObject parsed
-                ? parsed
-                : new JsonObject();
-        }
-        catch (JsonException)
+        if (string.IsNullOrWhiteSpace(existingJson))
         {
             root = new JsonObject();
+        }
+        else
+        {
+            var docOpts = new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+            root = JsonNode.Parse(existingJson, documentOptions: docOpts) as JsonObject
+                ?? throw new InvalidDataException("claude_desktop_config.json root must be a JSON object.");
         }
 
         if (root["mcpServers"] is not JsonObject servers)
@@ -257,11 +257,22 @@ public sealed class McpDialog : Dialog
 
     private void InstallClaudeDesktop()
     {
-        string configPath = GetClaudeDesktopConfigPath();
-        string? existing = File.Exists(configPath) ? File.ReadAllText(configPath) : null;
-        string merged = MergeClaudeDesktopConfig(existing, exePath, clientFolder);
-        UserFiles.SaveAtomic(configPath, Encoding.UTF8.GetBytes(merged));
-        ShowMessage($"Updated {configPath}. Restart Claude Desktop to connect.", wrong: false);
+        try
+        {
+            string configPath = GetClaudeDesktopConfigPath();
+            string? existing = File.Exists(configPath) ? File.ReadAllText(configPath) : null;
+            string merged = MergeClaudeDesktopConfig(existing, exePath, clientFolder);
+            UserFiles.SaveAtomic(configPath, Encoding.UTF8.GetBytes(merged));
+            ShowMessage($"Updated {configPath}. Restart Claude Desktop to connect.", wrong: false);
+        }
+        catch (Exception e) when (e is JsonException or InvalidDataException)
+        {
+            ShowMessage("claude_desktop_config.json contains malformed JSON; copy the snippet manually so existing servers aren't overwritten.", wrong: true);
+        }
+        catch (Exception e) when (FileProblems.OnDisk(e))
+        {
+            ShowMessage(UserFiles.Why(e), wrong: true);
+        }
     }
 
     private async Task<bool> TrySetClipboardAsync(string text)

@@ -76,7 +76,9 @@ public sealed partial class Library
         foreach (string file in FilesIn("map/scene", ".scene"))
             if (Text(260, file) is { } path)
                 yield return new SceneObject { File = path };
-        foreach (string file in FilesIn("sound", ".wav"))
+        foreach (string file in FilesIn("sound", ".wav").Concat(FilesIn("sound", ".mp3"))
+            .Concat(MusicRegionTable.Read(p => Try(() => client.Read(p))).AllTracks().Where(client.Has))
+            .Distinct(StringComparer.OrdinalIgnoreCase))
             if (Text(260, file) is { } path)
                 yield return new SoundObject { File = path, Range = 800, Volume = 80 };
         var effectTable = new Lazy<EffectTable>(() => EffectTable.Read(p => Try(() => client.Read(p))));

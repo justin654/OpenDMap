@@ -8,6 +8,27 @@ internal static class Images
 {
     public static readonly SKSamplingOptions Sharp = new(SKFilterMode.Nearest), Smooth = new(SKFilterMode.Linear);
 
+    /// <summary>Creates an <see cref="SKPaint"/> replicating Conquer.exe's ARGB modulation and 2x Light overbright factor.</summary>
+    public static SKPaint MakeLookPaint(Editing.LookColor look)
+    {
+        float boost = look.Light == 128 ? 1f : 2f * look.Light / 255f;
+        float a = look.A / 255f, r = look.R / 255f * boost, g = look.G / 255f * boost, b = look.B / 255f * boost;
+        var filter = SKColorFilter.CreateColorMatrix(
+        [
+            r, 0, 0, 0, 0,
+            0, g, 0, 0, 0,
+            0, 0, b, 0, 0,
+            0, 0, 0, a, 0,
+        ]);
+        return new SKPaint { ColorFilter = filter };
+    }
+
+    public static void DisposeLookPaint(SKPaint? paint)
+    {
+        paint?.ColorFilter?.Dispose();
+        paint?.Dispose();
+    }
+
     public static void Draw(SKCanvas canvas, SKImage image, SKRectI to, SKPaint? paint = null) =>
         canvas.DrawImage(image, SKRect.Create(image.Width, image.Height), to,
             to.Width == image.Width && to.Height == image.Height ? Sharp : Smooth, paint);

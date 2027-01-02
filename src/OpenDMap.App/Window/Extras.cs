@@ -245,6 +245,52 @@ internal sealed class Extras(MainWindow window)
         if (result.JumpTo is { } jump) await JumpToPortalTarget(jump);
     }
 
+    public string? WhyNotRegions() =>
+        window.Open is not { } map ? ActList.NoMap
+        : window.Commands.Busy || window.Projects.Loading ? ActList.StillBusy
+        : map.PrimaryMapId is null ? "This map has no number in GameMap" : null;
+
+    public async Task OpenRegionsEditor()
+    {
+        if (window.Open is not { } map || window.Client is not { } client) return;
+        if (map.PrimaryMapId is not { } mapId)
+        {
+            window.Hint("This map has no number in GameMap");
+            return;
+        }
+        var pt = window.View.Mouse ?? window.View.Middle;
+        var mapZones = map.MapRegions.Where(r => r.MapId == mapId).ToImmutableArray();
+        var musicZones = map.MusicRegions.Where(m => m.MapId == mapId).ToImmutableArray();
+        var dialog = new RegionsDialog(mapId, map.Project.Info.Name, mapZones, musicZones,
+            ClampCell(map, map.State.Places.CellAt(pt.X, pt.Y)), SelectionRect(map), (cx, cy) => LookAtClamped(map, cx, cy),
+            AvailableClientSounds(client),
+            path => window.Sounds.Preview(new SoundObject { File = new(260, path), Volume = 90 }, toggleIfSame: true),
+            window.Sounds.StopPreview);
+        if (await window.Dialogs.EditRegions(window, dialog) is not { } res) return;
+        var next = new EditedRegions(mapId, res.MapRegions, res.MusicRegions);
+        if (!map.Editor.Apply("Update map regions", s => s with { Regions = next })) return;
+        if (!res.MapRegions.IsEmpty) window.Layers.Show(Rendering.MapLayers.Regions);
+        if (!res.MusicRegions.IsEmpty) window.Layers.Show(Rendering.MapLayers.Sounds);
+        window.Properties.Refresh();
+        window.View.InvalidateVisual();
+        window.Hint($"Updated {res.MapRegions.Length} map zones & {res.MusicRegions.Length} music zones in project (press Install to write ini/)");
+    }
+
+    private static string[] AvailableClientSounds(OpenClient client)
+    {
+        var set = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (client.Library.IsCompletedSuccessfully)
+            foreach (var item in client.Library.Result.Find("", LibraryKind.Sound))
+                if (item.Example is SoundObject s && !string.IsNullOrWhiteSpace(s.File.Value))
+                    set.Add(s.File.Value.Replace('\\', '/'));
+        foreach (string f in client.Files.Loose.In("sound"))
+            if (Path.GetExtension(f).ToLowerInvariant() is ".mp3" or ".wav")
+                set.Add("sound/" + Path.GetFileName(f));
+        foreach (string t in MusicRegionTable.Read(client.Files.Read).AllTracks())
+            set.Add(t.Replace('\\', '/'));
+        return [.. set];
+    }
+
     public async Task JumpToPortalTarget(PortalJumpTarget target, string? viaLabel = null)
     {
         if (window.Client is not { } client) return;

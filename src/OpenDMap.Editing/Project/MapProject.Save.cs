@@ -32,15 +32,15 @@ public sealed partial class MapProject
             throw new GameFileException($"{name} can't be opened: {UserFiles.Why(e)}.");
         }
         var file = ProjectFile.Unpack(data, name, stop);
-        var state = StateOf(file.Map, file.OtherData, name,
+        var state = StateOf(file.Map, file.OtherData, file.Info.File,
             sortsLying) with { Files = file.Files.Where(f => ProjectFile.IsGround(f.Key, file.Info)).ToImmutableDictionary(),
-            Paint = file.Paint, Own = file.Own, Spawns = file.Spawns, AmbientLight = file.AmbientLight };
+            Paint = file.Paint, Own = file.Own, Spawns = file.Spawns, AmbientLight = file.AmbientLight, Regions = file.Regions };
         if (state.Paint is { } paint && GameText.PathKey(paint.Under.Path) != GameText.PathKey(state.Ground.Value))
             throw new GameFileException($"{name} can't be opened: its paint belongs to another ground.");
         if (file.Flooded is { } bits)
             state = state with { Flooded = WaterCells.Read(bits, state.Cells.Width, state.Cells.Height)
                 ?? throw new GameFileException($"{name} can't be opened: the file is damaged.") };
-        var original = file.Original is null ? null : StateOf(file.Original, file.OriginalOtherData, name, sortsLying);
+        var original = file.Original is null ? null : StateOf(file.Original, file.OriginalOtherData, file.Info.File, sortsLying);
         return new(file, state, original, saved, home(SafeFiles.Hash(data)));
     }
 
@@ -96,7 +96,7 @@ public sealed partial class MapProject
         var ours = needed.RemoveRange(state.Files.Keys.Select(GameText.PathKey));
         var file = new ProjectFile(Info, map, state.OtherData(null), original, originalOtherData, ours.AddRange(state.Files))
         {
-            Paint = paint, Own = state.Own, Spawns = state.Spawns, AmbientLight = state.AmbientLight,
+            Paint = paint, Own = state.Own, Spawns = state.Spawns, AmbientLight = state.AmbientLight, Regions = state.Regions,
             Flooded = paint?.Water is not null && state.Flooded is { } flooded ? WaterCells.Pack(flooded) : null,
             UnknownEntries = unknownEntries, UnknownFields = unknownFields,
         };
@@ -110,8 +110,9 @@ public sealed partial class MapProject
                 || !PaintFile.Same(again.Paint, paint) || !Same(again.Flooded, file.Flooded)
                 || !again.Own.SequenceEqual(file.Own, SameThing)
                 || !again.Spawns.SequenceEqual(file.Spawns)
+                || !EditedRegions.Same(again.Regions, file.Regions)
                 || (again.AmbientLight & 0xFFFFFFu) != (file.AmbientLight & 0xFFFFFFu)
-                || !Same(MapBytes(MapState.From(DMapFile.Read(map))), map))
+                || !Same(MapBytes(MapState.From(DMapFile.Read(map, Info.File))), map))
                 throw new InvalidOperationException("it would not come back the same, which is a mistake in OpenDMap");
         }
         catch (GameFileException e)

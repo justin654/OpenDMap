@@ -326,4 +326,87 @@ public sealed class EffectAndSoundTests
         b.Window.UpdateLayout();
         b.Picture("library-effect-thumbnails");
     });
+
+    [Fact]
+    public Task MusicRegion_ini_parses_zones_renders_overlays_counts_in_layers_and_plays_region_bgm() => Headless.Run(async () =>
+    {
+        using var tiny = TinyClient.WithGrounds(TinyKind.Ani);
+        uint mudId;
+        using (var probe = tiny.Open())
+            mudId = probe.Maps.First(m => m.File.Contains("mud", StringComparison.OrdinalIgnoreCase)).Id;
+
+        tiny.Write("sound/city_outer.wav", MakeToneWav(1600));
+        tiny.Write("sound/market_inner.wav", MakeToneWav(1600));
+        tiny.Write("ini/MusicRegion.ini", Encoding.UTF8.GetBytes($"""
+            // Newer Conquer 6000+/7000+ regional map audio
+            [MusicRegion001]
+            Mapid={mudId}
+            Bound_X=0
+            Bound_Y=0
+            Bound_CX=999
+            Bound_CY=999
+            TitleMusic=NULL
+            Amount=1
+            Music0=sound/city_outer.wav
+
+            [MusicRegion002]
+            Mapid={mudId}
+            Bound_X=4
+            Bound_Y=4
+            Bound_CX=6
+            Bound_CY=6
+            TitleMusic=sound/city_outer.wav
+            Amount=1
+            Music0=sound/market_inner.wav
+            """));
+
+        using var b = new WindowFixture(tiny.Folder);
+        b.Window.Sounds.Player.EnableHardwareOutput = false;
+        await b.Open("mud");
+        await Until(() => b.Get<LibraryPanel>("Things").Library is not null, "library loaded");
+
+        Assert.Equal(2, b.Map.MusicRegions.Length);
+        Assert.True(b.Map.HasAnyAudio);
+
+        // Center inside inner MusicRegion002 (cell 6, 6) and toggle Play sounds ON -> auto-reveals MapLayers.Sounds and plays BGM!
+        var (inX, inY) = b.State.Places.CellMiddle(6, 6);
+        b.View.CenterOn(inX, inY, 1.0);
+        Click(b.Window, b.Get<ToggleButton>("SoundButton"));
+        await b.Settled();
+
+        Assert.True(b.Window.Layers.On.HasFlag(MapLayers.Sounds));
+        Assert.True(b.Window.Sounds.Player.HasActiveAudio);
+
+        short[] slice = new short[2048];
+        Assert.True(b.Window.Sounds.Player.MixSlice(slice));
+        Assert.Contains(slice, s => s != 0);
+
+        // Pan outside inner region into outer region (cell 1, 1) -> still covered by whole-map MusicRegion001
+        var (outX, outY) = b.State.Places.CellMiddle(1, 1);
+        b.View.CenterOn(outX, outY, 1.0);
+        Assert.True(b.Window.Sounds.Player.HasActiveAudio);
+
+        b.Picture("music-regions-overlay");
+    });
+
+    [Fact]
+    public void Mp3_decoder_rejects_invalid_bytes_and_decodes_mpeg_layer3_frames_on_windows()
+    {
+        Assert.Null(WavSample.TryDecode([]));
+        Assert.Null(WavSample.TryDecode(new byte[64]));
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        // Build 6 minimal valid MPEG-1 Layer III 44.1 kHz 128 kbps stereo frames (417 bytes each: sync FF FB 90 64)
+        const int FrameSize = 417, FrameCount = 6;
+        byte[] mp3 = new byte[FrameSize * FrameCount];
+        for (int i = 0; i < FrameCount; i++)
+        {
+            int o = i * FrameSize;
+            (mp3[o], mp3[o + 1], mp3[o + 2], mp3[o + 3]) = (0xFF, 0xFB, 0x90, 0x64);
+        }
+        var decoded = WavSample.TryDecode(mp3);
+        Assert.NotNull(decoded);
+        Assert.True(decoded!.FrameCount > 0);
+    }
 }

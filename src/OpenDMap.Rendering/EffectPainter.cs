@@ -404,8 +404,10 @@ public static class EffectPainter
     private static Matrix4x4 BuildTurnMatrix(EffectTurn t)
     {
         static float Rad(float a) => MathF.Abs(a) > 6.3f ? a * (MathF.PI / 180f) : a;
+        // Conquer.exe CreateNewEx (0x00c76f1d) overwrites Float1 with Float2 into C3's X-tilt slot and leaves Y-pitch 0.
+        float rx = t.RotateY != 0f || t.RotateX == 0f ? t.RotateY : t.RotateX;
         return Matrix4x4.CreateScale(t.ScaleX == 0f ? 1f : t.ScaleX, t.ScaleY == 0f ? 1f : t.ScaleY, t.ScaleZ == 0f ? 1f : t.ScaleZ)
-            * Matrix4x4.CreateRotationX(Rad(t.RotateX)) * Matrix4x4.CreateRotationY(Rad(t.RotateY)) * Matrix4x4.CreateRotationZ(Rad(t.RotateZ));
+            * Matrix4x4.CreateRotationX(Rad(rx)) * Matrix4x4.CreateRotationZ(Rad(t.RotateZ));
     }
 
     internal static string? FindTexture(GameFiles files, string c3Path, string? rawTex, ReadOnlySpan<string> extraFolders)

@@ -14,10 +14,13 @@ A `.7z` in `map/map` is the same file, alone in a 7-Zip archive.
 | 4 | Number of layers, then the layers |
 | 8 | **From 1005:** always 0 where seen. 5517's one map of version 1005 ends without them |
 
-**A row** is one cell after another, 6 bytes each: blocked (0 = free), ground type, height (signed). After the row comes a
-check number of 4 bytes, the sum over the row, for cell x in row y:
+**A row** is one cell after another, 6 bytes each: mask (`0x01` = blocked/unwalkable, `0x04` = walkable secondary surface flag),
+ground type, height (signed). After the row comes a check number of 4 bytes, the sum over the row, for cell x in row y:
 
     blocked * (type + y + 1) + (height + 2) * (x + 1 + type)
+
+Note: Newer `Conquer.exe` (`v7878`) checks whether the map filename stem ends in `_new` (`m_bIsNewMap`) before reading
+`CoverObject.Extra` (`0x00c789a1`) and `MapLayer.Extra` (`0x00c776cc`), so `v1005`/`v1006` custom maps should end in `_new`.
 
 **A layer**: index, kind (4 where seen), move rate x, move rate y, then from 1005 three more ints (160, 5, 6 in nearly every
 map: probably the alpha and two blend modes for type 28), then a list of objects.
@@ -46,14 +49,15 @@ OpenDMap writes a new layer with kind 4, both rates 30 and the three ints 160, 5
 | Type | What | Fields |
 |---|---|---|
 | 1 | Scene | Text(260) file, x, y in cells |
-| 4 | Picture | Text(260) table, Text(128) name, cell x, y, base width, height in cells, offset x, y in pixels, milliseconds per frame; from 1005 one more int (0 in all but one of about 150,000) |
+| 3 | Scene sprite | Text(260) table, Text(128) name, cell x, y, offset x, y in pixels, milliseconds per frame, show way (`C2DMapSceneObj` on parallax `SceneLayer`) |
+| 4 | Picture | Text(260) table, Text(128) name, cell x, y, base width, height in cells, offset x, y in pixels, milliseconds per frame; from 1005 (when `_new`) one more int |
 | 24 | Picture lying on the ground | the same as 4 |
 | 8 | Background | Text(260) ground file |
 | 28 | Blended background | the same as 8. Not seen in any map so far |
 | 10 | Effect | Text(64) name, x, y in world pixels. Maps below 1005 use this kind, later ones 19; so an effect copied between them has to change its kind |
-| 19 | Turned effect | the same as 10; from 1005 also six floats: rotation x, y, z, scale x, y, z. 7878's `newbie` is version 1004 and has type 19 **without** them |
+| 19 | Turned effect | the same as 10; from 1005 also six floats: rotation x, y, z (radians; `Conquer.exe` overwrites float 1 with float 2 as X-tilt and uses float 3 as Z-spin), scale x, y, z. 7878's `newbie` is version 1004 and has type 19 **without** them |
 | 15 | Sound | Text(260) file, x, y in world pixels, range, volume. No version 1006 map we know has one, but it was heard in the game there too (tried with `water.wav`) |
 
-**`.OtherData`** beside some maps (323 in 7878) is text like an .ini: more about the map's pictures, such as their colours and sizes. A section like `[InteractiveLayer0]` (standing) or `[TerrainLayerPicSize0]` (lying) has `MapObjAmount=` and for each entry `MapObjIndex0=` with the picture's **position** in the map's list, then its values with the same number at the end. So the file only fits the map it was made for: one more picture in the middle, and everything after it is about the wrong one. 256 of 7878's files only have the sizes of the pictures. What the game does with the file is not tested.
+**`.OtherData`** beside some maps (323 in 7878) is text like an .ini: more about the map's pictures and layers. `[TerrainLayer0]` (lying + ground `Puzzle*`), `[InteractiveLayer0]` (standing), and `[SceneLayer{Index}]` (parallax backgrounds & Type 3 sprites) hold layer-wide `Alpha, Light, Red, Green, Blue` and `PuzzleAlpha, PuzzleLight, PuzzleRed, PuzzleGreen, PuzzleBlue`, where `Light` (`0..255`, `128 = 1.0x`, `255 = 2.0x`) sets `Sprite_SetHighLightFactor` overbright/darkening. Sections with `MapObjAmount=` list `MapObjIndex0=` by the picture's **position** in the map's list (`*Layer0` for per-sprite `Alpha/Light/Red/Green/Blue`, `*PicSize0` for pre-load culling `Width/Height`).
 
 `.Part` files are text left by an old tool.

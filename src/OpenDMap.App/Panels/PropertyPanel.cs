@@ -20,15 +20,16 @@ namespace OpenDMap.App;
 public sealed class PropertyPanel : UserControl
 {
     private const double LineHeight = 24, Gap = 6, Usual = 166;
-    private static readonly (string Name, uint Argb)[] AmbientPresets =
+    private static readonly (string Name, LookColor Look)[] AmbientPresets =
     [
-        ("Daylight", 0xFFFFFFFFu), ("Moonlight Night", 0xFF5872A8u), ("Sunset / Dusk", 0xFFFFA870u),
-        ("Dungeon Crimson", 0xFFB85858u), ("Jade Mist", 0xFF78C8B0u), ("Abyssal Twilight", 0xFF6C5CA8u),
+        ("Daylight", new(0xFFFFFFFFu)), ("Moonlight Night", new(0xFF5872A8u)), ("Sunset / Dusk", new(0xFFFFA870u)),
+        ("Dungeon Crimson", new(0xFFB85858u)), ("Jade Mist", new(0xFF78C8B0u)), ("Abyssal Twilight", new(0xFF6C5CA8u)),
     ];
-    private static readonly (string Name, uint Argb)[] SpriteTintPresets =
+    internal static readonly (string Name, LookColor Look)[] SpriteLookPresets =
     [
-        ("Normal (100%)", 0xFFFFFFFFu), ("Translucent (70%)", 0xB4FFFFFFu), ("Mist / Ghost (45%)", 0x73FFFFFFu),
-        ("Warm Torchlight", 0xFFFFCFA0u), ("Moonlit Cool", 0xFF98B4E8u), ("Shadowed", 0xFF888888u),
+        ("Normal (1.0×)", LookColor.Neutral), ("Overbright (1.5×)", new(0xFFFFFFFFu, 192)),
+        ("Max Glow (2.0×)", new(0xFFFFFFFFu, 255)), ("Translucent (70%)", new(0xB4FFFFFFu, 128)),
+        ("Warm Torchlight", new(0xFFFFCFA0u, 150)), ("Moonlit Cool", new(0xFF98B4E8u, 115)), ("Shadowed", new(0xFF888888u, 96)),
     ];
 
     private sealed record Line(PropertyField Field, TextBox[] Boxes, TextBlock Problem);
@@ -50,6 +51,7 @@ public sealed class PropertyPanel : UserControl
     public Thumbnails? Pictures { get; set; }
     public event Action? Entered;
     internal event Action<SoundObject>? SoundPreviewWanted;
+    internal event Action? RegionsWanted;
 
     protected override Size MeasureOverride(Size available)
     {
@@ -78,13 +80,15 @@ public sealed class PropertyPanel : UserControl
 
     private static bool SameForPanel(MapState a, MapState b) =>
         a.Exits == b.Exits && a.PlacedSpawns == b.PlacedSpawns && a.Lying == b.Lying && a.Objects == b.Objects
-        && a.Layers == b.Layers && (a.Paint is null) == (b.Paint is null) && a.AmbientLight == b.AmbientLight && ReferenceEquals(a.Looks, b.Looks);
+        && a.Layers == b.Layers && (a.Paint is null) == (b.Paint is null) && a.AmbientLight == b.AmbientLight
+        && ReferenceEquals(a.Regions, b.Regions) && ReferenceEquals(a.Looks, b.Looks);
 
     private void Fill(Placed[] chosen)
     {
         (shown, resetTint) = ([], null);
         lines.Clear();
         rows.Children.Clear();
+        (rows.Spacing, rows.Margin) = (Gap, new(12, 11));
         if (map is null) { AddText("No map open").Classes.Add("dim"); return; }
         if (chosen.Length == 0) { AboutMap(map); return; }
         shown = chosen;
@@ -98,90 +102,188 @@ public sealed class PropertyPanel : UserControl
     private void AboutMap(OpenMap open)
     {
         var (scene, state) = (open.Scene, open.State);
-        AddHead(new Icon { Data = Icons.Program }, open.Project.Info.Name, null);
+        (rows.Spacing, rows.Margin) = (3, new(12, 6));
+        AddHead(new Icon { Data = Icons.Program }, open.Project.Info.Name, null, rowHeight: 22);
         About("Size", $"{state.Cells.Width} × {state.Cells.Height} cells");
-        About("Number", open.Item is { Numbers.Length: > 0 } item ? item.NumberText : open.Project.Info.Number is { } number ? $"{number}" : "not in the client's list");
-        About("Ground", scene.Ground is null ? "none" : state.Paint is not null || scene.Ground is PaintedGround ? "painted" : $"{scene.PieceSize}-pixel pieces");
+        About("Number", MapNumberText(open));
+        About("Ground", GroundKindText(scene, state));
         About("File format", $"{state.Version}");
-        AddColorRow("Ambient light", "Ambient light", "Map ambient lighting tint (cq_map.color)", "Map Ambient Lighting (cq_map.color)", false, AmbientPresets,
-            () => 0xFF000000u | (open.State.AmbientLight & 0xFFFFFFu), c => FormatColor(c, AmbientPresets, false),
-            picked => { if (map == open && !open.Editor.Busy && (open.State.AmbientLight & 0xFFFFFFu) != (picked & 0xFFFFFFu)) open.Editor.Apply("Ambient light", s => s with { AmbientLight = 0xFF000000u | (picked & 0xFFFFFFu) }); });
-        void About(string name, string text) => rows.Children.Add(RowOf(name, [new SelectableTextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }]));
+        AddMapLookRows(open);
+        void About(string name, string text) => rows.Children.Add(RowOf(name, [new SelectableTextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis }], rowHeight: 17, labelMax: 74));
+    }
+
+    private static string MapNumberText(OpenMap open) =>
+        open.Item is { Numbers.Length: > 0 } item ? item.NumberText
+        : open.Project.Info.Number is { } number ? $"{number}" : "not in the client's list";
+
+    private static string GroundKindText(MapScene scene, MapState state) =>
+        scene.Ground is null ? "none" : state.Paint is not null || scene.Ground is PaintedGround ? "painted" : $"{scene.PieceSize}-pixel pieces";
+
+    private void AddMapLookRows(OpenMap open)
+    {
+        var (groundBtn, refreshGround) = MakeLookButton("Ground tint", "Ground terrain .OtherData Puzzle* tint & light", "Ground Terrain Tint & Light (.OtherData)",
+            allowAlpha: true, allowLight: true, SpriteLookPresets, () => open.State.Looks?.GroundLook ?? LookColor.Neutral,
+            picked => ApplyToMap(open, "Ground tint", s => PictureLooks.SetGroundLook(s, picked)), height: 22, compact: true, neutralLabel: "Ground");
+        var (layerBtn, refreshLayer) = MakeLookButton("Sprite layer tint", "Standing layer .OtherData header tint & light", "Standing Layer Tint & Light (.OtherData)",
+            allowAlpha: true, allowLight: true, SpriteLookPresets, () => open.State.Looks?.LayerSpritesLook(isLying: false) ?? LookColor.Neutral,
+            picked => ApplyToMap(open, "Layer tint", s => PictureLooks.SetLayerSpritesLook(s, isLying: false, picked)), height: 22, compact: true, neutralLabel: "Sprites");
+        rows.Children.Add(RowOf("Tints", [groundBtn, layerBtn], ".OtherData ground & standing sprite layer tints", rowHeight: 22, labelMax: 74));
+
+        var (ambientBtn, refreshAmbient) = MakeLookButton("Ambient light", "Map ambient lighting tint (cq_map.color)", "Map Ambient Lighting (cq_map.color)",
+            allowAlpha: false, allowLight: false, AmbientPresets, () => new(0xFF000000u | (open.State.AmbientLight & 0xFFFFFFu)),
+            picked => ApplyToMap(open, "Ambient light", s => (s.AmbientLight & 0xFFFFFFu) == (picked.Argb & 0xFFFFFFu) ? s : s with { AmbientLight = 0xFF000000u | (picked.Argb & 0xFFFFFFu) }), height: 22, compact: true);
+        bool hasId = open.PrimaryMapId is not null;
+        int zoneCount = open.MapRegions.Length + open.MusicRegions.Length;
+        var zonesBtn = new Button
+        {
+            Classes = { "tool" }, Height = 22, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
+            Padding = new(5, 0), Focusable = false, IsEnabled = hasId, Content = zoneCount > 0 ? $"Zones ({zoneCount})…" : "Zones…",
+            [ToolTip.TipProperty] = hasId ? "Edit client ini/region.ini & MusicRegion.ini zones  Ctrl+Shift+R" : "This map has no number in GameMap",
+        };
+        ToolTip.SetShowOnDisabled(zonesBtn, true);
+        AutomationProperties.SetName(zonesBtn, "Map and music regions");
+        zonesBtn.Click += (_, _) => RegionsWanted?.Invoke();
+        rows.Children.Add(RowOf("World", [ambientBtn, zonesBtn], "Ambient lighting & client region.ini / MusicRegion.ini zones", rowHeight: 22, labelMax: 74));
+        resetTint = () => { refreshGround(); refreshLayer(); refreshAmbient(); };
+    }
+
+    private void ApplyToMap(OpenMap open, string step, Func<MapState, MapState> edit)
+    {
+        if (map == open && !open.Editor.Busy)
+            open.Editor.Apply(step, edit);
     }
 
     private void AddPictureTintRow(OpenMap open, Placed[] pictures)
     {
         var ids = pictures.Select(p => p.Id).ToHashSet();
-        uint? CommonTint()
+        LookColor? CommonLook()
         {
-            uint[] tints = [.. shown.Select(p => open.State.Looks?.TintOf(p.Id, ((CoverObject)p.Thing).OnGround) ?? 0xFFFFFFFFu)];
-            return tints.Length > 0 && tints.Distinct().Count() == 1 ? tints[0] : null;
+            LookColor[] looks = [.. shown.Select(p => open.State.Looks?.OwnSpriteLookOf(p.Id, ((CoverObject)p.Thing).OnGround) ?? LookColor.Neutral)];
+            return looks.Length > 0 && looks.Distinct().Count() == 1 ? looks[0] : null;
         }
-        resetTint = AddColorRow("Tint / alpha", "Tint and alpha", "Per-sprite .OtherData ARGB tint & opacity", "Sprite Tint & Opacity (.OtherData)", true, SpriteTintPresets, CommonTint,
-            c => c is { } v ? FormatColor(v, SpriteTintPresets, true) : "Mixed ▾",
-            picked => { if (map == open && !open.Editor.Busy) open.Editor.Apply("Tint picture", s => PictureLooks.SetPictureTint(s, ids, picked)); });
+        var (btn, refresh) = MakeLookButton("Tint and light", "Per-sprite .OtherData ARGB tint, opacity & overbright light", "Sprite Tint & Light (.OtherData)",
+            allowAlpha: true, allowLight: true, SpriteLookPresets, CommonLook,
+            picked => { if (map == open && !open.Editor.Busy) open.Editor.Apply("Tint picture", s => PictureLooks.SetPictureLook(s, ids, picked.Argb, picked.Light)); });
+        rows.Children.Add(RowOf("Tint / light", [btn], "Per-sprite .OtherData ARGB tint, opacity & overbright light"));
+        resetTint = refresh;
     }
 
-    private Action AddColorRow(string rowName, string a11y, string tip, string title, bool allowAlpha, (string Name, uint Argb)[] presets, Func<uint?> read, Func<uint?, string> format, Action<uint> onApply)
+    private static (Button Button, Action Refresh) MakeLookButton(string a11y, string tip, string title, bool allowAlpha, bool allowLight,
+        (string Name, LookColor Look)[] presets, Func<LookColor?> read, Action<LookColor> onApply, double height = LineHeight,
+        bool compact = false, string? neutralLabel = null)
     {
-        var (swatch, label) = (Chip(read() ?? 0xFFFFFFFFu), new TextBlock { Text = format(read()), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
+        string LabelText(LookColor? c) => FormatLook(c, presets, allowAlpha, allowLight, compact, neutralLabel);
+        var (swatch, label) = (Chip((read() ?? LookColor.Neutral).Argb),
+            new TextBlock { Text = LabelText(read()), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         var btn = new Button
         {
-            Classes = { "tool" }, Height = LineHeight, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
-            Padding = new(6, 0), Focusable = false, Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { swatch, label } },
+            Classes = { "tool" }, Height = height, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new(compact ? 5 : 6, 0), Focusable = false, Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { swatch, label } },
         };
         AutomationProperties.SetName(btn, a11y);
         ToolTip.SetTip(btn, tip);
-        btn.Click += (_, _) => ShowColorFlyout(btn, title, read() ?? 0xFFFFFFFFu, allowAlpha, presets, onApply);
-        rows.Children.Add(RowOf(rowName, [btn], tip));
-        return () => { uint? c = read(); swatch.Background = ChipBrush(c ?? 0xFFFFFFFFu); label.Text = format(c); };
+        btn.Click += (_, _) => ShowLookFlyout(btn, title, read() ?? LookColor.Neutral, allowAlpha, allowLight, presets, onApply);
+        return (btn, () => { var c = read(); swatch.Background = ChipBrush((c ?? LookColor.Neutral).Argb); label.Text = LabelText(c); });
     }
 
-    private static string FormatColor(uint? argb, (string Name, uint Argb)[] presets, bool alpha)
+    internal static string FormatLook(LookColor? look, (string Name, LookColor Look)[] presets, bool alpha, bool light,
+        bool compact = false, string? neutralLabel = null)
     {
-        uint v = argb ?? 0xFFFFFFFFu;
-        if (presets.FirstOrDefault(p => p.Argb == v).Name is { Length: > 0 } n) return alpha ? $"{n} ▾" : $"{n} (#{v & 0xFFFFFFu:X6}) ▾";
-        int pct = (int)Math.Round(((v >> 24) & 0xFF) * 100.0 / 255.0);
-        return !alpha || pct == 100 ? $"#{v & 0xFFFFFFu:X6} ▾" : $"#{v & 0xFFFFFFu:X6} · {pct}% ▾";
+        if (look is not { } v) return "Mixed ▾";
+        if (compact) return FormatCompactLook(v, presets, light, neutralLabel);
+        if (presets.FirstOrDefault(p => p.Look == v).Name is { Length: > 0 } n)
+            return alpha ? $"{n} ▾" : $"{n} (#{v.Argb & 0xFFFFFFu:X6}) ▾";
+        int pct = (int)Math.Round(v.A * 100.0 / 255.0);
+        string text = !alpha || pct == 100 ? $"#{v.Argb & 0xFFFFFFu:X6}" : $"#{v.Argb & 0xFFFFFFu:X6} · {pct}%";
+        if (light && v.Light != 128)
+            text += $" · {LightRatio(v.Light)}×";
+        return $"{text} ▾";
     }
 
-    private static void ShowColorFlyout(Control anchor, string title, uint initialArgb, bool allowAlpha, (string Name, uint Argb)[] presets, Action<uint> onApply)
+    private static string FormatCompactLook(LookColor v, (string Name, LookColor Look)[] presets, bool light, string? neutralLabel)
+    {
+        if (neutralLabel is not null)
+            return v.IsNeutral ? $"{neutralLabel} ▾"
+                : v.Argb == 0xFFFFFFFFu && light ? $"{LightRatio(v.Light)}× ▾" : $"#{v.Argb & 0xFFFFFFu:X6} ▾";
+        return presets.FirstOrDefault(p => p.Look == v).Name is { Length: > 0 } n ? $"{n} ▾" : $"#{v.Argb & 0xFFFFFFu:X6} ▾";
+    }
+
+    private static string LightRatio(byte light) => (2.0 * light / 255.0).ToString("0.##", CultureInfo.InvariantCulture);
+
+    internal static void ShowLookFlyout(Control anchor, string title, LookColor initial, bool allowAlpha, bool allowLight,
+        (string Name, LookColor Look)[] presets, Action<LookColor> onApply)
     {
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         string Hex(uint c) => !allowAlpha || (c >> 24) == 0xFF ? $"#{c & 0xFFFFFFu:X6}" : $"#{c:X8}";
-        var hexBox = new TextBox { Text = Hex(initialArgb), PlaceholderText = allowAlpha ? "#AARRGGBB or #RRGGBB" : "#RRGGBB", Width = 148 };
+        var hexBox = new TextBox { Text = Hex(initial.Argb), PlaceholderText = allowAlpha ? "#AARRGGBB or #RRGGBB" : "#RRGGBB", Width = allowLight ? 112 : 148 };
+        var lightBox = new TextBox { Text = initial.Light.ToString(CultureInfo.InvariantCulture), Width = 48, IsVisible = allowLight };
+        ToolTip.SetTip(lightBox, "Light (0–255; 128 = 1.0× normal, 255 = 2.0× overbright)");
         var err = new TextBlock { Classes = { "problem" }, IsVisible = false, FontSize = 11 };
         var applyBtn = new Button { Classes = { "tool", "accent" }, Content = "Apply", Height = 26, Padding = new(10, 0) };
         void Commit()
         {
-            if (!TryParseColorHex(hexBox.Text ?? "", allowAlpha, out uint parsed)) { err.Text = allowAlpha ? "Use #RRGGBB or #AARRGGBB" : "Use #RRGGBB (e.g. #5872A8)"; err.IsVisible = true; return; }
+            if (!TryParseLook(hexBox.Text ?? "", lightBox.Text ?? "128", allowAlpha, allowLight, out var parsed, out string? problem))
+            {
+                (err.Text, err.IsVisible) = (problem, true);
+                return;
+            }
             flyout.Hide();
             onApply(parsed);
         }
         applyBtn.Click += (_, _) => Commit();
         hexBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Commit(); } };
-        var list = new StackPanel { Spacing = 3 };
-        foreach (var (pName, pArgb) in presets)
-        {
-            var btn = new Button
-            {
-                Classes = { "tool" }, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Height = 25, Padding = new(6, 0),
-                Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { Chip(pArgb), new TextBlock { Text = $"{pName}  ({Hex(pArgb)})", VerticalAlignment = VerticalAlignment.Center, FontSize = 11.5 } } },
-            };
-            btn.Click += (_, _) => { flyout.Hide(); onApply(pArgb); };
-            list.Children.Add(btn);
-        }
+        lightBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Commit(); } };
+        var list = BuildPresetList(presets, Hex, picked => { flyout.Hide(); onApply(picked); });
+        var inputs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { hexBox } };
+        if (allowLight) inputs.Children.Add(lightBox);
+        inputs.Children.Add(applyBtn);
         flyout.Content = new Border
         {
-            Width = 248, Padding = new(10),
-            Child = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 12 }, list,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { hexBox, applyBtn } }, err } },
+            Width = 260, Padding = new(10),
+            Child = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 12 }, list, inputs, err } },
         };
         flyout.ShowAt(anchor);
     }
 
-    private static Border Chip(uint argb) => new() { Width = 13, Height = 13, CornerRadius = new(3), BorderBrush = Colours.Track, BorderThickness = new(1), Background = ChipBrush(argb) };
-    private static SolidColorBrush ChipBrush(uint argb) => new(Color.FromArgb((byte)Math.Max(90u, (argb >> 24) & 0xFFu), (byte)((argb >> 16) & 0xFFu), (byte)((argb >> 8) & 0xFFu), (byte)(argb & 0xFFu)));
+    private static StackPanel BuildPresetList((string Name, LookColor Look)[] presets, Func<uint, string> hex, Action<LookColor> pick)
+    {
+        var list = new StackPanel { Spacing = 3 };
+        foreach (var (pName, pLook) in presets)
+        {
+            string suffix = pLook.Light == 128 ? hex(pLook.Argb) : $"{hex(pLook.Argb)}, L={pLook.Light}";
+            var btn = new Button
+            {
+                Classes = { "tool" }, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Height = 25, Padding = new(6, 0),
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { Chip(pLook.Argb),
+                    new TextBlock { Text = $"{pName}  ({suffix})", VerticalAlignment = VerticalAlignment.Center, FontSize = 11.5 } } },
+            };
+            btn.Click += (_, _) => pick(pLook);
+            list.Children.Add(btn);
+        }
+        return list;
+    }
+
+    private static bool TryParseLook(string hexText, string lightText, bool allowAlpha, bool allowLight, out LookColor look, out string? problem)
+    {
+        look = LookColor.Neutral;
+        problem = null;
+        if (!TryParseColorHex(hexText, allowAlpha, out uint argb))
+        {
+            problem = allowAlpha ? "Use #RRGGBB or #AARRGGBB" : "Use #RRGGBB (e.g. #5872A8)";
+            return false;
+        }
+        int light = 128;
+        if (allowLight && (!int.TryParse(lightText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out light) || light is < 0 or > 255))
+        {
+            problem = "Light must be 0–255 (128 = 1.0×)";
+            return false;
+        }
+        look = new(argb, (byte)light);
+        return true;
+    }
+
+    internal static Border Chip(uint argb) => new() { Width = 13, Height = 13, CornerRadius = new(3), BorderBrush = Colours.Track, BorderThickness = new(1), Background = ChipBrush(argb) };
+    internal static SolidColorBrush ChipBrush(uint argb) => new(Color.FromArgb((byte)Math.Max(90u, (argb >> 24) & 0xFFu), (byte)((argb >> 16) & 0xFFu), (byte)((argb >> 8) & 0xFFu), (byte)(argb & 0xFFu)));
 
     internal static bool TryParseColorHex(string text, bool allowAlpha, out uint argb)
     {
@@ -230,22 +332,22 @@ public sealed class PropertyPanel : UserControl
         else AddHead(new Icon { Data = thing is Exit ? Icons.Exit : Icons.Sounds }, item.Title, tip);
     }
 
-    private void AddHead(Control sign, string text, string? tip, Control? right = null)
+    private void AddHead(Control sign, string text, string? tip, Control? right = null, double rowHeight = LineHeight)
     {
         var name = new SelectableTextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(name, tip);
         DockPanel.SetDock(sign, Dock.Left);
-        var dock = new DockPanel { Height = LineHeight, HorizontalSpacing = 8, Children = { sign } };
+        var dock = new DockPanel { Height = rowHeight, HorizontalSpacing = 8, Children = { sign } };
         if (right is not null) { DockPanel.SetDock(right, Dock.Right); dock.Children.Add(right); }
         dock.Children.Add(name);
         rows.Children.Add(dock);
     }
 
-    private static Grid RowOf(string name, Control[] parts, string? tip = null)
+    private static Grid RowOf(string name, Control[] parts, string? tip = null, double rowHeight = LineHeight, double labelMax = 94)
     {
         var label = new TextBlock { Classes = { "dim" }, Text = name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         ToolTip.SetTip(label, tip);
-        var row = new Grid { ColumnDefinitions = [new(GridLength.Star) { MaxWidth = 94 }], ColumnSpacing = Gap, RowDefinitions = [new(LineHeight, GridUnitType.Pixel), new(GridLength.Auto)], Children = { label } };
+        var row = new Grid { ColumnDefinitions = [new(GridLength.Star) { MaxWidth = labelMax }], ColumnSpacing = Gap, RowDefinitions = [new(rowHeight, GridUnitType.Pixel), new(GridLength.Auto)], Children = { label } };
         foreach (var part in parts) { Grid.SetColumn(part, row.ColumnDefinitions.Count); row.ColumnDefinitions.Add(new(1d / parts.Length, GridUnitType.Star) { MinWidth = 36 }); row.Children.Add(part); }
         return row;
     }

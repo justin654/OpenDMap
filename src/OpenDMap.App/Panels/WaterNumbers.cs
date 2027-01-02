@@ -74,8 +74,8 @@ internal sealed class WaterNumbers : Border
             Children =
             {
                 looks,
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 20,
-                    Children = { Named("Colour", Colour), Named("Picture", Picture) } },
+                new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 10, LineSpacing = 2,
+                    Children = { Named("Colour", Colour), Named("Picture", Picture), Stochastic } },
                 opacity, drift, Take,
             },
         };
@@ -86,6 +86,10 @@ internal sealed class WaterNumbers : Border
     public Button Colour { get; }
     /// <summary>Opens the list of pictures.</summary>
     public Button Picture { get; }
+    public CheckBox Stochastic { get; } = new()
+    {
+        Name = "WaterStochastic", Content = "Stochastic", Focusable = false, VerticalAlignment = VerticalAlignment.Center,
+    };
     /// <summary>Hidden if the map has none.</summary>
     public Button Take { get; } = new() { Name = "TakeWater", Content = "Take map's water", Height = 24, Padding = new(10, 1),
         Focusable = false, IsVisible = false };
@@ -93,6 +97,7 @@ internal sealed class WaterNumbers : Border
     /// <summary>The name of the step, and the look. It comes many times in a drag, and then <see cref="Done"/>.</summary>
     public event Action<string, PaintSource>? LookChanged;
     public event Action? Done;
+    public event Action<bool>? StochasticChanged;
     /// <summary>Another water of the map is wanted in the hand.</summary>
     public event Action<PaintSource>? Chosen;
     public event Action? NewWanted;
@@ -107,6 +112,8 @@ internal sealed class WaterNumbers : Border
         filling = true;
         opacity.Usual = PercentOf(now.Usual);
         opacity.Value = PercentOf(now.Colour);
+        Stochastic.IsVisible = now.Look.CanStochastic;
+        Stochastic.IsChecked = now.Look.Stochastic;
         filling = false;
         ShowLooks(now);
         chip.Background = new SolidColorBrush(0xFF000000 | now.Colour);
@@ -172,6 +179,12 @@ internal sealed class WaterNumbers : Border
 
     private void Join()
     {
+        ToolTip.SetTip(Stochastic, "Break up repeating 256px water grid with a seamless 1024×1024 variation tile");
+        Stochastic.IsCheckedChanged += (_, _) =>
+        {
+            if (!filling)
+                StochasticChanged?.Invoke(Stochastic.IsChecked == true);
+        };
         picker.Changed += colour => Change("Water colour", shown!.Colour & 0xFF000000 | colour);
         opacity.Box.ValueChanged += (_, _) =>
         {
@@ -234,10 +247,10 @@ internal sealed class WaterNumbers : Border
 
     private static StackPanel Named(string text, Button button) => new()
     {
-        Orientation = Orientation.Horizontal, Spacing = 3,
+        Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
         Children =
         {
-            new TextBlock { Classes = { "dim" }, Text = text, MinWidth = 46, VerticalAlignment = VerticalAlignment.Center }, button,
+            new TextBlock { Classes = { "dim" }, Text = text, VerticalAlignment = VerticalAlignment.Center }, button,
         },
     };
 }

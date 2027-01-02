@@ -180,7 +180,8 @@ public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, P
         {
             if (number < first)
                 return OriginalPicture(own, number, halves);
-            var painted = pictures.Find(paint.Sources[number - first].Paths[0], halves);
+            var source = paint.Sources[number - first];
+            var painted = source.Stochastic ? pictures.FindStochastic(source.Paths[0], halves) : pictures.Find(source.Paths[0], halves);
             return painted.Picture is null ? Decoded.Magenta : painted;
         }
     }
@@ -196,7 +197,7 @@ public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, P
                 CliffPixels.Draw(pictures, source, to);
                 break;
             case PaintKind.Texture:
-                RepeatedTextures.Draw(pictures, source.Paths, to);
+                RepeatedTextures.Draw(pictures, source.Paths, to, source.Stochastic);
                 for (int i = 3; i < to.Pixels.Length; i += 4)
                     to.Pixels[i] = 255;
                 break;
@@ -377,6 +378,13 @@ public sealed partial class GroundPixels(GameFiles files, PixelCache pictures, P
     /// <summary>A picture of it isn't there or is damaged; it is drawn magenta.</summary>
     public bool Missing(PaintSource source) =>
         source.Kind == PaintKind.Ground ? GroundOf(source) is null : source.Paths.Any(stretched.IsMissing);
+
+    /// <summary>Synthesizes and caches the 1024 × 1024 stochastic super-tile ahead of the first brush stroke.</summary>
+    public void WarmStochastic(PaintSource? source)
+    {
+        if (source is { CanStochastic: true, Paths: [var first, ..] })
+            _ = pictures.FindStochastic(first);
+    }
 
     /// <summary>
     /// Also the lowest bits look random for places beside each other: families often have 2, 4 or 8 pictures, and any order would be seen.

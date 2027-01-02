@@ -6,9 +6,11 @@ namespace OpenDMap.Editing;
 internal static class RepeatedTextures
 {
     /// <summary>Several paths are a family: one is taken for each repeat. Their clear pixels stay clear.</summary>
-    public static void Draw(PixelCache pictures, IReadOnlyList<string> paths, Target to)
+    public static void Draw(PixelCache pictures, IReadOnlyList<string> paths, Target to, bool stochastic = false)
     {
-        if (pictures.Find(paths[0], to.Halves) is not { Picture: { } first, Width: var width, Height: var height })
+        int halves = to.Halves;
+        Decoded Lookup(string path) => stochastic ? pictures.FindStochastic(path, halves) : pictures.Find(path, halves);
+        if (Lookup(paths[0]) is not { Picture: { } first, Width: var width, Height: var height })
         {
             FillMagenta(to.Pixels);
             return;
@@ -18,8 +20,8 @@ internal static class RepeatedTextures
             for (int column = all.Left / width; column * width < all.Right; column++)
             {
                 var picture = first;
-                if (paths.Count > 1)
-                    picture = pictures.Find(paths[(int)(GroundPixels.Hash(column, row) % paths.Count)], to.Halves).Picture;
+                if (!stochastic && paths.Count > 1)
+                    picture = Lookup(paths[(int)(GroundPixels.Hash(column, row) % paths.Count)]).Picture;
                 int left = to.FirstX(column * width), right = to.FirstX((column + 1) * width);
                 int from = Math.Max(0, all.Left + (left << to.Halves) - column * width >> to.Halves);
                 for (int y = to.FirstY(row * height); y < to.FirstY((row + 1) * height); y++)

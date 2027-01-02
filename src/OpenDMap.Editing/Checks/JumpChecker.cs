@@ -92,7 +92,7 @@ public static class JumpChecker
                 int idx = y * w + x;
                 SceneCell seen = scenes is not null ? SceneGrid.Seen(state.Cells, scenes, x, y).Cell
                     : new(state.Cells[x, y].Blocked, state.Cells[x, y].GroundType, state.Cells[x, y].Height);
-                walkable[idx] = seen.Blocked == 0;
+                walkable[idx] = !seen.IsBlocked;
                 heights[idx] = seen.Height;
             }
         return new(w, h, walkable, heights);

@@ -59,6 +59,16 @@ public sealed class OpenMap : IDisposable
     public SymmetryMode Symmetry { get; set; }
     public JumpReachResult? JumpReach { get; set; }
     public IReadOnlyDictionary<int, string>? ExitTargets { get; set; }
+    /// <summary>Regional BGM / ambient audio zones from <c>ini/MusicRegion.ini</c> (overlaid with project edits).</summary>
+    public ImmutableArray<MusicRegion> MusicRegions => ResolveMusicRegions();
+    /// <summary>Client zones from <c>ini/region.ini</c> (overlaid with project edits).</summary>
+    public ImmutableArray<MapRegion> MapRegions => ResolveMapRegions();
+    private ImmutableArray<MusicRegion> clientMusicRegions;
+    private ImmutableArray<MapRegion> clientMapRegions;
+    private readonly HashSet<uint> knownMapIds = [];
+    public uint? PrimaryMapId => Project.Info.Number ?? (Item is { Numbers: [var first, ..] } ? first : null);
+    public bool HasAnyAudio => !MusicRegions.IsEmpty || State.Objects.Any(p => p.Thing is SoundObject)
+        || State.Layers.Any(l => l.Items.Any(i => i.Thing is SoundObject));
 
     /// <summary>There is a new <see cref="Frame"/>.</summary>
     public event Action? FrameChanged;
@@ -78,6 +88,10 @@ public sealed class OpenMap : IDisposable
         Item = item;
         Files = project.FilesOver(client);
         project.BringFiles(State);
+        if (project.Info.Number is { } num) knownMapIds.Add(num);
+        if (item is not null) foreach (uint n in item.Numbers) knownMapIds.Add(n);
+        clientMusicRegions = MusicRegionTable.Read(Files.Read).ForMap(knownMapIds);
+        clientMapRegions = MapRegionTable.Read(Files.Read).ForMap(knownMapIds);
         shown = State;
         maker = new(MapScene.Build(State, Files, project.Info.PieceSize));
         updater = new(Files, Scene);
@@ -126,7 +140,9 @@ public sealed class OpenMap : IDisposable
     }
 
     private static bool AnyMoves(MapScene scene) => scene.Backgrounds.Any(b => b.Ground.RollX != 0 || b.Ground.RollY != 0)
-        || scene.Standing.Any(s => s.Frames.Length > 1) || scene.Lying.Any(s => s.Frames.Length > 1) || !scene.Effects.IsEmpty;
+        || scene.Standing.Any(s => s.Frames.Length > 1) || scene.Lying.Any(s => s.Frames.Length > 1)
+        || scene.LayerSprites.Any(ps => ps.Sprite.Frames.Length > 1) || !scene.Effects.IsEmpty || !scene.State.PlacedSpawns.IsEmpty
+        || (scene.ExitEffect is not null && !scene.State.Exits.IsEmpty);
 
     private void OnEdited()
     {
@@ -145,13 +161,28 @@ public sealed class OpenMap : IDisposable
             updater.Show(State);
     }
 
+    public void ReloadRegions()
+    {
+        if (Project.Info.Number is { } num) knownMapIds.Add(num);
+        if (Item is not null) foreach (uint n in Item.Numbers) knownMapIds.Add(n);
+        clientMusicRegions = MusicRegionTable.Read(Files.Read).ForMap(knownMapIds);
+        clientMapRegions = MapRegionTable.Read(Files.Read).ForMap(knownMapIds);
+        MakeFrame();
+    }
+
+    private ImmutableArray<MusicRegion> ResolveMusicRegions() => State.Regions is not { } ed ? clientMusicRegions
+        : [.. clientMusicRegions.Where(m => m.MapId != ed.MapId), .. ed.Music.Where(m => !string.IsNullOrWhiteSpace(m.PrimaryTrack))];
+
+    private ImmutableArray<MapRegion> ResolveMapRegions() => State.Regions is not { } ed ? clientMapRegions
+        : [.. clientMapRegions.Where(r => r.MapId != ed.MapId), .. ed.Map];
+
     public void RefreshOverlay() => MakeFrame();
 
     private void MakeFrame()
     {
         // the frame around a selected thing would only be in the way of painting
         frame = maker.Make(State, Tools.Kind >= ToolKind.Paint ? [] : Editor.Selection, Tools.Preview)
-            with { Symmetry = Symmetry, JumpReach = JumpReach, ExitTargets = ExitTargets };
+            with { Symmetry = Symmetry, JumpReach = JumpReach, ExitTargets = ExitTargets, MusicRegions = MusicRegions, MapRegions = MapRegions };
         Moves = AnyMoves(Scene) || (!frame.Actors.IsDefaultOrEmpty && frame.Actors.Any(a => a.Model.TotalFrames > 1));
         Hits.Frame = frame;
         Hits.State = State;

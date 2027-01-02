@@ -26,6 +26,7 @@ internal sealed class InstallStore(string client, Action<string> afterStep)
         && (key.StartsWith("map/", StringComparison.Ordinal)
             || key.StartsWith("data/minimap/", StringComparison.Ordinal)
             || key is "ini/gamemap.json" or "ini/gamemap.dat" or "ani/minimap.ani" or "ani/minimap.json"
+                or "ini/region.ini" or "ini/region.json" or "ini/musicregion.ini" or "ini/musicregion.json"
             || OwnFiles.IsOurs(key))
         ? SafeFiles.Inside(client, path) : throw new GameFileException($"{path} is not a file that OpenDMap changes.");
 

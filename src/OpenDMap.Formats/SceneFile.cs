@@ -1,6 +1,10 @@
 namespace OpenDMap.Formats;
 
-public record struct SceneCell(int Blocked, int GroundType, int Height);
+public record struct SceneCell(int Blocked, int GroundType, int Height)
+{
+    public readonly bool IsBlocked => (Blocked & MapCell.BlockedBit) != 0;
+    public readonly bool HasSurfaceFlag => (Blocked & MapCell.SurfaceBit) != 0;
+}
 
 /// <summary>One picture of a scene with the cells it covers. Cells run backwards from the part's own cell.</summary>
 public sealed class ScenePart

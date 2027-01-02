@@ -56,6 +56,7 @@ public class CellToolTests : ToolTestBase
     [Theory]
     [InlineData(CellField.Blocked, HeightMode.Set, 7, 1, 0)]
     [InlineData(CellField.Blocked, HeightMode.Lower, 0, 1, 0)] // the value is for the other two
+    [InlineData(CellField.SurfaceFlag, HeightMode.Set, 0, 4, 0)]
     [InlineData(CellField.GroundType, HeightMode.Lower, 7, 7, 0)]
     [InlineData(CellField.Height, HeightMode.Set, 7, 7, 0)]
     [InlineData(CellField.Height, HeightMode.Raise, 7, 107, 93)]
@@ -65,6 +66,7 @@ public class CellToolTests : ToolTestBase
         var (step, opposite) = (field, mode) switch
         {
             (CellField.Blocked, _) => ("Block cells", "Free cells"),
+            (CellField.SurfaceFlag, _) => ("Flag cells", "Unflag cells"),
             (CellField.GroundType, _) => ("Ground type 7", "Ground type 0"),
             (_, HeightMode.Raise) => ("Raise by 7", "Lower by 7"),
             (_, HeightMode.Lower) => ("Lower by 7", "Raise by 7"),
@@ -76,11 +78,13 @@ public class CellToolTests : ToolTestBase
                 var start = CellEdits.Area(Editor().State, new(0, 0, 19, 15), new(CellField.Height, 100));
                 var editor = new MapEditor(CellEdits.Area(start, new(0, 0, 19, 15), new(CellField.GroundType, 50)));
                 if (field == CellField.Blocked && rightButton)
-                    editor = new(CellEdits.Area(editor.State, new(0, 0, 19, 15), new(CellField.Blocked, 4)));
+                    editor = new(CellEdits.Area(editor.State, new(0, 0, 19, 15), new(CellField.Blocked, 1)));
+                else if (field == CellField.SurfaceFlag && rightButton)
+                    editor = new(CellEdits.Area(editor.State, new(0, 0, 19, 15), new(CellField.SurfaceFlag, 1)));
                 Drag(new CellTool(editor) { Field = field, Mode = mode, Value = value, Shape = shape }, At(3, 3, rightButton: rightButton));
                 var cell = editor.State.Cells[3, 3];
-                Assert.Equal(rightButton ? right : left, field switch { CellField.Blocked => cell.Blocked, CellField.Height => cell.Height,
-                    _ => cell.GroundType });
+                Assert.Equal(rightButton ? right : left, field switch { CellField.Blocked or CellField.SurfaceFlag => cell.Blocked,
+                    CellField.Height => cell.Height, _ => cell.GroundType });
                 Assert.Equal(rightButton ? opposite : step, editor.UndoName);
             }
     }

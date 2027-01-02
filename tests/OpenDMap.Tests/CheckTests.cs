@@ -159,7 +159,8 @@ public sealed class CheckTests : IDisposable
     public void Exits_on_blocked_cells_as_the_game_sees_them()
     {
         var state = Exits(Plain(), (3, 3));
-        Assert.Equal((3, 3), One(Cells(state, (3, 3, 4, 0)), Severity.Problem, "exit", "blocked").Cell);
+        Assert.Equal((3, 3), One(Cells(state, (3, 3, 5, 0)), Severity.Problem, "exit", "blocked").Cell);
+        Assert.Empty(Run(Cells(state, (3, 3, 4, 0)))); // 0x04 surface flag alone is walkable in Conquer.exe
         One(Exits(Plain(), (12, 9)), Severity.Problem, "exit", "building"); // the house blocks 10..12, 8..9
         Assert.Empty(Run(Exits(Plain(), (13, 9), (12, 10), (9, 9))));
 

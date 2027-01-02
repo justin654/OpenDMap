@@ -21,7 +21,8 @@ public enum CliffStyle { Rocky = 0, Spire = 1, Mesa = 2, Podium = 3, Flat = 4 }
 public enum CliffFace { None = 0, Lit = 1, Shadow = 2, Overhang = 3 }
 
 public sealed record PaintSource(PaintKind Kind, ImmutableArray<string> Paths, int X = 0, int Y = 0, int Width = 0, int Height = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] uint Tint = 0)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] uint Tint = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Stochastic = false)
 {
     public const int CliffLitFace = 9001, CliffShadowFace = 9002, CliffOverhangFace = 9003;
 
@@ -45,6 +46,12 @@ public sealed record PaintSource(PaintKind Kind, ImmutableArray<string> Paths, i
     [JsonIgnore]
     public bool IsCliff => Kind == PaintKind.Texture && DecodeCliffHeight(Height).Face != CliffFace.None;
 
+    [JsonIgnore]
+    public bool CanStochastic => (Kind == PaintKind.Texture && !IsCliff) || (Kind == PaintKind.Water && !Paths.IsEmpty);
+
+    public PaintSource WithStochastic(bool stochastic) =>
+        CanStochastic ? this with { Stochastic = stochastic } : Stochastic ? this with { Stochastic = false } : this;
+
     internal PixelRect Place => new(X, Y, X + Width, Y + Height);
 
     /// <summary>Textures stay on the ground's own grid.</summary>
@@ -56,9 +63,10 @@ public sealed record PaintSource(PaintKind Kind, ImmutableArray<string> Paths, i
     };
 
     public bool Equals(PaintSource? other) => ReferenceEquals(this, other)
-        || other is not null && (Kind, X, Y, Width, Height, Tint) == (other.Kind, other.X, other.Y, other.Width, other.Height, other.Tint)
+        || other is not null
+        && (Kind, X, Y, Width, Height, Tint, Stochastic) == (other.Kind, other.X, other.Y, other.Width, other.Height, other.Tint, other.Stochastic)
         && Paths.Select(GameText.PathKey).SequenceEqual(other.Paths.Select(GameText.PathKey));
 
     public override int GetHashCode() =>
-        Paths.Aggregate(HashCode.Combine(Kind, X, Y, Width, Height, Tint), (hash, path) => HashCode.Combine(hash, GameText.PathKey(path)));
+        Paths.Aggregate(HashCode.Combine(Kind, X, Y, Width, Height, Tint, Stochastic), (hash, path) => HashCode.Combine(hash, GameText.PathKey(path)));
 }

@@ -122,6 +122,7 @@ public sealed partial class MainWindow : Window
         Painting.Refused += why => Hint(why);
         Properties.Entered += () => View.Focus();
         Properties.SoundPreviewWanted += sound => Sounds.Preview(sound, toggleIfSame: true);
+        Properties.RegionsWanted += () => Commands.Run(Extras.OpenRegionsEditor);
     }
 
     private void BlockWhileSlow(object? sender, PointerPressedEventArgs e)
@@ -231,6 +232,7 @@ public sealed partial class MainWindow : Window
     {
         Properties.Map = Painting.Map = map;
         History.Editor = map.Editor;
+        LayerPanel.MusicRegions = map.MusicRegions.Length;
         Things.Map = LayerPanel.Map = map.State;
         LayerPanel.PieceSize = map.Project.Info.PieceSize;
         LayerPanel.Files = map.Files;
@@ -264,7 +266,13 @@ public sealed partial class MainWindow : Window
     private ImmutableHashSet<int> OnMapEdited(OpenMap map, ImmutableHashSet<int> before)
     {
         Things.Map = map.State;
-        if (!map.Editor.Busy) { LayerPanel.Map = map.State; ToolChoice.ShowLayer(); }
+        if (!map.Editor.Busy)
+        {
+            LayerPanel.MusicRegions = map.MusicRegions.Length;
+            LayerPanel.Map = map.State;
+            ToolChoice.ShowLayer();
+            Sounds.Sync();
+        }
         var now = map.Editor.Selection;
         if (now == before) return before;
         Things.Selected = now.Count == 1 ? map.Tools.Selected().FirstOrDefault()?.Thing : null;
@@ -284,6 +292,7 @@ public sealed partial class MainWindow : Window
         Painting.Map = null;
         Properties.Map = null;
         History.Editor = null;
+        LayerPanel.MusicRegions = 0;
         Things.Map = LayerPanel.Map = null;
         Things.Selected = null;
         LayerPanel.Files = null;

@@ -3,6 +3,7 @@ namespace OpenDMap.Formats;
 public enum MapObjectType
 {
     Scene = 1,
+    SceneSprite = 3,
     Cover = 4,
     Background = 8,
     Effect = 10,
@@ -50,11 +51,16 @@ public sealed record SceneObject : MapObject
     }
 }
 
-/// <summary>A picture standing on the map, or lying on the ground (<see cref="OnGround"/>, from version 1006).</summary>
+/// <summary>
+/// A picture standing on the map, lying on the ground (<see cref="OnGround"/>, from version 1006), or placed on a parallax
+/// SceneLayer (<see cref="OnParallaxLayer"/>, Type 3 <c>C2DMapSceneObj</c>).
+/// </summary>
 public sealed record CoverObject : MapObject
 {
-    public override MapObjectType Type => OnGround ? MapObjectType.GroundCover : MapObjectType.Cover;
+    public override MapObjectType Type =>
+        OnParallaxLayer ? MapObjectType.SceneSprite : OnGround ? MapObjectType.GroundCover : MapObjectType.Cover;
     public bool OnGround { get; init; }
+    public bool OnParallaxLayer { get; init; }
     public FixedText Ani { get; init; } = new(260);
     public FixedText Key { get; init; } = new(128);
     public int X { get; init; }
@@ -64,23 +70,33 @@ public sealed record CoverObject : MapObject
     public int OffsetX { get; init; }
     public int OffsetY { get; init; }
     public int FrameInterval { get; init; } = 100;
-    /// <summary>One more number that versions 1005 and later have. Its meaning is unknown.</summary>
+    /// <summary>One more number that versions 1005 and later have (or ShowWay on Type 3 parallax sprites).</summary>
     public int Extra { get; init; }
 
     public override MapObject FitTo(int version)
     {
+        if (OnParallaxLayer)
+            return this;
         if (OnGround && version < 1006)
             throw new InvalidOperationException($"This map's file format ({version}) can't hold lying pictures.");
         return version < 1005 && Extra != 0 ? this with { Extra = 0 } : this;
     }
 
-    internal override string? WhyNot(int version) => OnGround && version < 1006 ? "only version 1006 can hold lying pictures"
-        : version < 1005 && Extra != 0 ? "a picture has the extra number of version 1005" : null;
+    internal override string? WhyNot(int version) =>
+        OnParallaxLayer && OnGround ? "a parallax sprite cannot lie on the ground"
+        : !OnParallaxLayer && OnGround && version < 1006 ? "only version 1006 can hold lying pictures"
+        : !OnParallaxLayer && version < 1005 && Extra != 0 ? "a picture has the extra number of version 1005" : null;
 
     internal override void Write(ByteWriter w, bool extended)
     {
         w.Text(Ani, 260);
         w.Text(Key, 128);
+        if (OnParallaxLayer)
+        {
+            foreach (int value in (ReadOnlySpan<int>)[X, Y, OffsetX, OffsetY, FrameInterval, Extra])
+                w.I32(value);
+            return;
+        }
         foreach (int value in (ReadOnlySpan<int>)[X, Y, BaseWidth, BaseHeight, OffsetX, OffsetY, FrameInterval])
             w.I32(value);
         if (extended)

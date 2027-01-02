@@ -27,6 +27,7 @@ internal sealed class Waters
         (this.panel, this.window) = (panel, window);
         panel.Water.LookChanged += Try;
         panel.Water.Done += Keep;
+        panel.Water.StochasticChanged += ToggleStochastic;
         panel.Water.Picture.Click += (_, _) => ShowPictures();
         panel.Water.Chosen += look => window.Painting.LikeWater(look);
         panel.Water.NewWanted += AddLook;
@@ -81,8 +82,12 @@ internal sealed class Waters
 
     private static uint UsualOf(OpenMap map, PaintSource look) => map.Pixels?.ColourOf(look with { Tint = 0 }) ?? WaterEdits.Flat.Tint;
 
-    private string NameOf(PaintSource look) => look.Paths is not [var path, ..] ? "No picture"
-        : OwnFiles.IsOurs(path) ? window.Textures.NameOf(new(PaintKind.Texture, look.Paths)) : TextureLibrary.FamilyName(path);
+    private string NameOf(PaintSource look)
+    {
+        string baseName = look.Paths is not [var path, ..] ? "No picture"
+            : OwnFiles.IsOurs(path) ? window.Textures.NameOf(new(PaintKind.Texture, look.Paths)) : TextureLibrary.FamilyName(path);
+        return look.Stochastic ? $"{baseName} (stochastic)" : baseName;
+    }
 
     private void Try(string step, PaintSource look)
     {
@@ -117,23 +122,33 @@ internal sealed class Waters
         window.Painting.LookChanged(ended.Before, ended.From, ended.To!);
     }
 
+    private void ToggleStochastic(bool stochastic)
+    {
+        if (window.Open is null || window.Painting.Water is not { CanStochastic: true } cur || cur.Stochastic == stochastic)
+            return;
+        window.PaintOptions.Settings.PaintStochastic = stochastic;
+        Try("Water stochastic", cur.WithStochastic(stochastic));
+        Keep();
+        window.PaintOptions.Refresh();
+    }
+
     private void ShowPictures()
     {
         if (window.Open is not { } map)
             return;
-        var now = window.Painting.Water with { Tint = 0 };
+        var baseNow = (window.Painting.Water with { Tint = 0 }).WithStochastic(false);
         var waters = window.Textures.Textures?.Waters.Select(path => new PaintSource(PaintKind.Water, [path])) ?? [];
         var own = map.State.Own.Where(t => t.Kind == OwnKind.Texture).Select(t => new PaintSource(PaintKind.Water, t.Files));
         PaintSource[] all = [.. waters, .. own];
-        if (!now.Paths.IsEmpty && !all.Contains(now))
-            all = [now, .. all];
+        if (!baseNow.Paths.IsEmpty && !all.Contains(baseNow))
+            all = [baseNow, .. all];
         var menu = new MenuFlyout();
         foreach (var source in all)
         {
             var picture = new ThumbnailBox(28, full: true) { Height = 18 };
             picture.Show(stop => map.Thumbnails.GetPicture(source.Paths[0], stop));
             var entry = new MenuItem { Header = new TextBlock { Text = NameOf(source) }, Icon = picture,
-                ToggleType = MenuItemToggleType.Radio, IsChecked = source.Equals(now) };
+                ToggleType = MenuItemToggleType.Radio, IsChecked = source.Equals(baseNow) };
             entry.Click += (_, _) => Choose(source);
             menu.Items.Add(entry);
         }
@@ -145,6 +160,7 @@ internal sealed class Waters
     {
         if (window.Open is not { } map)
             return;
+        picture = picture.WithStochastic(window.Painting.Water.Stochastic);
         uint colour = UsualOf(map, picture);
         Try("Water picture", colour >> 24 < 250 ? picture : picture with { Tint = WaterEdits.Flat.Tint & 0xFF000000 | colour & 0xFFFFFF });
         Keep();

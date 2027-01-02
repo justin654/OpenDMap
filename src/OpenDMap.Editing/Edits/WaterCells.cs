@@ -24,13 +24,13 @@ public static class WaterCells
         foreach (var (x, y, wasWet, isWet) in Changed(old, now, after.Places, ground))
             if (isWet && !wasWet && block && !cells[x, y].IsBlocked)
             {
-                cells[x, y] = cells[x, y] with { Blocked = 1 };
+                cells[x, y] = cells[x, y] with { Blocked = (ushort)(cells[x, y].Blocked | MapCell.BlockedBit) };
                 flooded[x, y] = new(1, 0, 0);
                 blocked = true;
             }
             else if (!isWet && flooded[x, y].IsBlocked)
             {
-                cells[x, y] = cells[x, y] with { Blocked = 0 };
+                cells[x, y] = cells[x, y] with { Blocked = (ushort)(cells[x, y].Blocked & ~MapCell.BlockedBit) };
                 flooded[x, y] = default;
             }
         return after with { Cells = cells.Done(), Flooded = now is null || !blocked && after.Flooded is null ? null : flooded.Done() };

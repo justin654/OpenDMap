@@ -25,7 +25,7 @@ internal static class Menus
             [("View", "Map layers")] =
             [
                 "Backgrounds", "Ground", "Water", "Lying objects", "Standing objects and scenes",
-                "-", "Exits", "Effects", "Sounds",
+                "-", "Exits", "Effects", "Sounds", "Regions",
             ],
         };
 
@@ -58,20 +58,20 @@ internal static class Menus
             "Check", "Missing",
             "-", "Take map's water", "Block where there is no ground",
             "-", "Backgrounds", "Presets", "Make scene…",
-            "-", "Server spawns…", "Portal graph…",
+            "-", "Server spawns…", "Map & music regions…", "Portal graph…",
         ]),
         ("Tools",
         [
             "Move view", "Select", "Place",
             "-", "Paint", "Water", "Blocked cells", "Heights", "Ground types",
             "-", "Place an exit", "Symmetry",
-            "-", "Brush", "Area", "Fill", "Stamp", "Spline", "Erase", "Line", "Path", "Room", "Scatter", "Fine", "Block", "Squares", "Ground", "Cells", "Things", "Set", "Raise", "Lower",
+            "-", "Brush", "Area", "Fill", "Line", "Path", "Room", "Stamp", "Scatter", "Set", "Block", "Fine", "Raise", "Ground", "Squares", "Erase", "Block mask", "Lower", "Cells", "Cell flag 0x04", "Things", "Spline", "Stochastic",
             "-", "MCP server…",
         ]),
         ("View",
         [
             "Zoom in", "Zoom out", "Whole map", "True size", "Go to a cell",
-            "-", "Grid", "Blocked", "Heights", "Ground types", "Jump reachability",
+            "-", "Grid", "Blocked", "Cell flags", "Heights", "Ground types", "Jump reachability",
             "-", "Map layers",
             "-", "Animate", "Play sounds",
         ]),

@@ -48,6 +48,7 @@ internal sealed class LayerPanel : DockPanel
         Click(foot.Down, () => MoveWanted?.Invoke(LayerOfChosen, -1));
         foot.SpeedChanged += (across, down) => SpeedChanged?.Invoke(LayerOfChosen, across, down);
         foot.DriftChanged += (across, down) => RollChanged?.Invoke(chosen, across, down);
+        foot.LookChanged += look => LookChanged?.Invoke(Map!.Layers[LayerOfChosen].Info.Index, look);
         foot.Entered += () => Entered?.Invoke();
         Water.Entered += () => Entered?.Invoke();
         HeadTools = new() { Orientation = Orientation.Horizontal, Margin = new(0, 0, 6, 0), Children = { add, delete } };
@@ -127,6 +128,8 @@ internal sealed class LayerPanel : DockPanel
     public Thumbnails? Pictures { set => rows.Pictures = value; }
     /// <summary>Of the open map, for the small pictures.</summary>
     public int PieceSize { set => rows.PieceSize = value; }
+    /// <summary>Regional audio zones from <c>ini/MusicRegion.ini</c> on the open map.</summary>
+    public int MusicRegions { set => rows.MusicRegions = value; }
 
     /// <summary>With true for the water, which has no tool of its own.</summary>
     public event Action<ToolKind, bool>? ToolWanted;
@@ -140,6 +143,8 @@ internal sealed class LayerPanel : DockPanel
     public event Action<int, int, int>? SpeedChanged;
     /// <summary>The item, across and down. A moment after the last number.</summary>
     public event Action<int, int, int>? RollChanged;
+    /// <summary>The MapLayer.Index and its new .OtherData tint &amp; light.</summary>
+    public event Action<int, LookColor>? LookChanged;
     /// <summary>A number is done: the keys are for the map again.</summary>
     public event Action? Entered;
 
@@ -193,7 +198,7 @@ internal sealed class LayerPanel : DockPanel
     }
 
     private static bool LooksLike(MapState a, MapState b) => a.Exits == b.Exits && a.Lying == b.Lying && a.Objects == b.Objects
-        && a.Layers == b.Layers && a.Own == b.Own && a.Version == b.Version;
+        && a.Layers == b.Layers && a.Own == b.Own && a.Version == b.Version && ReferenceEquals(a.Looks, b.Looks);
 
     /// <param name="other">Another map than before.</param>
     /// <param name="painted">A new background came with the first water, which stays in the hand.</param>
@@ -233,12 +238,14 @@ internal sealed class LayerPanel : DockPanel
         Set(add, "Add background  Ctrl+B", Map is null ? ActList.NoMap : null);
         Set(delete, "Delete background  Delete", why);
         Set(foot.Change, "Change background", why);
+        Set(foot.Tint, "Background layer .OtherData tint & light", why);
         Set(foot.Up, "Move up  Alt+Up", why ?? (LayerEdits.Move(Map!, LayerOfChosen, 1) == Map ? "In front of all" : null));
         Set(foot.Down, "Move down  Alt+Down", why ?? (LayerEdits.Move(Map!, LayerOfChosen, -1) == Map ? "Behind all" : null));
         foot.IsVisible = row is not null;
         if (row is null)
             return;
-        foot.Show(Map!.Layers[LayerOfChosen].Info, rows.GroundOf(row.File));
+        var layerInfo = Map!.Layers[LayerOfChosen].Info;
+        foot.Show(layerInfo, rows.GroundOf(row.File), Map.Looks?.SceneLayerLook(layerInfo.Index) ?? LookColor.Neutral);
         if (!moved)
             return;
         UpdateLayout(); // the foot takes some of the room

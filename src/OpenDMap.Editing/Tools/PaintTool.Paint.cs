@@ -23,25 +23,27 @@ public sealed partial class PaintTool
     /// <summary>Land on corners has no squares, and then what it does to the water has none either.</summary>
     private bool SquaresOn(Canvas on) => Squares && !on.OnCorners;
     private bool HasWater => Source is { Kind: PaintKind.Water };
+    private PaintSource? Styled(PaintSource? s) => s?.WithStochastic(Stochastic);
 
     private Canvas CanvasFor(PaintSource? source)
     {
         var paint = Editor.State.Paint ?? GroundPaint.None(Ground!.Stamp);
-        var activeEdge = source is not null && EdgeSource is { Kind: PaintKind.Texture or PaintKind.Ground } es ? es : null;
+        var styled = Styled(source);
+        var activeEdge = styled is not null && EdgeSource is { Kind: PaintKind.Texture or PaintKind.Ground } es ? Styled(es) : null;
         if (HasWater)
         {
-            var (water, look) = WaterEdits.Of(paint, Source!);
+            var (water, look) = WaterEdits.Of(paint, Styled(Source!)!);
             if (activeEdge is not null)
             {
                 (paint, int shoreNum) = PaintEdits.With(paint, activeEdge);
                 return new(paint, shoreNum, water, look, false, RimSource: -1, ShoreUnderWater: true);
             }
-            return new(paint, null, water, source is null ? -1 : look, false);
+            return new(paint, null, water, styled is null ? -1 : look, false);
         }
-        (paint, int number) = source is null ? (paint, -1) : PaintEdits.With(paint, source);
+        (paint, int number) = styled is null ? (paint, -1) : PaintEdits.With(paint, styled);
         bool onCorners = !Fine && CornerPaint.Takes(paint, number);
         int rimNum = -1;
-        if (!onCorners && activeEdge is not null && !activeEdge.Equals(source))
+        if (!onCorners && activeEdge is not null && !activeEdge.Equals(styled))
             (paint, rimNum) = PaintEdits.With(paint, activeEdge);
         return new(paint, number, SeesWater ? paint.Water : null, -1, onCorners, RimSource: rimNum);
     }
@@ -310,7 +312,7 @@ public sealed partial class PaintTool
         Run(NameOf("Fill", source), source, on.Paint, stop =>
             !water ? FillLand(on, pixels, colours, x, y, options, stop)
             : source is null ? WaterEdits.Drain(on.Paint, colours(stop), x, y, null, options, stop)
-            : WaterEdits.Fill(on.Paint, hand!, colours(stop), x, y, options, stop));
+            : WaterEdits.Fill(on.Paint, Styled(hand!)!, colours(stop), x, y, options, stop));
     }
 
     private static GroundPaint? FillLand(Canvas on, GroundPixels pixels, Func<CancellationToken, GroundColours> colours, double x, double y,

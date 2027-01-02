@@ -46,6 +46,8 @@ internal class Dialogs
         dialog.ShowDialog<System.Collections.Immutable.ImmutableArray<ServerSpawn>?>(owner);
     internal virtual Task<PortalGraphResult?> ShowPortalGraph(Window owner, PortalGraphDialog dialog) =>
         dialog.ShowDialog<PortalGraphResult?>(owner);
+    internal virtual Task<RegionsResult?> EditRegions(Window owner, RegionsDialog dialog) =>
+        dialog.ShowDialog<RegionsResult?>(owner);
     public virtual Task ShowMcp(Window owner, McpDialog dialog) => dialog.ShowDialog(owner);
     /// <summary>The path of the .pul that was chosen.</summary>
     public virtual Task<string?> Background(Window owner, BackgroundDialog dialog) => dialog.ShowDialog<string?>(owner);

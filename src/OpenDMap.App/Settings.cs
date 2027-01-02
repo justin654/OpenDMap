@@ -51,6 +51,7 @@ public sealed class Settings
     public int PaintTolerance { get; set; } = 20;
     public bool PaintFine { get; set; }
     public bool PaintSquares { get; set; }
+    public bool PaintStochastic { get; set; }
     public int PaintEdgeSize { get; set; } = 2;
     public bool PaintEdgeHard { get; set; } = true;
     public bool PaintEdgeOrganic { get; set; } = true;

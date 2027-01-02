@@ -34,6 +34,7 @@ public static partial class Planner
         foreach (var (name, data) in source.State.Files)
             plan.Files.Add(new(plan.Spelled(name), FileRole.Ground, plan.Loose(name), data, "The map's own ground"));
         plan.AddOwn(intoClient: false);
+        bool changedRegions = plan.AddRegions(intoClient: false);
         if (isNew)
         {
             if (listed)
@@ -48,7 +49,7 @@ public static partial class Planner
                 plan.Notes.Add($"This client already has another map with the name {info.Name}. "
                     + $"Unpacked there, these files would replace {other}.");
         }
-        else if (Same(source.Map, source.OriginalMap) && Same(plan.OtherData, source.Original?.OtherData(plan.SizeOf)))
+        else if (!changedRegions && Same(source.Map, source.OriginalMap) && Same(plan.OtherData, source.Original?.OtherData(plan.SizeOf)))
             plan.Notes.Add(Unchanged);
         plan.Notes.Add(Server);
         return plan.Done();

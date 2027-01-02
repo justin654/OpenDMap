@@ -14,7 +14,8 @@ public sealed record MapFrame(MapScene Scene, CellGrid Cells, ImmutableArray<Pla
     SymmetryMode Symmetry = SymmetryMode.Off, JumpReachResult? JumpReach = null,
     ImmutableArray<Placed> Spawns = default, ImmutableArray<PlacedActor> Actors = default,
     ImmutableArray<PlacedActor> GhostActors = default, ImmutableArray<Sprite> SpawnSprites = default,
-    uint AmbientLight = 0xFFFFFFFF, IReadOnlyDictionary<int, string>? ExitTargets = null);
+    uint AmbientLight = 0xFFFFFFFF, IReadOnlyDictionary<int, string>? ExitTargets = null,
+    ImmutableArray<MusicRegion> MusicRegions = default, ImmutableArray<MapRegion> MapRegions = default);
 
 /// <summary>
 /// The scene comes a moment after an edit; until then the ghosts of a drop are held, so that the thing doesn't jump back. For the UI

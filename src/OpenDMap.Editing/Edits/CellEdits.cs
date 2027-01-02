@@ -2,7 +2,7 @@ using OpenDMap.Formats;
 
 namespace OpenDMap.Editing;
 
-public enum CellField { Blocked, Height, GroundType }
+public enum CellField { Blocked, Height, GroundType, SurfaceFlag }
 
 /// <param name="Add">The value is added to the present one; for heights only.</param>
 public readonly record struct CellChange(CellField Field, int Value, bool Add = false);
@@ -105,6 +105,7 @@ public static class CellEdits
         int Value(MapCell cell) => change.Field switch
         {
             CellField.Blocked => cell.IsBlocked ? 1 : 0,
+            CellField.SurfaceFlag => cell.HasSurfaceFlag ? 1 : 0,
             CellField.Height => cell.Height,
             _ => cell.GroundType,
         };
@@ -144,10 +145,12 @@ public static class CellEdits
         switch (change.Field)
         {
             case CellField.Blocked when change.Value == 0:
-                return cell with { Blocked = 0 };
+                return cell with { Blocked = (ushort)(cell.Blocked & ~MapCell.BlockedBit) };
             case CellField.Blocked:
-                // a cell that is blocked keeps its value: some have 4 or 5, and nobody knows what they mean
-                return cell.IsBlocked ? cell : cell with { Blocked = (ushort)Math.Clamp(change.Value, 1, ushort.MaxValue) };
+                return change.Value == 1 && cell.IsBlocked ? cell
+                    : cell with { Blocked = (ushort)(cell.Blocked | Math.Clamp(change.Value, 1, ushort.MaxValue)) };
+            case CellField.SurfaceFlag:
+                return cell with { Blocked = (ushort)(change.Value == 0 ? cell.Blocked & ~MapCell.SurfaceBit : cell.Blocked | MapCell.SurfaceBit) };
             case CellField.Height:
                 long height = (change.Add ? cell.Height : 0) + (long)change.Value;
                 return cell with { Height = (short)Math.Clamp(height, short.MinValue, short.MaxValue) };

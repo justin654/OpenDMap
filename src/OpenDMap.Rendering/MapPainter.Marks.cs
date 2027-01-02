@@ -157,7 +157,12 @@ public sealed partial class MapPainter
                 if (!hidden.Contains(item.Id) && SignOf(item.Thing) is { } exitSign)
                     DrawMarker(canvas, window, exitSign, selected.Contains(item.Id), names, font, paint);
         if (layers.HasFlag(MapLayers.Sounds))
+        {
+            DrawMusicRegions(canvas, window, font, paint);
             DrawSoundRanges(canvas, window, selected, hidden);
+        }
+        if (layers.HasFlag(MapLayers.Regions))
+            DrawMapRegions(canvas, window, font, paint);
         DrawSceneMarkers(canvas, window, layers, names, font, paint, hidden, selected);
     }
 
@@ -173,7 +178,7 @@ public sealed partial class MapPainter
                 : m.Kind is MapLayers.Lying or MapLayers.Standing && layers.HasFlag(MapLayers.Edge) ? new(m.X, m.Y, Missing, m.Text, Box: true)
                 : null;
             if (sign is { } s)
-                DrawMarker(canvas, window, s, selected.Contains(m.Id), names, font, paint);
+                DrawMarker(canvas, window.Parallax(places, m.RateX, m.RateY), s, selected.Contains(m.Id), names, font, paint);
         }
     }
 
@@ -264,6 +269,66 @@ public sealed partial class MapPainter
                 DrawSoundRangeRing(canvas, window, sound);
     }
 
+    private void DrawMusicRegions(SKCanvas canvas, MapWindow window, SKFont font, SKPaint paint)
+    {
+        if (frame.MusicRegions.IsDefaultOrEmpty)
+            return;
+        using var dash = SKPathEffect.CreateDash([8f * window.Line, 5f * window.Line], 0);
+        using var fill = new SKPaint { Style = SKPaintStyle.Fill, Color = SoundColour.WithAlpha(16), IsAntialias = true };
+        using var ring = new SKPaint { Style = SKPaintStyle.Stroke, PathEffect = dash, IsAntialias = true };
+        foreach (var region in frame.MusicRegions)
+            DrawSingleMusicRegion(canvas, window, region, fill, ring, font, paint);
+        DrawActiveMusicHud(canvas, window, font, paint);
+    }
+
+    private void DrawSingleMusicRegion(SKCanvas canvas, MapWindow window, MusicRegion region, SKPaint fill, SKPaint ring,
+        SKFont font, SKPaint paint)
+    {
+        int left = Math.Clamp(region.X, 0, places.Width - 1), top = Math.Clamp(region.Y, 0, places.Height - 1);
+        int right = Math.Clamp(region.X + region.Width - 1, left, places.Width - 1);
+        int bottom = Math.Clamp(region.Y + region.Height - 1, top, places.Height - 1);
+        bool wholeMap = left == 0 && top == 0 && right >= places.Width - 2 && bottom >= places.Height - 2;
+        if (!wholeMap && window.SeesCells(places, left, top, right + 1, bottom + 1))
+        {
+            using var zone = Around(window, new(left, top, right, bottom));
+            canvas.DrawPath(zone, fill);
+            ring.StrokeWidth = Math.Max(2.5f, window.Line * 2.2f);
+            ring.Color = new SKColor(0, 0, 0, 140);
+            canvas.DrawPath(zone, ring);
+            ring.StrokeWidth = Math.Max(1.4f, window.Line * 1.3f);
+            ring.Color = SoundColour.WithAlpha(215);
+            canvas.DrawPath(zone, ring);
+        }
+        string label = $"♪ {MusicLabel(region)}";
+        DrawMarker(canvas, window, CellSign((left + right) / 2, (top + bottom) / 2, SoundColour, label, false), false,
+            window.Zoom >= 0.12, font, paint);
+    }
+
+    private void DrawActiveMusicHud(SKCanvas canvas, MapWindow window, SKFont font, SKPaint paint)
+    {
+        var (midCellX, midCellY) = places.CellAt(window.X + window.Width / (2.0 * window.Zoom),
+            window.Y + window.Height / (2.0 * window.Zoom));
+        var active = frame.MusicRegions.Where(r => r.ContainsCell(midCellX, midCellY)).MinBy(r => r.Area);
+        string text = active is not null
+            ? $"♪ MusicRegion: {MusicLabel(active)} ({active.Section})"
+            : $"♪ {frame.MusicRegions.Length} MusicRegion {(frame.MusicRegions.Length == 1 ? "zone" : "zones")} on map";
+        float width = font.MeasureText(text) + 20f;
+        using var pill = new SKRoundRect(new SKRect(12f, 12f, 12f + width, 36f), 6f);
+        paint.Style = SKPaintStyle.Fill;
+        paint.Color = new SKColor(16, 18, 24, 210);
+        canvas.DrawRoundRect(pill, paint);
+        paint.Style = SKPaintStyle.Stroke;
+        paint.StrokeWidth = 1f;
+        paint.Color = SoundColour.WithAlpha(160);
+        canvas.DrawRoundRect(pill, paint);
+        DrawLabel(canvas, paint, font, text, 22f, 28f, SoundColour);
+    }
+
+    private static string MusicLabel(MusicRegion region) =>
+        region.TitleMusic is { } intro && !region.Tracks.IsEmpty && !intro.Equals(region.Tracks[0], StringComparison.OrdinalIgnoreCase)
+            ? $"{MapScene.NameOf(intro)} → {MapScene.NameOf(region.Tracks[0])}"
+            : MapScene.NameOf(region.PrimaryTrack);
+
     private static void DrawSoundRangeRing(SKCanvas canvas, MapWindow window, SoundObject sound)
     {
         float r = sound.Range * (float)window.Zoom;
@@ -282,6 +347,53 @@ public sealed partial class MapPainter
         ring.Color = SoundColour.WithAlpha(235);
         canvas.DrawCircle(cx, cy, r, ring);
     }
+
+    private void DrawMapRegions(SKCanvas canvas, MapWindow window, SKFont font, SKPaint paint)
+    {
+        if (frame.MapRegions.IsDefaultOrEmpty)
+            return;
+        using var dash = SKPathEffect.CreateDash([6f * window.Line, 4f * window.Line], 0);
+        using var fill = new SKPaint { Style = SKPaintStyle.Fill, IsAntialias = true };
+        using var ring = new SKPaint { Style = SKPaintStyle.Stroke, PathEffect = dash, IsAntialias = true };
+        foreach (var r in frame.MapRegions)
+            DrawSingleMapRegion(canvas, window, r, fill, ring, font, paint);
+    }
+
+    private void DrawSingleMapRegion(SKCanvas canvas, MapWindow window, MapRegion r, SKPaint fill, SKPaint ring,
+        SKFont font, SKPaint paint)
+    {
+        if (r.Width <= 0 || r.Height <= 0)
+            return;
+        var col = RegionColour(r.RegionType);
+        int left = Math.Clamp(r.X, 0, places.Width - 1), top = Math.Clamp(r.Y, 0, places.Height - 1);
+        int right = Math.Clamp(r.X + r.Width - 1, left, places.Width - 1);
+        int bottom = Math.Clamp(r.Y + r.Height - 1, top, places.Height - 1);
+        bool wholeMap = left == 0 && top == 0 && right >= places.Width - 2 && bottom >= places.Height - 2;
+        if (!wholeMap && window.SeesCells(places, left, top, right + 1, bottom + 1))
+        {
+            using var zone = Around(window, new(left, top, right, bottom));
+            fill.Color = col.WithAlpha(20);
+            canvas.DrawPath(zone, fill);
+            ring.StrokeWidth = Math.Max(2.2f, window.Line * 2f);
+            ring.Color = new SKColor(0, 0, 0, 140);
+            canvas.DrawPath(zone, ring);
+            ring.StrokeWidth = Math.Max(1.3f, window.Line * 1.25f);
+            ring.Color = col.WithAlpha(215);
+            canvas.DrawPath(zone, ring);
+        }
+        string label = $"[{r.KindName}] {r.DisplayLabel}";
+        DrawMarker(canvas, window, CellSign((left + right) / 2, (top + bottom) / 2, col, label, box: true), false,
+            window.Zoom >= 0.14, font, paint);
+    }
+
+    private static SKColor RegionColour(int regionType) => regionType switch
+    {
+        6 => new(110, 235, 160), // Safe / PK
+        8 => new(255, 200, 85),  // Booth
+        1 or 2 => new(120, 195, 255), // Weather
+        24 or 25 => new(255, 115, 130), // CTF
+        _ => new(235, 175, 255), // City/Area Banners & Callouts
+    };
 
     private void DrawSymmetryAxes(SKCanvas canvas, MapWindow window)
     {

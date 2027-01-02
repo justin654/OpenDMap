@@ -43,7 +43,9 @@ public sealed class PaintStrip : ToolStrip
         (strength, tolerance) = (Number("PaintStrength", "Strength", 1, 100), Number("PaintTolerance", "Tolerance", 0, 100));
         (size.Usual, strength.Usual, tolerance.Usual) = (Usual.PaintSize, Usual.PaintStrength, Usual.PaintTolerance);
         (Ground, Cells, Things) = (Tick("StampGround", "Ground"), Tick("StampCells", "Cells"), Tick("StampThings", "Things"));
-        (Blocks, Squares) = (Tick("WaterBlocks", "Block"), Tick("PaintSquares", "Squares"));
+        (Blocks, Squares, Stochastic) = (Tick("WaterBlocks", "Block"), Tick("PaintSquares", "Squares"), Tick("PaintStochastic", "Stochastic"));
+        foreach (var cb in (CheckBox[])[Blocks, Squares, Stochastic])
+            ToolTip.SetShowOnDisabled(cb, true);
         SplineProps = new() { Content = "Banks", VerticalAlignment = VerticalAlignment.Center };
         SplineProps.IsCheckedChanged += (_, _) => { if (tool is null) return; Settings.PaintSplineProps = SplineProps.IsChecked == true; ApplySettings(); RaiseChanged(); };
         Describe(SplineProps, "Scatter bank props", "Scatter active Library / Scatter Brush props along both road shoulders or riverbanks when applied");
@@ -65,7 +67,7 @@ public sealed class PaintStrip : ToolStrip
         shapeRow.Children.AddRange(Shapes.Select(s => s.Button));
         shapeRow.Children.Add(new Border { Width = 1, Height = 16, Margin = new(3, 0), Background = Colours.Edge, VerticalAlignment = VerticalAlignment.Center });
         shapeRow.Children.Add(Erase);
-        Children.AddRange([new Border { Classes = { "segments" }, Child = shapeRow }, finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks, Squares, EdgeSwatch, splinePart]);
+        Children.AddRange([new Border { Classes = { "segments" }, Child = shapeRow }, finePart, Swatch, size, tolerance, soft, strength, tickPart, Blocks, Squares, Stochastic, EdgeSwatch, splinePart]);
     }
 
     public (ToggleButton Button, PaintShape Shape)[] Shapes { get; } =
@@ -81,6 +83,7 @@ public sealed class PaintStrip : ToolStrip
     public CheckBox Things { get; }
     public CheckBox Blocks { get; }
     public CheckBox Squares { get; }
+    public CheckBox Stochastic { get; }
     public CheckBox SplineProps { get; }
     public Button ApplySpline { get; }
     public Button ClearSpline { get; }
@@ -90,6 +93,7 @@ public sealed class PaintStrip : ToolStrip
     public event Action? TexturesWanted;
     public event Action<PaintSource?>? EdgeChosen;
     internal Func<string, IReadOnlyList<TextureEntry>>? EdgeCandidates { get; set; }
+    internal Func<(string Label, Action Apply)?>? ConvertOnMap { get; set; }
 
     public PaintTool? Tool { set { tool?.SplineChanged -= RefreshSplineButtons; tool = value; tool?.SplineChanged += RefreshSplineButtons; Fill(); } }
     public Thumbnails? Pictures { get; set { field = value; Fill(); } }
@@ -103,6 +107,9 @@ public sealed class PaintStrip : ToolStrip
     public string? WhyNotBlock => Settings.PaintStrength < PaintTool.LeastBlocking ? $"Strength is below {PaintTool.LeastBlocking}" : null;
     public bool HasSquares => !Stamps;
     public string? WhyNotSquares => OnCorners ? OnlyFine : null;
+    public bool HasStochastic => !Stamps && !EraseMode;
+    public string? WhyNotStochastic => tool?.Source?.CanStochastic == true || tool?.EdgeSource?.CanStochastic == true
+        ? null : IsWater ? "Water has no texture" : "Choose a texture";
     public bool HasFine => tool?.Blended == true && !Stamps && !IsWater;
     public bool HasTicks => Stamps && tool?.Pick?.FromMap == true;
     private bool OnCorners => HasFine && !Settings.PaintFine && tool!.Source is null or { Kind: PaintKind.Texture or PaintKind.Empty };
@@ -145,12 +152,13 @@ public sealed class PaintStrip : ToolStrip
         (strength.IsVisible, tickPart.IsVisible, splinePart.IsVisible) = (!Stamps, HasTicks, shape == PaintShape.Spline);
         (SplineProps.IsVisible, SplineProps.IsChecked) = (!EraseMode, s.PaintSplineProps);
         RefreshSplineButtons();
-        (Blocks.IsVisible, Squares.IsVisible, finePart.IsVisible, Fine.IsChecked) = (HasBlocks, HasSquares, HasFine, s.PaintFine);
+        (Blocks.IsVisible, Squares.IsVisible, Stochastic.IsVisible, finePart.IsVisible, Fine.IsChecked) = (HasBlocks, HasSquares, HasStochastic, HasFine, s.PaintFine);
         (size.Value, s.PaintSize) = (s.PaintSize = Math.Clamp(s.PaintSize, 1, PaintTool.MaxSize), s.PaintSize);
         (soft.Value, soft.Usual) = (Math.Clamp(Stamps ? s.StampSoft : s.PaintSoft, 0, 100), Stamps ? Usual.StampSoft : Usual.PaintSoft);
         strength.Value = s.PaintStrength = Math.Clamp(s.PaintStrength, 1, 100);
         tolerance.Value = s.PaintTolerance = Math.Clamp(s.PaintTolerance, 0, 100);
-        (Ground.IsChecked, Cells.IsChecked, Things.IsChecked, Blocks.IsChecked, Squares.IsChecked) = (s.StampGround, s.StampCells, s.StampThings, s.WaterBlocks, s.PaintSquares);
+        (Ground.IsChecked, Cells.IsChecked, Things.IsChecked, Blocks.IsChecked, Squares.IsChecked, Stochastic.IsChecked) =
+            (s.StampGround, s.StampCells, s.StampThings, s.WaterBlocks, s.PaintSquares, s.PaintStochastic);
         ToolTip.SetTip(size, "Size  [ ]");
         Allow(soft, "Soft edge  Shift+[ ]");
         Allow(strength, null);
@@ -160,12 +168,17 @@ public sealed class PaintStrip : ToolStrip
         ApplySettings();
     }
 
+    private bool CanEdge => Settings.PaintShape is PaintShape.Brush or PaintShape.Area or PaintShape.Spline && !OnCorners && !EraseMode;
+    private double StochasticNeed => Settings.PaintStochastic ? 900 : Settings.PaintShape == PaintShape.Spline ? 1200 : 1080;
+
     protected override void FitMore(double room)
     {
-        bool canEdge = !Stamps && Settings.PaintShape is PaintShape.Brush or PaintShape.Area or PaintShape.Spline && !OnCorners && !EraseMode;
         bool hasEdge = tool?.EdgeSource is not null;
         double edgeNeed = Settings.PaintShape == PaintShape.Spline ? 1260 : 1150;
-        (EdgeSwatch.IsVisible, edgeSwatchWord.IsVisible, SplineProps.IsVisible) = (canEdge && (hasEdge || room >= edgeNeed), room >= edgeNeed || !hasEdge, !EraseMode && room >= 1040);
+        Stochastic.IsVisible = HasStochastic && room >= StochasticNeed;
+        EdgeSwatch.IsVisible = CanEdge && (hasEdge || room >= edgeNeed);
+        edgeSwatchWord.IsVisible = !hasEdge || room >= edgeNeed;
+        SplineProps.IsVisible = !EraseMode && room >= 1040;
     }
 
     private void ShowSoft() => soft.IsVisible = Stamps || Settings.PaintShape != PaintShape.Fill && (OnCorners || !Settings.PaintSquares);
@@ -184,8 +197,9 @@ public sealed class PaintStrip : ToolStrip
     private void ShowSwatch()
     {
         (string name, string? path, sign.Data) = InHand();
+        string label = name.Length > 0 ? name : "Choose a texture";
         word.Text = name.Length > 0 ? name : "…";
-        Describe(Swatch, name.Length > 0 ? name : "Choose a texture");
+        Describe(Swatch, label, SwatchTip(label));
         uint tint = !Stamps && IsWater ? tool!.Source!.Tint : 0;
         var now = (Path: tint == 0 ? path : null, From: Pictures, Tint: tint);
         if (now == shown) return;
@@ -193,6 +207,10 @@ public sealed class PaintStrip : ToolStrip
         picture.Behind = tint == 0 ? null : 0xFF000000 | tint;
         picture.Show(Loader(now.Path, now.From));
     }
+
+    private string? SwatchTip(string label) =>
+        !Stamps && Settings.PaintStochastic && tool?.Source?.CanStochastic == true
+            ? $"{label}\nStochastic 1024×1024 tiling active" : null;
 
     protected override void ReadValues()
     {
@@ -202,7 +220,8 @@ public sealed class PaintStrip : ToolStrip
         else s.PaintSoft = soft.Value ?? s.PaintSoft;
         (s.PaintStrength, s.PaintTolerance) = (strength.Value ?? s.PaintStrength, tolerance.Value ?? s.PaintTolerance);
         (s.StampGround, s.StampCells, s.StampThings) = (Ground.IsChecked == true, Cells.IsChecked == true, Things.IsChecked == true);
-        (s.WaterBlocks, s.PaintSquares, s.PaintSplineProps) = (Blocks.IsChecked == true, Squares.IsChecked == true, SplineProps.IsChecked == true);
+        (s.WaterBlocks, s.PaintSquares, s.PaintStochastic, s.PaintSplineProps) =
+            (Blocks.IsChecked == true, Squares.IsChecked == true, Stochastic.IsChecked == true, SplineProps.IsChecked == true);
         ShowSoft();
         ApplySettings();
     }
@@ -212,7 +231,8 @@ public sealed class PaintStrip : ToolStrip
         if (tool is not { } t) return;
         var s = Settings;
         (t.Shape, t.Size, t.Fine, t.Erase, t.Soft, t.StampSoft, t.Strength, t.Tolerance) = (s.PaintShape, s.PaintSize, s.PaintFine, EraseMode, s.PaintSoft, s.StampSoft, s.PaintStrength, s.PaintTolerance);
-        (t.WithGround, t.WithCells, t.WithThings, t.Blocks, t.Squares) = (s.StampGround, s.StampCells, s.StampThings, s.WaterBlocks, s.PaintSquares);
+        (t.WithGround, t.WithCells, t.WithThings, t.Blocks, t.Squares, t.Stochastic) =
+            (s.StampGround, s.StampCells, s.StampThings, s.WaterBlocks, s.PaintSquares, s.PaintStochastic);
         (t.EdgeSize, t.EdgeHard, t.EdgeOrganic, t.CliffStyle) = (s.PaintEdgeSize = Math.Clamp(s.PaintEdgeSize, 1, PaintTool.MaxEdgeSize), s.PaintEdgeHard, s.PaintEdgeOrganic, s.PaintCliffStyle);
         (t.SplineProps, t.SplinePropSpacing) = (s.PaintSplineProps, s.PaintSplineSpacing = Math.Clamp(s.PaintSplineSpacing, 2, 24));
         if (t.HasSplineInProgress) t.RefreshPreview();
@@ -250,23 +270,23 @@ public sealed class PaintStrip : ToolStrip
         void Rebuild() => RebuildEdgeSwatches(wrap, filterBox.Text ?? "", Pick);
         filterBox.TextChanged += (_, _) => Rebuild();
         Rebuild();
-        flyout.Content = new Border
+        var panel = new StackPanel
         {
-            Width = 308, Padding = new(10),
-            Child = new StackPanel
+            Spacing = 8,
+            Children =
             {
-                Spacing = 8,
-                Children =
-                {
-                    new DockPanel { Children = { clearBtn, new TextBlock { Text = IsWater ? "Water Shore / Bank Material" : "Brush Edge / Rim Material", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } } },
-                    BuildEdgeWidthRow(), BuildCliffSection(),
-                    FlyoutCheck("Crisp cliff against sky (soft blend into land)", Settings.PaintEdgeHard, v => Settings.PaintEdgeHard = v),
-                    FlyoutCheck("Organic coastline / rocky edge contour", Settings.PaintEdgeOrganic, v => Settings.PaintEdgeOrganic = v),
-                    filterBox, new ScrollViewer { Height = 165, Content = wrap },
-                    new TextBlock { Classes = { "dim" }, FontSize = 11, TextWrapping = TextWrapping.Wrap, Text = "Tip: Shift+Click any tile in Textures, or Alt+Shift+Click directly on any map to sample its ground/cliff texture as Edge." },
-                },
+                new DockPanel { Children = { clearBtn, new TextBlock { Text = IsWater ? "Water Shore / Bank Material" : "Brush Edge / Rim Material", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } } },
+                BuildEdgeWidthRow(), BuildCliffSection(),
+                FlyoutCheck("Stochastic tiling (break up repeating 256px grid)", Settings.PaintStochastic, v => Settings.PaintStochastic = v),
+                FlyoutCheck("Crisp cliff against sky (soft blend into land)", Settings.PaintEdgeHard, v => Settings.PaintEdgeHard = v),
+                FlyoutCheck("Organic coastline / rocky edge contour", Settings.PaintEdgeOrganic, v => Settings.PaintEdgeOrganic = v),
             },
         };
+        if (ConvertOnMap?.Invoke() is var (convertLabel, convertAct))
+            panel.Children.Insert(4, ToolBtn(convertLabel, () => { convertAct(); flyout.Hide(); }, height: 26));
+        panel.Children.AddRange([filterBox, new ScrollViewer { Height = 165, Content = wrap },
+            new TextBlock { Classes = { "dim" }, FontSize = 11, TextWrapping = TextWrapping.Wrap, Text = "Tip: Shift+Click any tile in Textures, or Alt+Shift+Click directly on any map to sample its ground/cliff texture as Edge." }]);
+        flyout.Content = new Border { Width = 308, Padding = new(10), Child = panel };
         flyout.ShowAt(anchor);
     }
 

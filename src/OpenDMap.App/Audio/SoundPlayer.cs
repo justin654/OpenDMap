@@ -18,7 +18,9 @@ internal sealed class WavSample(short[] samples)
 
     public static WavSample? TryDecode(ReadOnlySpan<byte> data)
     {
-        if (data.Length < 44 || !data[..4].SequenceEqual("RIFF"u8) || !data.Slice(8, 4).SequenceEqual("WAVE"u8)) return null;
+        if (data.Length < 32) return null;
+        if (data.Length < 44 || !data[..4].SequenceEqual("RIFF"u8) || !data.Slice(8, 4).SequenceEqual("WAVE"u8))
+            return Mp3Decoder.TryDecode(data);
         if (!TryReadChunks(data[12..], out var info, out var pcm) || ValidFrameCount(info, pcm.Length) is not (> 0 and var srcFrames))
             return null;
 
@@ -147,10 +149,14 @@ internal sealed class SoundPlayer : IDisposable
     private readonly Lock mixLock = new();
     private readonly Dictionary<string, Voice> loops = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, WavSample?> cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> pendingLoads = new(StringComparer.OrdinalIgnoreCase);
     private GameFiles? cachedFiles;
     private Voice? oneShot;
     private Thread? audioThread;
     private volatile bool running, disposed;
+
+    /// <summary>Raised on a background thread when an async MP3/WAV decode finishes so active map audio can attach it.</summary>
+    public event Action? SampleLoaded;
 
     /// <summary>Set false in automated tests when only software mixing should be exercised without opening hardware audio.</summary>
     internal bool EnableHardwareOutput { get; set; } = OperatingSystem.IsWindows();
@@ -159,26 +165,62 @@ internal sealed class SoundPlayer : IDisposable
 
     public WavSample? LoadSample(GameFiles files, string path)
     {
-        if (!ReferenceEquals(cachedFiles, files)) { cache.Clear(); cachedFiles = files; }
+        ResetCacheIfChanged(files);
         if (string.IsNullOrWhiteSpace(path)) return null;
-        return cache.GetOrAdd(GameText.PathKey(path), _ =>
-        {
-            try { return files.Read(path) is { } bytes ? WavSample.TryDecode(bytes) : null; }
-            catch (Exception e) when (FileProblems.Is(e)) { return null; }
-        });
+        return cache.GetOrAdd(GameText.PathKey(path), _ => DecodeFromFiles(files, path));
+    }
+
+    public WavSample? GetOrQueueSample(GameFiles files, string path)
+    {
+        ResetCacheIfChanged(files);
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        string key = GameText.PathKey(path);
+        if (cache.TryGetValue(key, out var ready))
+            return ready;
+        if (!EnableHardwareOutput)
+            return LoadSample(files, path);
+        if (pendingLoads.TryAdd(key, 0))
+            _ = Task.Run(() =>
+            {
+                try { cache.TryAdd(key, DecodeFromFiles(files, path)); }
+                finally { pendingLoads.TryRemove(key, out _); SampleLoaded?.Invoke(); }
+            });
+        return null;
+    }
+
+    private void ResetCacheIfChanged(GameFiles files)
+    {
+        if (ReferenceEquals(cachedFiles, files)) return;
+        cache.Clear();
+        pendingLoads.Clear();
+        cachedFiles = files;
+    }
+
+    private static WavSample? DecodeFromFiles(GameFiles files, string path)
+    {
+        try { return files.Read(path) is { } bytes ? WavSample.TryDecode(bytes) : null; }
+        catch (Exception e) when (FileProblems.Is(e)) { return null; }
     }
 
     /// <summary>Updates the looping spatial map voices heard from <paramref name="listenerX"/>, <paramref name="listenerY"/>.</summary>
-    public void SetMapSounds(GameFiles? files, IEnumerable<(int Id, SoundObject Sound)> sounds, double listenerX, double listenerY)
+    public void SetMapSounds(GameFiles? files, IEnumerable<(int Id, SoundObject Sound)> sounds, double listenerX, double listenerY) =>
+        SetMapAudio(files, sounds, null, listenerX, listenerY);
+
+    /// <summary>Updates spatial <see cref="SoundObject"/> voices plus an optional <c>MusicRegion.ini</c> BGM track.</summary>
+    public void SetMapAudio(GameFiles? files, IEnumerable<(int Id, SoundObject Sound)> sounds, string? regionTrack,
+        double listenerX, double listenerY)
     {
-        var top = files is null ? [] : sounds
+        var list = files is null ? new List<AmbientSource>() : sounds
             .Select(s => ToAmbient(files, s.Id, s.Sound, listenerX, listenerY)).OfType<AmbientSource>()
-            .OrderByDescending(a => a.GainL + a.GainR).Take(8).ToArray(); // max 8 loudest voices
+            .OrderByDescending(a => a.GainL + a.GainR).Take(7).ToList();
+        if (files is not null && !string.IsNullOrWhiteSpace(regionTrack)
+            && GetOrQueueSample(files, regionTrack) is { FrameCount: > 0 } bgm)
+            list.Add(new($"bgm:{GameText.PathKey(regionTrack)}", bgm, 0.42f, 0.42f));
         lock (mixLock)
         {
-            var keep = top.Select(t => t.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var keep = list.Select(t => t.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (string old in loops.Keys.Where(k => !keep.Contains(k)).ToArray()) loops.Remove(old);
-            foreach (var src in top)
+            foreach (var src in list)
             {
                 if (loops.TryGetValue(src.Key, out var v)) (v.GainL, v.GainR) = (src.GainL, src.GainR);
                 else loops[src.Key] = new(src.Key, src.Sample, src.GainL, src.GainR);
@@ -193,13 +235,14 @@ internal sealed class SoundPlayer : IDisposable
         double dx = sound.X - listenerX, dy = sound.Y - listenerY, dist = Math.Sqrt(dx * dx + dy * dy);
         if (dist >= range) return null;
         float gain = (float)(1.0 - dist / range) * Math.Clamp(sound.Volume / 100f, 0f, 1.25f) * 0.75f;
-        if (gain <= 0.005f || LoadSample(files, sound.File.Value) is not { FrameCount: > 0 } sample) return null;
+        if (gain <= 0.005f || GetOrQueueSample(files, sound.File.Value) is not { FrameCount: > 0 } sample) return null;
         float pan = Math.Clamp((float)(dx / Math.Max(250.0, range)), -0.8f, 0.8f);
         return new($"{id}:{GameText.PathKey(sound.File.Value)}", sample,
             gain * Math.Clamp(1f - pan * 0.5f, 0.2f, 1.2f), gain * Math.Clamp(1f + pan * 0.5f, 0.2f, 1.2f));
     }
 
     public void StopMapSounds() { lock (mixLock) loops.Clear(); EnsureOutputState(); }
+    public void StopPreview() { lock (mixLock) oneShot = null; }
 
     /// <summary>Plays a single sound clip once (or stops it if the same clip is already previewing).</summary>
     public bool Preview(GameFiles files, string path, int volume = 80, bool toggleIfSame = false)

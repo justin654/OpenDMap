@@ -165,9 +165,10 @@ internal sealed class PaintPreview : IDisposable
         if (width < 1f)
             return;
         var texture = band.Ink as SplineInk.Texture;
-        var image = texture is null ? null : pictures.Get(texture.Path, PictureStore.LevelFor(window.Zoom));
+        var image = texture is null ? null : pictures.Get(texture.Path, PictureStore.LevelFor(window.Zoom), texture.Stochastic);
+        double tileSize = texture?.Stochastic == true ? StochasticTile.Size : PaintPlane.Size;
         using var shader = image is null ? null : SKShader.CreateImage(image, SKShaderTileMode.Repeat, SKShaderTileMode.Repeat,
-            SKMatrix.CreateScaleTranslation((float)(PaintPlane.Size * window.Zoom / image.Width), (float)(2.0 * PaintPlane.Size * window.Zoom / image.Height),
+            SKMatrix.CreateScaleTranslation((float)(tileSize * window.Zoom / image.Width), (float)(2.0 * tileSize * window.Zoom / image.Height),
                 (float)((ground.Left - window.X) * window.Zoom), (float)(2.0 * (ground.Top - window.Y) * window.Zoom)));
         using var tint = shader is null || texture is not { Tint: not 0 and var water } ? null
             : SKColorFilter.CreateBlendMode(Rgb(water).WithAlpha(110), SKBlendMode.SrcATop);
@@ -192,7 +193,7 @@ internal sealed class PaintPreview : IDisposable
             SplineInk.Erase => new(235, 95, 85, (byte)Math.Clamp(strength * 0.9, 30, 110)),
             SplineInk.Hole => new(12, 14, 20, (byte)Math.Clamp(strength * 2.1, 40, 215)),
             SplineInk.FlatWater(var water) => Rgb(water).WithAlpha(Alpha(water >> 24, 20)),
-            SplineInk.Texture(_, var water) when loaded => SKColors.White.WithAlpha(water >> 24 > 0 ? Alpha(water >> 24, 20) : Alpha(255, 1)),
+            SplineInk.Texture(_, var water, _) when loaded => SKColors.White.WithAlpha(water >> 24 > 0 ? Alpha(water >> 24, 20) : Alpha(255, 1)),
             SplineInk.Texture => rim ? new(255, 198, 88, 72) : new(120, 220, 255, 72),
             _ => rim ? new(255, 198, 88, 56) : new(255, 255, 255, 68), // Original, Untextured
         };

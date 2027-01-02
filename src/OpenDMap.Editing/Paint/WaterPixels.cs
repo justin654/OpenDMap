@@ -11,7 +11,7 @@ internal static class WaterPixels
             MemoryMarshal.Cast<byte, uint>(to.Pixels).Fill(water.Tint);
             return;
         }
-        RepeatedTextures.Draw(pictures, water.Paths, to);
+        RepeatedTextures.Draw(pictures, water.Paths, to, water.Stochastic);
         if (water.Tint == 0 || pictures.MeanOf(water.Paths[0]) is not { } mean)
             return;
         // the picture's light and dark places stay as far from the mean as they were

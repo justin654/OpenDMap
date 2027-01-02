@@ -40,10 +40,12 @@ internal sealed class Painting
         this.slow = slow;
         panel.Chosen += Choose;
         panel.EdgeChosen += ChooseEdge;
+        panel.MapStochasticToggled += ConvertTextureOnMap;
         panel.PictureChosen += Stamp;
-        strip.Changed += Mark;
+        strip.Changed += OnStripChanged;
         strip.EdgeChosen += ChooseEdge;
         strip.EdgeCandidates = filter => panel.EdgeCandidates(filter);
+        strip.ConvertOnMap = CurrentMapConversion;
     }
 
     /// <summary>The user chose something to paint with, so Paint should be the tool now.</summary>
@@ -141,6 +143,7 @@ internal sealed class Painting
         (tool.EdgeSource, tool.EdgeName, tool.EdgeOwn) = (edgeSource, edgeName, edgeOwn);
         panel.Water = Water;
         panel.Edge = edgeSource;
+        WarmStochasticTextures();
         if (IsWater && map!.Ground is not null && !WaterSky.HasBackground(map.State))
             _ = map.Colours(); // the first water asks for them, and then nobody should have to wait
         tools.NoTexture = panel.Textures is null && panel.Problem is null ? "Still reading the textures" : "Choose a texture";
@@ -326,6 +329,8 @@ internal sealed class Painting
     public void LikeWater(PaintSource look)
     {
         wet = Chosen(look);
+        if (look.CanStochastic && strip.Settings.PaintStochastic != look.Stochastic)
+            strip.Settings.PaintStochastic = look.Stochastic;
         Refresh();
     }
 
@@ -405,5 +410,66 @@ internal sealed class Painting
         pick = map.Tools.Paint.Pick = GroundPick.OfPicture(path, width, height, map.Files) with { Own = [picture] };
         strip.Choose(PaintShape.Stamp);
         Wanted?.Invoke();
+    }
+
+    private void OnStripChanged()
+    {
+        Mark();
+        SyncWaterStochastic();
+        WarmStochasticTextures();
+        Changed?.Invoke();
+    }
+
+    private void SyncWaterStochastic()
+    {
+        if (!IsWater || map is null || Water is not { CanStochastic: true } cur || cur.Stochastic == strip.Settings.PaintStochastic)
+            return;
+        var updated = cur.WithStochastic(strip.Settings.PaintStochastic);
+        if (map.State.Paint is { } paint && WaterEdits.LooksOn(paint).Contains(cur))
+        {
+            var before = paint;
+            map.Editor.Apply("Water stochastic", s => s with { Paint = WaterEdits.WithLook(s.Paint!, cur, updated) });
+            LookChanged(before, cur, updated);
+        }
+        else
+        {
+            LikeWater(updated);
+        }
+    }
+
+    private void WarmStochasticTextures()
+    {
+        if (!strip.Settings.PaintStochastic || map?.Pixels is not { } pixels)
+            return;
+        var primary = IsWater ? Water : source;
+        var edge = edgeSource;
+        _ = Task.Run(() =>
+        {
+            pixels.WarmStochastic(primary);
+            pixels.WarmStochastic(edge);
+        });
+    }
+
+    private (string Label, Action Apply)? CurrentMapConversion()
+    {
+        if (IsWater || source is not { CanStochastic: true } tex || PaintEdits.StochasticOnMap(map?.State.Paint, tex) is not { } onMap)
+            return null;
+        string label = onMap
+            ? $"Revert '{name}' on map to 256px grid"
+            : $"Convert existing '{name}' on map to stochastic";
+        return (label, () => ConvertTextureOnMap(tex, !onMap));
+    }
+
+    private void ConvertTextureOnMap(PaintSource tex, bool stochastic)
+    {
+        if (map?.State.Paint is not { } paint)
+            return;
+        if (stochastic && map.Pixels is { } pixels)
+            pixels.WarmStochastic(tex);
+        string texName = panel.NameOf(tex);
+        strip.Settings.PaintStochastic = stochastic;
+        map.Editor.Apply($"{(stochastic ? "Stochastic" : "Standard")} {texName}",
+            s => s.Paint is null ? s : PaintEdits.SetPaint(s, PaintEdits.WithStochastic(s.Paint, tex, stochastic)));
+        strip.Refresh();
     }
 }

@@ -122,9 +122,10 @@ public sealed class LibraryTests : IDisposable
         tiny.Write("map/scene/\u0e01.scene", []); // a letter that no map can hold
         tiny.Write("sound/wind.wav", []);
         tiny.Write("sound/song.mp3", []);
+        tiny.Write("sound/notes.txt", []);
         var library = Gather(tiny);
         Assert.Equal(["map/scene/house.scene", "map/scene/tower.scene"], Names(library.Find("", LibraryKind.Scene)));
-        Assert.Equal(["sound/water.wav", "sound/wind.wav"], Names(library.Find("", LibraryKind.Sound)));
+        Assert.Equal(["sound/water.wav", "sound/song.mp3", "sound/wind.wav"], Names(library.Find("", LibraryKind.Sound)));
         var wind = (SoundObject)library.Find("wind").Single().Example;
         Assert.Equal((800, 80), (wind.Range, wind.Volume));
     }

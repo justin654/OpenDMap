@@ -42,7 +42,7 @@ internal sealed class CellPainter : IDisposable
         scenes = frame.Scene.SceneCells;
         var places = frame.Scene.State.Places;
         bool more = false;
-        foreach (var kind in (ReadOnlySpan<MapLayers>)[MapLayers.Heights, MapLayers.GroundTypes, MapLayers.Blocked])
+        foreach (var kind in (ReadOnlySpan<MapLayers>)[MapLayers.Heights, MapLayers.GroundTypes, MapLayers.CellFlags, MapLayers.Blocked])
             if (layers.HasFlag(kind))
                 more |= Draw(canvas, window, places, kind, ref left);
         if (window.Zoom >= 1.5 && (layers & (MapLayers.Heights | MapLayers.GroundTypes)) != 0)
@@ -193,6 +193,7 @@ internal sealed class CellPainter : IDisposable
     }
 
     private static readonly uint BlockedColour = Pixel(new(255, 40, 40, 110));
+    private static readonly uint FlagColour = Pixel(new(45, 145, 255, 115));
 
     private static uint HeightColour(int height, int low, int high) =>
         low == high ? 0 : HeightColours[(Math.Clamp(height, low, high) - low) * 255L / (high - low)];
@@ -219,7 +220,8 @@ internal sealed class CellPainter : IDisposable
                     var cell = scene?.At(at + x) ?? new SceneCell(cells[x].Blocked, cells[x].GroundType, cells[x].Height);
                     to[x] = kind switch
                     {
-                        MapLayers.Blocked => cell.Blocked != 0 ? BlockedColour : 0,
+                        MapLayers.Blocked => cell.IsBlocked ? BlockedColour : 0,
+                        MapLayers.CellFlags => cell.HasSurfaceFlag ? FlagColour : 0,
                         MapLayers.Heights => HeightColour(cell.Height, range.Low, range.High),
                         _ => TypeColour(cell.GroundType),
                     };

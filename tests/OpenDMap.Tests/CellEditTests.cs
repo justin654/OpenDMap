@@ -35,11 +35,21 @@ public class CellEditTests
     }
 
     [Fact]
-    public void Blocking_a_blocked_cell_keeps_its_value_and_freeing_writes_0()
+    public void Blocking_and_freeing_toggle_bit_1_while_preserving_surface_flag_bit_4()
     {
-        var s = State(4, 1, (x, _) => new((ushort)(x + 2), 0, 0)); // 2, 3, 4, 5
-        Assert.Same(s, CellEdits.Area(s, new(0, 0, 3, 0), new(CellField.Blocked, 1)));
-        Assert.Equal([2, 0, 4, 5], CellEdits.Set(s, [(1, 0)], new(CellField.Blocked, 0)).Cells.ToArray().Select(c => (int)c.Blocked));
+        var s = State(4, 1, (x, _) => new((ushort)(x switch { 0 => 0, 1 => 1, 2 => 4, _ => 5 }), 0, 0));
+        Assert.Equal([false, true, false, true], s.Cells.ToArray().Select(c => c.IsBlocked));
+        Assert.Equal([false, false, true, true], s.Cells.ToArray().Select(c => c.HasSurfaceFlag));
+
+        var allBlocked = CellEdits.Area(s, new(0, 0, 3, 0), new(CellField.Blocked, 1));
+        Assert.Equal([1, 1, 5, 5], allBlocked.Cells.ToArray().Select(c => (int)c.Blocked));
+
+        var allFreed = CellEdits.Area(allBlocked, new(0, 0, 3, 0), new(CellField.Blocked, 0));
+        Assert.Equal([0, 0, 4, 4], allFreed.Cells.ToArray().Select(c => (int)c.Blocked));
+
+        var flagged = CellEdits.Set(allFreed, [(0, 0)], new(CellField.SurfaceFlag, 1));
+        var unflagged = CellEdits.Set(flagged, [(2, 0)], new(CellField.SurfaceFlag, 0));
+        Assert.Equal([4, 0, 0, 4], unflagged.Cells.ToArray().Select(c => (int)c.Blocked));
     }
 
     [Fact]
@@ -91,11 +101,11 @@ public class CellEditTests
     }
 
     [Fact]
-    public void Fill_takes_all_blocked_values_as_one()
+    public void Fill_groups_cells_by_walkability_bit_1_preserving_bit_4()
     {
-        var s = State(5, 1, (x, _) => new((ushort)(x == 4 ? 0 : x + 1), 0, 0)); // 1, 2, 3, 4, 0
-        Assert.Equal(0, CellEdits.Fill(s, 1, 0, new(CellField.Blocked, 0)).Cells.ToArray().Sum(c => c.Blocked));
-        Assert.Equal([1, 2, 3, 4, 1], CellEdits.Fill(s, 4, 0, new(CellField.Blocked, 1)).Cells.ToArray().Select(c => (int)c.Blocked));
+        var s = State(5, 1, (x, _) => new((ushort)(x switch { 0 => 1, 1 => 5, 2 => 3, 3 => 4, _ => 0 }), 0, 0));
+        Assert.Equal([0, 4, 2, 4, 0], CellEdits.Fill(s, 1, 0, new(CellField.Blocked, 0)).Cells.ToArray().Select(c => (int)c.Blocked));
+        Assert.Equal([1, 5, 3, 5, 1], CellEdits.Fill(s, 4, 0, new(CellField.Blocked, 1)).Cells.ToArray().Select(c => (int)c.Blocked));
     }
 
     /// <summary>

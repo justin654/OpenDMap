@@ -41,15 +41,20 @@ public static partial class GroundBaker
                     Interlocked.Increment(ref soft);
             }
         });
+        int[] cornerSources = ground.File is PaintedGround
+            ? [.. paint.Corners.Distinct().SelectMany(r => r).Where(c => c >= GroundPaint.FirstSource).Distinct()
+                .Select(c => c - GroundPaint.FirstSource)]
+            : [];
         int kept = ground.File is PieceGround pieces
             ? pieces.Pieces.Where((p, i) => !painted[i] && p != PieceGround.Empty).Distinct().Count()
-            : ((PaintedGround)ground.File).Textures.Count
-                + paint.Corners.Distinct().SelectMany(r => r).Where(c => c >= GroundPaint.FirstSource).Distinct().Count();
+            : ((PaintedGround)ground.File).Textures.Count + cornerSources.Length;
+        long cornerStochasticBytes = cornerSources.Count(s => paint.Sources[s].Stochastic)
+            * (128L + StochasticTile.Size * StochasticTile.Size / 2);
         int water = repeats.Keys.Count(k => k.Cover <= PaintPlaces.Water);
         marks += water > 0 ? 1 : 0; // the white one
         // half a byte for a pixel, or one where something is clear
         return (kept + repeats.Count + solid + soft, (repeats.Count - water + solid) * (128L + size * size / 2)
-            + (water + soft) * (128L + size * size) + marks * (long)WaterMarks.BytesFor(size));
+            + (water + soft) * (128L + size * size) + marks * (long)WaterMarks.BytesFor(size) + cornerStochasticBytes);
 
         bool IsThere(int x, int y) => ground.File is PieceGround of ? of.Pieces[y * of.Columns + x] is not PieceGround.Empty and var piece
                 && (pictures is null || files!.Frames(of.Ani.Value, $"Puzzle{piece}") is [var first, ..] && pictures.Find(first).Opaque)

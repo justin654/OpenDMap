@@ -1,15 +1,17 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
+using OpenDMap.Editing;
 using OpenDMap.Formats;
 
 namespace OpenDMap.App;
 
-/// <summary>The foot of <see cref="LayerPanel"/>: how fast the chosen background goes along, how it drifts, and its place.</summary>
+/// <summary>The foot of <see cref="LayerPanel"/>: how fast the chosen background goes along, how it drifts, its tint, and its place.</summary>
 internal sealed class BackgroundNumbers : Border
 {
     private readonly NumberPairs pairs = new();
     private readonly NumberRow speedAcross, speedDown, driftAcross, driftDown;
-    private (MapLayer Layer, PieceGround? Ground)? shown;
+    private readonly Border swatch = PropertyPanel.Chip(0xFFFFFFFFu);
+    private (MapLayer Layer, PieceGround? Ground, LookColor Look)? shown;
 
     public BackgroundNumbers()
     {
@@ -27,8 +29,21 @@ internal sealed class BackgroundNumbers : Border
         pairs.Entered += () => Entered?.Invoke();
         pairs.Left += () =>
         {
-            if (shown is var (layer, ground))
-                Show(layer, ground);
+            if (shown is var (layer, ground, look))
+                Show(layer, ground, look);
+        };
+        Tint = new()
+        {
+            Name = "TintBackground", Classes = { "tool" }, Focusable = false, Height = 24, Padding = new(7, 0),
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4,
+                Children = { swatch, new TextBlock { Text = "Tint…", VerticalAlignment = VerticalAlignment.Center } } },
+        };
+        ToolTip.SetTip(Tint, "Background layer .OtherData tint & light");
+        Tint.Click += (_, _) =>
+        {
+            if (shown is var (layer, _, look))
+                PropertyPanel.ShowLookFlyout(Tint, $"Background Layer {layer.Index} Tint & Light", look,
+                    allowAlpha: true, allowLight: true, PropertyPanel.SpriteLookPresets, picked => LookChanged?.Invoke(picked));
         };
         Classes.Add("foot");
         Child = new StackPanel
@@ -38,24 +53,27 @@ internal sealed class BackgroundNumbers : Border
             {
                 speed, drift,
                 new StackPanel { Orientation = Orientation.Horizontal, Margin = new(-4, 0, 0, 0), Spacing = 4,
-                    Children = { Up, Down, Change } },
+                    Children = { Up, Down, Change, Tint } },
             },
         };
     }
 
     public Button Up { get; } = LayerPanel.IconButton("BackgroundUp", "Move up", Icons.Up);
     public Button Down { get; } = LayerPanel.IconButton("BackgroundDown", "Move down", Icons.Down);
-    public Button Change { get; } = new() { Name = "ChangeBackground", Content = "Change…", Focusable = false };
+    public Button Change { get; } = new() { Name = "ChangeBackground", Classes = { "tool" }, Content = "Change…", Focusable = false, Height = 24, Padding = new(7, 0) };
+    public Button Tint { get; }
 
     /// <summary>Across and down. A moment after the last number.</summary>
     public event Action<int, int>? SpeedChanged, DriftChanged;
+    public event Action<LookColor>? LookChanged;
     /// <summary>A number is done: the keys are for the map again.</summary>
     public event Action? Entered;
 
     /// <param name="ground">Null if the file is missing or can't be read.</param>
-    public void Show(MapLayer layer, PieceGround? ground)
+    public void Show(MapLayer layer, PieceGround? ground, LookColor look)
     {
-        shown = (layer, ground);
+        shown = (layer, ground, look);
+        swatch.Background = PropertyPanel.ChipBrush(look.Argb);
         pairs.Fill(speedAcross, layer.MoveRateX, 0, 200, null);
         pairs.Fill(speedDown, layer.MoveRateY, 0, 200, null);
         ShowDrift(pairs, driftAcross, driftDown, layer, ground, ground is null ? "Missing" : null);

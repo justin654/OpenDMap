@@ -25,10 +25,13 @@ public sealed partial class MapScene
     /// <summary>For ground of pieces: the picture of each number. For painted ground: the picture of each texture.</summary>
     public string?[] GroundPictures { get; } = [];
     public SKRectI GroundPlace { get; }
+    public LookColor GroundLook { get; }
     public ImmutableArray<Background> Backgrounds { get; }
+    public ImmutableArray<ParallaxSprite> LayerSprites { get; }
     public ImmutableArray<Sprite> Lying { get; }
     public ImmutableArray<Sprite> Standing { get; }
     public ImmutableArray<PlacedEffect> Effects { get; }
+    public (ResolvedEffect Model, SKRectI LocalBounds)? ExitEffect { get; }
     public ImmutableArray<Marker> Markers { get; }
     public SceneGrid SceneCells { get; }
     /// <summary>What can't be shown, in words for the user, with how often.</summary>
@@ -54,6 +57,7 @@ public sealed partial class MapScene
 
         var look = LookAt(state.Ground.Value, "The ground file");
         Ground = look?.Ground;
+        GroundLook = state.Looks?.GroundLook ?? LookColor.Neutral;
         PieceSize = pieceSize > 0 ? pieceSize : state.Places.GuessPieceSize(Ground);
         if (look is not null)
         {
@@ -70,6 +74,7 @@ public sealed partial class MapScene
         var effects = new List<PlacedEffect>();
         var markers = new List<Marker>();
         var backgrounds = new List<Background>();
+        var layerSprites = new List<ParallaxSprite>();
         foreach (var item in state.Lying)
             if (item.Thing is CoverObject)
                 lying.AddRange(SpritesOf(item, MapLayers.Lying, previous, markers));
@@ -87,25 +92,36 @@ public sealed partial class MapScene
             if (layer < 0)
                 over++; // past the ground, the lying things, the standing ones
             else
+            {
+                var info = state.Layers[layer].Info;
+                var layerLook = state.Looks?.SceneLayerSpritesLook(info.Index) ?? LookColor.Neutral;
                 foreach (var item in state.Layers[layer].Items)
                     if (item.Thing is BackgroundObject back)
-                        AddBackground(item.Id, back, state.Layers[layer].Info, over, backgrounds);
+                        AddBackground(item.Id, back, info, over, backgrounds);
+                    else if (item.Thing is CoverObject)
+                        foreach (var sp in SpritesOf(item, MapLayers.Backgrounds, previous, markers, layerLook))
+                            layerSprites.Add(new(sp, over, info.MoveRateX, info.MoveRateY));
                     else
-                        AddMarker(item, markers, effects);
+                        AddMarker(item, markers, effects, (over, info.MoveRateX, info.MoveRateY));
+            }
 
         SceneCells = SceneGrid.Build(state, path => known.Scenes.GetValueOrDefault(GameText.PathKey(path)), previous?.SceneCells);
         Lying = LyingInOrder(lying);
         Standing = InOrder(standing, false);
         Effects = [.. effects];
+        ExitEffect = ResolveEffect("Exit") is { } exitModel
+            ? (exitModel, EffectPainter.BoundsOf(new() { Name = new(64, "Exit") }, exitModel)) : null;
         Markers = [.. markers];
         Backgrounds = [.. backgrounds];
+        LayerSprites = [.. layerSprites];
     }
 
-    private Sprite[] SpritesOf(Placed item, MapLayers kind, MapScene? previous, List<Marker> markers)
+    private Sprite[] SpritesOf(Placed item, MapLayers kind, MapScene? previous, List<Marker> markers, LookColor? overrideLook = null)
     {
-        uint wantTint = item.Thing is CoverObject cover ? (State.Looks?.TintOf(item.Id, cover.OnGround) ?? 0xFFFFFFFFu) : 0xFFFFFFFFu;
+        LookColor wantLook = overrideLook ?? (item.Thing is CoverObject cover
+            ? (State.Looks?.SpriteLookOf(item.Id, cover.OnGround) ?? LookColor.Neutral) : LookColor.Neutral);
         if (previous?.made.GetValueOrDefault(item) is not { } sprites
-            || (sprites.Length > 0 && sprites[0].Tint != wantTint))
+            || (sprites.Length > 0 && sprites[0].Look != wantLook))
         {
             bool whole = true;
             sprites = [.. SpritesOf(item.Id, item.Thing, (problem, x, y, name) =>
@@ -114,23 +130,25 @@ public sealed partial class MapScene
                 Miss(problem);
                 var (atX, atY) = State.Places.CellMiddle(x, y);
                 markers.Add(new(item.Id, kind, atX, atY, name));
-            })];
+            }, overrideLook)];
             if (!whole)
                 return sprites; // looked for again the next time
         }
         return made[item] = sprites;
     }
 
-    private void AddMarker(Placed item, List<Marker> markers, List<PlacedEffect> effects)
+    private void AddMarker(Placed item, List<Marker> markers, List<PlacedEffect> effects,
+        (BackgroundPlace Place, int RateX, int RateY)? layer = null)
     {
+        int rx = layer?.RateX ?? 100, ry = layer?.RateY ?? 100;
         if (item.Thing is EffectObject effect)
         {
-            markers.Add(new(item.Id, MapLayers.Effects, effect.X, effect.Y, effect.Name.Value));
+            markers.Add(new(item.Id, MapLayers.Effects, effect.X, effect.Y, effect.Name.Value, rx, ry));
             if (ResolveEffect(effect.Name.Value) is { } model)
-                effects.Add(new(item.Id, effect, model, EffectPainter.BoundsOf(effect, model)));
+                effects.Add(new(item.Id, effect, model, EffectPainter.BoundsOf(effect, model), layer?.Place, rx, ry));
         }
         else if (item.Thing is SoundObject sound)
-            markers.Add(new(item.Id, MapLayers.Sounds, sound.X, sound.Y, NameOf(sound.File.Value)));
+            markers.Add(new(item.Id, MapLayers.Sounds, sound.X, sound.Y, NameOf(sound.File.Value), rx, ry));
         else
             Miss($"An object of kind {(item.Thing as MapObject)?.Type} in an unexpected place");
     }
@@ -140,7 +158,7 @@ public sealed partial class MapScene
 
     internal static bool SameObjects(MapState one, MapState other) =>
         other.SameAs(one with { Cells = other.Cells, Exits = other.Exits, PlacedSpawns = other.PlacedSpawns, Paint = other.Paint,
-            Flooded = other.Flooded, Own = other.Own, AmbientLight = other.AmbientLight });
+            Flooded = other.Flooded, Own = other.Own, AmbientLight = other.AmbientLight, Regions = other.Regions });
 
     /// <summary>
     /// In drawing order, for things that aren't on the map (yet). The Id of each is the place of its thing among <paramref name="things"/>.
@@ -228,6 +246,7 @@ public sealed partial class MapScene
         }
         foreach (string what in look.Missing)
             Miss(what);
-        to.Add(new(id, pieces, look.Pictures, layer.MoveRateX, layer.MoveRateY, place));
+        var tint = State.Looks?.SceneLayerLook(layer.Index) ?? LookColor.Neutral;
+        to.Add(new(id, pieces, look.Pictures, layer.MoveRateX, layer.MoveRateY, place, tint.Argb, tint.Light));
     }
 }

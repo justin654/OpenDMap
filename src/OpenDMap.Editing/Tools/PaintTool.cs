@@ -92,6 +92,8 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
     public bool Fine { get; set; }
     /// <summary>Whole squares of the ground instead of a soft edge. Corners and stamps don't have them.</summary>
     public bool Squares { get; set; }
+    /// <summary>Synthesizes a 1024 × 1024 histogram-preserving stochastic super-tile to eliminate repeating 256px grid patterns.</summary>
+    public bool Stochastic { get; set; }
     /// <summary>Left-click erases painted strokes or water (soft-feathered back to original), and Right-click paints.</summary>
     public bool Erase { get; set; }
     // what a stamp from a map puts down
@@ -236,7 +238,7 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
         var there = Behind?.IsAt(at.X, at.Y) == true && Pixels!.IsHole(paint, x, y) ? Behind.Look : Pixels!.At(paint, x, y);
         if (!SeesWater && there == Pixels.Water?.Look)
             there = null;
-        Source = there ?? PaintEdits.OwnGround(Ground!.Stamp) with { X = (int)x, Y = (int)y };
+        Source = there?.WithStochastic(false) ?? PaintEdits.OwnGround(Ground!.Stamp) with { X = (int)x, Y = (int)y };
         Erase = false;
         fromHere = there is null;
         moved = null;
@@ -261,8 +263,8 @@ public sealed partial class PaintTool(MapEditor editor) : Tool(editor)
             { Kind: PaintKind.Empty } => null,
             _ => Pixels.PieceTextureAt((int)x, (int)y) is { } piecePath ? new(PaintKind.Texture, [piecePath]) : null,
         };
-        EdgeSource = sampled;
-        EdgePicked?.Invoke(sampled);
+        EdgeSource = sampled?.WithStochastic(false);
+        EdgePicked?.Invoke(EdgeSource);
         return true;
     }
 

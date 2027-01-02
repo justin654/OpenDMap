@@ -94,7 +94,9 @@ internal sealed class StatusLine
 
         // the word last, for it is the one that changes its length all the time
         static string Values(int blocked, int height, int type, string between) =>
-            $"height {height}{between}type {type}{between}{(blocked != 0 ? "blocked" : "free")}";
+            $"height {height}{between}type {type}{between}"
+            + $"{((blocked & Formats.MapCell.BlockedBit) != 0 ? "blocked" : "free")}"
+            + $"{((blocked & Formats.MapCell.SurfaceBit) != 0 ? ", flag" : "")}";
     }
 
     private static string SpanOf(OpenMap map)

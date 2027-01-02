@@ -50,7 +50,7 @@ public static partial class Planner
         if (plan.Files.All(f => f.There))
             return plan.Block(AlreadyThere);
 
-        AddWarnings(plan, client, state.Version > facts.NewestVersion ? state.Version : null, isNew);
+        AddWarnings(plan, client, state.Version > facts.NewestVersion ? state.Version : null, isNew, state.Version, forms[0]);
         return plan.Done(client.Maps.Where(m => m.Id != info.Number && SameMap(m.File, mapPath)).Select(m => m.Id));
     }
 
@@ -85,6 +85,7 @@ public static partial class Planner
             if (!Same(client.Read(name), data))
                 plan.Files.Add(new(plan.Spelled(name), FileRole.Ground, plan.Loose(name), data, "The map's own ground"));
         plan.AddOwn(intoClient: true);
+        plan.AddRegions(intoClient: true);
         return (looksPath, presentLooks, looks);
     }
 
@@ -157,10 +158,13 @@ public static partial class Planner
     }
 
     /// <param name="unknown">The map's version, if no map of the client has it.</param>
-    private static void AddWarnings(PlanDraft plan, GameClient client, int? unknown, bool isNew)
+    private static void AddWarnings(PlanDraft plan, GameClient client, int? unknown, bool isNew, int version, string firstForm)
     {
         if (unknown is not null)
             plan.Ticks.Add($"No map in this client uses this file format ({unknown}). The game may not open it.");
+        if (version >= 1005 && !DMapFile.StemEndsWithNew(firstForm) && MapProject.ClientUsesNewSuffix(client))
+            plan.Ticks.Add($"This map is in format {version} without '_new' at the end of {Path.GetFileName(firstForm)}. "
+                + "Newer Conquer.exe builds require '_new' to read its object data.");
         if (isNew)
             plan.Notes.Add(NoNames);
         foreach (string folder in plan.Files.SelectMany(f => FoldersOf(f.Path)).Distinct(StringComparer.OrdinalIgnoreCase))

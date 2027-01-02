@@ -25,7 +25,7 @@ public sealed class PictureStore(GameFiles files) : IDisposable
     }
 
     private readonly ConcurrentDictionary<string, Entry> entries = new();
-    private readonly ConcurrentStack<(string Path, Entry Entry, int Level)> queue = new();
+    private readonly ConcurrentStack<(string Path, Entry Entry, int Level, bool Stochastic)> queue = new();
     private int workers;
     private long frame, bytes;
     private volatile bool closed;
@@ -43,9 +43,10 @@ public sealed class PictureStore(GameFiles files) : IDisposable
 
     public static int LevelFor(double zoom) => zoom >= 1 ? 0 : Math.Clamp((int)Math.Floor(Math.Log2(1 / zoom) + 0.01), 0, Levels - 1);
 
-    public SKImage? Get(string path, int level)
+    public SKImage? Get(string path, int level, bool stochastic = false)
     {
-        var entry = entries.GetOrAdd(GameText.PathKey(path), _ => new());
+        string key = stochastic ? $"stoch:{GameText.PathKey(path)}" : GameText.PathKey(path);
+        var entry = entries.GetOrAdd(key, _ => new());
         entry.LastFrame = Volatile.Read(ref frame);
         if (entry.Images[level] is { } ready)
             return ready;
@@ -53,10 +54,10 @@ public sealed class PictureStore(GameFiles files) : IDisposable
         {
             entry.Asked[level] = true;
             if (Wait)
-                Load(path, entry, level);
+                Load(path, entry, level, stochastic);
             else
             {
-                queue.Push((path, entry, level));
+                queue.Push((path, entry, level, stochastic));
                 StartWorker();
             }
         }
@@ -121,7 +122,7 @@ public sealed class PictureStore(GameFiles files) : IDisposable
                     next.Entry.Asked[next.Level] = false; // scrolled past long ago
                 else
                 {
-                    Load(next.Path, next.Entry, next.Level);
+                    Load(next.Path, next.Entry, next.Level, next.Stochastic);
                     Loaded?.Invoke();
                 }
             Interlocked.Decrement(ref workers);
@@ -130,11 +131,13 @@ public sealed class PictureStore(GameFiles files) : IDisposable
         }, null);
     }
 
-    private void Load(string path, Entry entry, int level)
+    private void Load(string path, Entry entry, int level, bool stochastic)
     {
         try
         {
-            var picture = Images.Read(files, path, level);
+            var picture = stochastic
+                ? PictureReader.Halved(Editing.StochasticTile.Synthesize(Images.Read(files, path, 0)), level)
+                : Images.Read(files, path, level);
             var image = Images.ToImage(picture.Width, picture.Height, picture.Pixels);
             Interlocked.Add(ref bytes, image.Info.BytesSize64);
             entry.Boxes[level] = Images.Visible(image.Width, image.Height, picture.Pixels);

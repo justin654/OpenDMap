@@ -33,6 +33,7 @@ public sealed partial class MapProject
     {
         ThrowIfTaken(client, name, number);
         var state = from.Editor.State;
+        name = EffectiveName(client, name, state.Version);
         // a map file holds neither paint nor imported things
         MapState originalState = from.Original ?? state with { Paint = null, Flooded = null, Own = [] };
         byte[] original = from.original ?? from.MapBytes(state);
@@ -40,7 +41,7 @@ public sealed partial class MapProject
         // a ground that no client has goes along under the copy's own name
         string ground = GameText.PathKey(state.Ground.Value);
         byte[]? brought = state.Files.FirstOrDefault(f => GameText.PathKey(f.Key) == ground).Value ?? OurGround(client, ground);
-        state = state with { Files = ImmutableDictionary<string, byte[]>.Empty };
+        state = state with { Files = ImmutableDictionary<string, byte[]>.Empty, Regions = state.Regions?.WithMapId(number) };
         if (brought is not null)
         {
             string path = ProjectFile.GroundPath(name);
@@ -65,6 +66,7 @@ public sealed partial class MapProject
     public static MapProject Create(GameClient client, NewMap wanted, Func<bool> sortsLying)
     {
         ThrowIfTaken(client, wanted.Name, wanted.Number);
+        string name = EffectiveName(client, wanted.Name, wanted.Version);
         var (width, height, pieceSize) = (wanted.Width, wanted.Height, wanted.PieceSize);
         FixedText ground;
         var files = ImmutableDictionary<string, byte[]>.Empty;
@@ -77,7 +79,7 @@ public sealed partial class MapProject
             pieceSize = client.Maps.FirstOrDefault(m => WithoutKind(m.File) == WithoutKind(other))?.PieceSize ?? 0;
             if (OurGround(client, ground.Value) is { } brought)
             {
-                ground = new(260, ProjectFile.GroundPath(wanted.Name));
+                ground = new(260, ProjectFile.GroundPath(name));
                 files = files.Add(ground.Value, brought);
             }
         }
@@ -87,7 +89,7 @@ public sealed partial class MapProject
                 throw new GameFileException($"A new map can have {MinSize} to {MaxSize} cells a side, not {width} x {height}.");
             if (pieceSize is not (128 or 256))
                 throw new GameFileException($"The ground can have pieces of 128 or 256 pixels, not {pieceSize}.");
-            string path = ProjectFile.GroundPath(wanted.Name);
+            string path = ProjectFile.GroundPath(name);
             ground = new(260, path);
             int columns = (width * MapGeometry.CellWidth + pieceSize - 1) / pieceSize,
                 rows = (height * MapGeometry.CellHeight + MapGeometry.CellHeight + pieceSize - 1) / pieceSize;
@@ -100,7 +102,7 @@ public sealed partial class MapProject
         };
         if (pieceSize is not (128 or 256))
             pieceSize = GuessPieceSize(client, state);
-        return new(new ProjectInfo(Guid.NewGuid(), ProjectKind.New, wanted.Name, NewFile(client, wanted.Name), wanted.Number, pieceSize),
+        return new(new ProjectInfo(Guid.NewGuid(), ProjectKind.New, name, NewFile(client, name), wanted.Number, pieceSize),
             state, null, null, null, saved: false);
     }
 
@@ -142,7 +144,14 @@ public sealed partial class MapProject
     }
 
     private static string WithoutKind(string file) => GameText.PathKey(System.IO.Path.ChangeExtension(file, null));
-    private static string NewFile(GameClient client, string name) => $"map/map/{name}{Planner.UsualKind(client)}";
+
+    internal static bool ClientUsesNewSuffix(GameClient client) =>
+        client.Maps.Any(m => DMapFile.StemEndsWithNew(m.File));
+
+    internal static string EffectiveName(GameClient client, string name, int version) =>
+        version >= 1005 && !DMapFile.StemEndsWithNew(name) && ClientUsesNewSuffix(client) ? $"{name}_new" : name;
+
+    private static string NewFile(GameClient client, string stem) => $"map/map/{stem}{Planner.UsualKind(client)}";
 
     public static string? NameProblem(GameClient client, string name)
     {
@@ -163,9 +172,13 @@ public sealed partial class MapProject
         if (ProjectFile.IsDevice(name))
             return "Windows doesn't allow this name.";
         // a new map's empty ground must not take the place of one that others stand on
-        return new[] { $"map/map/{name}.dmap", $"map/map/{name}.7z", OtherDataPath(name), ProjectFile.GroundPath(name) }.Any(client.Has)
-            || client.Maps.Any(m => WithoutKind(m.File) == WithoutKind($"map/map/{name}.dmap"))
+        string stemNew = !DMapFile.StemEndsWithNew(name) && ClientUsesNewSuffix(client) ? $"{name}_new" : name;
+        return Exists(name) || stemNew != name && Exists(stemNew)
             ? "This client already has files with this name." : null;
+
+        bool Exists(string n) =>
+            new[] { $"map/map/{n}.dmap", $"map/map/{n}.7z", OtherDataPath(n), ProjectFile.GroundPath(n) }.Any(client.Has)
+            || client.Maps.Any(m => WithoutKind(m.File) == WithoutKind($"map/map/{n}.dmap"));
     }
 
     private static void ThrowIfTaken(GameClient client, string name, uint number)

@@ -12,9 +12,9 @@ internal sealed class WindowActs
 {
     private static readonly Dictionary<MapLayers, string> LayerKeys = new()
     {
-        [MapLayers.Grid] = "R", [MapLayers.Blocked] = "B", [MapLayers.Heights] = "E", [MapLayers.GroundTypes] = "G",
+        [MapLayers.Grid] = "R", [MapLayers.Blocked] = "B", [MapLayers.CellFlags] = "F", [MapLayers.Heights] = "E", [MapLayers.GroundTypes] = "G",
         [MapLayers.Water] = "W", [MapLayers.Ground] = "D2", [MapLayers.Lying] = "D3", [MapLayers.Standing] = "D4",
-        [MapLayers.Exits] = "D6", [MapLayers.Effects] = "D7", [MapLayers.Sounds] = "D8",
+        [MapLayers.Exits] = "D6", [MapLayers.Effects] = "D7", [MapLayers.Sounds] = "D8", [MapLayers.Regions] = "Z",
     };
 
     private readonly MainWindow window;
@@ -26,7 +26,8 @@ internal sealed class WindowActs
         this.window = window;
         this.acts = acts;
         AddTools();
-        AddCellAndPlaceStrips();
+        AddCellStrip();
+        AddPlaceStrip();
         AddPaintStrip();
         acts.Add(window.UndoButton, "Edit", "Undo", () => NoEdit() ?? (Editor.UndoName is null ? "Nothing to undo" : null),
             window.Edits.Undo, "Ctrl+Z", now: () => window.Open?.Editor.UndoName is { } step ? $"Undo {step}" : null);
@@ -83,14 +84,22 @@ internal sealed class WindowActs
         }
     }
 
-    private void AddCellAndPlaceStrips()
+    private void AddCellStrip()
     {
-        var (cells, place) = (window.CellOptions, window.PlaceOptions);
+        var cells = window.CellOptions;
         foreach (var (button, shape) in cells.Shapes)
             Number(button, $"{shape}", () => window.Open?.Tools.Kind >= ToolKind.Blocked, () => cells.Choose(shape), 1 + (int)shape);
         Number(cells.Erase, "Erase", () => window.Open?.Tools.Kind is ToolKind.Blocked or ToolKind.GroundTypes, cells.SwitchErase, 4, () => cells.EraseMode);
+        foreach (var (button, flag) in cells.Masks)
+            Number(button, flag ? "Cell flag 0x04" : "Block mask", () => window.Open?.Tools.Kind == ToolKind.Blocked,
+                () => cells.ChooseMask(flag), flag ? 6 : 5, () => cells.EditsFlag == flag);
         foreach (var (button, mode) in cells.Modes)
             Number(button, $"{mode}", () => window.Open?.Tools.Kind == ToolKind.Heights, () => cells.Choose(mode), 4 + (int)mode);
+    }
+
+    private void AddPlaceStrip()
+    {
+        var place = window.PlaceOptions;
         foreach (var (button, shape) in place.Shapes)
             Number(button, $"{shape}", () => window.Open?.Tools is { Kind: ToolKind.Place, Place.IsKit: true }, () => place.Choose(shape), 1 + (int)shape);
         Number(place.Scatter, "Scatter", () => window.Open?.Tools is { Kind: ToolKind.Place, Place.CanScatter: true },
@@ -109,14 +118,17 @@ internal sealed class WindowActs
             ToggleNumber(box, (string)box.Content!, () => Paints() && p.HasTicks, key);
         ToggleNumber(p.Blocks, "Block", () => Paints() && p.HasBlocks, 5, () => p.WhyNotBlock);
         ToggleNumber(p.Squares, "Squares", () => Paints() && p.HasSquares, 6, () => p.WhyNotSquares);
+        ToggleNumber(p.Stochastic, "Stochastic", () => Paints() && p.HasStochastic, 9, () => p.WhyNotStochastic,
+            "Break up repeating 256px tile grid with a seamless 1024×1024 variation tile");
     }
 
-    private void ToggleNumber(ToggleButton box, string name, Func<bool> fits, int key, Func<string?>? whyNot = null) =>
-        Number(box, name, fits, () => box.IsChecked = box.IsChecked != true, key, () => box.IsChecked == true, whyNot);
+    private void ToggleNumber(ToggleButton box, string name, Func<bool> fits, int key, Func<string?>? whyNot = null, string? detail = null) =>
+        Number(box, name, fits, () => box.IsChecked = box.IsChecked != true, key, () => box.IsChecked == true, whyNot, detail);
 
-    private void Number(Control control, string name, Func<bool> fits, Action action, int key, Func<bool>? isOn = null, Func<string?>? whyNot = null) =>
+    private void Number(Control control, string name, Func<bool> fits, Action action, int key, Func<bool>? isOn = null,
+        Func<string?>? whyNot = null, string? detail = null) =>
         acts.Add(control, "Tools", name, () => !fits() ? "" : window.Slow.Runs ? ActList.StillBusy : whyNot?.Invoke(), action,
-            $"D{key} NumPad{key}", isOn: isOn);
+            $"D{key} NumPad{key}", isOn: isOn, detail: detail);
 
     private (Act[] ForThings, Act SelectAll, Act Transform, Act FlipH, Act FlipV, Act Rotate) AddEdits()
     {
@@ -155,6 +167,7 @@ internal sealed class WindowActs
             (null, "Map", "Check", NoOpenMap, installing.Check, "F8"),
             (null, "Map", "Add background", NoOpenMap, window.Backgrounds.Add, "Ctrl+B"),
             (null, "Map", "Block where there is no ground", NoOpenMap, window.Edits.BlockHoles, "Ctrl+K"),
+            (null, "Map", "Map & music regions", extras.WhyNotRegions, extras.OpenRegionsEditor, "Ctrl+Shift+R"),
             (null, "Map", "Auto-find kits", NoClient, window.Presets.AutoFind, "Ctrl+Alt+K"),
             (null, "Help", "About", Busy, () => new AboutDialog().ShowDialog(window), "Shift+F1")])
             Command(control, menu, name, whyNot, work, keys);
@@ -233,6 +246,8 @@ internal sealed class WindowActs
             if (layer == MapLayers.Grid) acts.Tie(window.MoveGrid, act);
         }
         Layer(null, "Backgrounds", MapLayers.Backgrounds, "D1");
+        Layer(null, "Cell flags", MapLayers.CellFlags, "F");
+        Layer(null, "Regions", MapLayers.Regions, "Z");
         Switch(window.AnimateButton, "Animate", ToggleAnimate, "D5", () => view.Moving);
         Switch(window.SoundButton, "Play sounds", window.Sounds.Toggle, "D9", () => window.Sounds.Playing);
         return copyCell;
@@ -257,7 +272,8 @@ internal sealed class WindowActs
     private void ToggleAnimate()
     {
         window.View.Moving = !window.View.Moving;
-        if (window.View.Moving && window.Open?.State.Objects.Any(p => p.Thing is EffectObject) == true)
+        if (window.View.Moving && window.Open?.State is { } s
+            && (s.Objects.Any(p => p.Thing is EffectObject) || s.Layers.Any(l => l.Items.Any(i => i.Thing is EffectObject))))
             window.Layers.Show(MapLayers.Effects);
         window.UpdateActs();
     }

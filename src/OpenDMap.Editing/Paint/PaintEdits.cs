@@ -120,4 +120,62 @@ public static class PaintEdits
         var next = paint.IsEmpty ? null : paint;
         return ReferenceEquals(next, s.Paint) ? s : s with { Paint = next };
     }
+
+    /// <summary>Whether <paramref name="texture"/> is currently painted on <paramref name="paint"/> with Stochastic enabled, or null if absent.</summary>
+    public static bool? StochasticOnMap(GroundPaint? paint, PaintSource? texture)
+    {
+        if (paint is null || texture is not { CanStochastic: true })
+            return null;
+        var baseTex = texture.WithStochastic(false);
+        bool anyStoch = false, anyPlain = false;
+        for (int i = 0; i < paint.Sources.Length; i++)
+        {
+            var src = paint.Sources[i];
+            if (!src.CanStochastic || !src.WithStochastic(false).Equals(baseTex) || !IsSourceUsed(paint, i))
+                continue;
+            if (src.Stochastic) anyStoch = true;
+            else anyPlain = true;
+        }
+        return anyStoch ? true : anyPlain ? false : null;
+    }
+
+    /// <summary>Converts all painted strokes and corners of <paramref name="texture"/> on <paramref name="paint"/> to or from stochastic tiling.</summary>
+    public static GroundPaint WithStochastic(GroundPaint paint, PaintSource texture, bool stochastic)
+    {
+        if (!texture.CanStochastic)
+            return paint;
+        var baseTex = texture.WithStochastic(false);
+        var current = paint;
+        foreach (var src in paint.Sources)
+            if (src.CanStochastic && src.Stochastic != stochastic && src.WithStochastic(false).Equals(baseTex))
+                current = ReplaceSource(current, src, src.WithStochastic(stochastic));
+        return current;
+    }
+
+    private static bool IsSourceUsed(GroundPaint paint, int source)
+    {
+        ushort cornerCode = (ushort)(GroundPaint.FirstSource + source);
+        return paint.Tiles.Distinct().Any(row => row.Any(t => t?.Parts.Any(p => p.Source == source) == true))
+            || paint.Corners.Distinct().Any(row => row.Contains(cornerCode));
+    }
+
+    private static GroundPaint ReplaceSource(GroundPaint paint, PaintSource from, PaintSource to)
+    {
+        int old = paint.Sources.IndexOf(from);
+        if (old < 0 || from.Equals(to))
+            return paint;
+        int there = paint.Sources.IndexOf(to);
+        if (there < 0)
+            return paint with { Sources = paint.Sources.SetItem(old, to) };
+        byte[] all = new byte[Count];
+        Array.Fill(all, (byte)255);
+        var next = PaintTiles.Change(paint, PaintTiles.Everywhere,
+            (_, _, tile) => tile?.Parts.Any(p => p.Source == old) == true ? TileEdits.Replace(tile, old, there, all) : tile, default);
+        if (!next.HasCorners)
+            return next;
+        ushort oldCorner = (ushort)(GroundPaint.FirstSource + old), newCorner = (ushort)(GroundPaint.FirstSource + there);
+        var rows = next.Corners.Select(row => row.IsEmpty || !row.Contains(oldCorner)
+            ? row : [.. row.Select(c => c == oldCorner ? newCorner : c)]).ToArray();
+        return next with { Corners = [.. rows] };
+    }
 }

@@ -130,9 +130,17 @@ public static class LayerEdits
 
     private static MapState With(MapState s, int layer, PlacedLayer changed) => s with { Layers = s.Layers.SetItem(layer, changed) };
 
-    private static MapState Numbered(MapState s, List<int> order) => s with
+    private static MapState Numbered(MapState s, List<int> order)
     {
-        Layers = [.. LayerOrder.Numbers(order).Select(n => s.Layers[n.Layer] is var l && l.Info.Index == n.Index ? l
-            : l with { Info = l.Info with { Index = n.Index } })],
-    };
+        var numbered = LayerOrder.Numbers(order).ToArray();
+        var indexMap = new Dictionary<int, int>(numbered.Length);
+        foreach (var n in numbered)
+            indexMap.TryAdd(s.Layers[n.Layer].Info.Index, n.Index);
+        return s with
+        {
+            Layers = [.. numbered.Select(n => s.Layers[n.Layer] is var l && l.Info.Index == n.Index ? l
+                : l with { Info = l.Info with { Index = n.Index } })],
+            Looks = s.Looks?.RemapSceneLayers(indexMap),
+        };
+    }
 }

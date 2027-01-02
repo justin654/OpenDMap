@@ -47,6 +47,7 @@ internal sealed partial record PaintFile
     private static bool IsPossible(PaintSource source) =>
         source is { X: >= -MaxMove and <= MaxMove, Y: >= -MaxMove and <= MaxMove, Width: >= 0 and <= MaxLength,
         Height: >= 0 and <= MaxLength }
+        && (!source.Stochastic || source.CanStochastic)
         && source.Paths.All(IsPath) && source.Kind switch
         {
             PaintKind.Texture => source.Paths.Length > 0,

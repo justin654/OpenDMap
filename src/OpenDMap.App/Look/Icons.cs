@@ -22,6 +22,9 @@ internal static class Icons
         "M7.502 19.423c2.602 2.105 6.395 2.105 8.996 0c2.602 -2.105 3.262 -5.708 1.566 -8.546l-4.89 -7.26c-.42 -.625 -1.287 -.803 "
         + "-1.936 -.397a1.376 1.376 0 0 0 -.41 .397l-4.893 7.26c-1.695 2.838 -1.035 6.441 1.567 8.546");
     public static readonly Geometry Blocked = Of("M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0 M5.7 5.7l12.6 12.6");
+    public static readonly Geometry CellFlags = Of("M5 5v16 M5 5h11l-2.5 4l2.5 4h-11");
+    public static readonly Geometry Regions = Of(
+        "M4 6a2 2 0 0 1 2 -2h3 M4 11v2 M4 18a2 2 0 0 0 2 2h3 M15 4h3a2 2 0 0 1 2 2 M20 11v2 M15 20h3a2 2 0 0 0 2 -2 M9 9h6v6h-6z");
     public static readonly Geometry Heights = Of(
         "M3 20h18l-6.921 -14.612a2.3 2.3 0 0 0 -4.158 0l-6.921 14.612 M7.5 11l2 2.5l2.5 -2.5l2 3l2.5 -2");
     public static readonly Geometry GroundTypes = Of(

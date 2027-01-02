@@ -34,6 +34,8 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
     public event Action<PaintSource?>? Chosen;
     /// <summary>Optional outer border / shoreline texture chosen via Shift+Click or context menu.</summary>
     public event Action<PaintSource?>? EdgeChosen;
+    /// <summary>Converts all existing painted regions of a texture on the open map to or from stochastic tiling.</summary>
+    public event Action<PaintSource, bool>? MapStochasticToggled;
     /// <summary>An own picture, for Stamp.</summary>
     public event Action<OwnThing>? PictureChosen;
 
@@ -173,7 +175,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
 
     protected override bool IsChosen(TextureEntry entry) => any && (marked is { Kind: PaintKind.Picture } // where it lies doesn't matter
         ? entry.Source is { Kind: PaintKind.Picture } picture && KeyOf(picture.Paths) == KeyOf(marked.Paths)
-        : entry == TextureEntry.Original ? IsOriginal(marked) : entry.Source == marked);
+        : entry == TextureEntry.Original ? IsOriginal(marked) : entry.Source == marked?.WithStochastic(false));
 
     /// <summary>Null, or this map's own ground where it lies.</summary>
     private bool IsOriginal(PaintSource? source) => source is null
@@ -270,7 +272,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
             return false;
         if (entry.Source is { Kind: PaintKind.Texture } tex)
         {
-            EdgeChosen.Invoke(Equals(Edge, tex) ? null : tex);
+            EdgeChosen.Invoke(Equals(Edge?.WithStochastic(false), tex) ? null : tex);
             return true;
         }
         if (entry == TextureEntry.Empty || entry == TextureEntry.Original)
@@ -298,7 +300,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
             return false;
         }
 
-        bool isCurrent = Equals(Edge, tex);
+        bool isCurrent = Equals(Edge?.WithStochastic(false), tex);
         var menu = new MenuFlyout();
         var setEdge = new MenuItem
         {
@@ -313,6 +315,7 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
             clearEdge.Click += (_, _) => EdgeChosen.Invoke(null);
             menu.Items.Add(clearEdge);
         }
+        AddStochasticMenuItem(menu, tex);
 
         MenuItem? disabledDel = null;
         if (entry.Own is { } ownThing)
@@ -338,5 +341,18 @@ internal sealed class TexturePanel : BrowserPanel<TextureEntry>
         };
         menu.ShowAt(at, showAtPointer: true);
         return true;
+    }
+
+    private void AddStochasticMenuItem(MenuFlyout menu, PaintSource tex)
+    {
+        if (MapStochasticToggled is null || PaintEdits.StochasticOnMap(Map?.Paint, tex) is not { } onMap)
+            return;
+        var item = new MenuItem
+        {
+            Header = onMap ? "✓ Stochastic tiling on map (revert to 256px grid)" : "Convert on map to stochastic tiling",
+        };
+        item.Click += (_, _) => MapStochasticToggled.Invoke(tex, !onMap);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(item);
     }
 }

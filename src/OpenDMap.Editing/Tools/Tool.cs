@@ -52,7 +52,7 @@ public abstract record SplineInk
     /// <summary>Water without a texture.</summary>
     public sealed record FlatWater(uint Tint) : SplineInk;
     /// <summary>A texture tiled over the world; <paramref name="Tint"/> is not 0 for textured water.</summary>
-    public sealed record Texture(string Path, uint Tint) : SplineInk;
+    public sealed record Texture(string Path, uint Tint, bool Stochastic = false) : SplineInk;
     /// <summary>Ground without a texture of its own, such as ground taken from elsewhere on the map.</summary>
     public sealed record Untextured : SplineInk;
 
@@ -61,7 +61,7 @@ public abstract record SplineInk
         null => new Original(),
         { Kind: PaintKind.Empty } => new Hole(),
         { Kind: PaintKind.Water, Paths.IsEmpty: true } => new FlatWater(source.Tint),
-        { Paths: [var path, ..] } => new Texture(path, source.Kind == PaintKind.Water ? source.Tint : 0),
+        { Paths: [var path, ..] } => new Texture(path, source.Kind == PaintKind.Water ? source.Tint : 0, source.Stochastic),
         _ => new Untextured(),
     };
 }

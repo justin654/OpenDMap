@@ -68,16 +68,52 @@ public sealed class PixelCache(GameFiles files, long budget = 256L << 20)
             return default;
         }
         lock (used)
-            if (!entries.ContainsKey(key)) // else another thread was quicker
-            {
-                entries[key] = used.AddFirst(entry);
-                for (bytes += Size(entry); bytes > budget && used.Last is { } last; bytes -= Size(last.Value))
-                {
-                    used.RemoveLast();
-                    entries.Remove(last.Value.Key);
-                }
-            }
+            Remember(entry);
         return entry.What;
+    }
+
+    internal Decoded FindStochastic(string path, int halves = 0)
+    {
+        var key = (Path: $"stoch:{GameText.PathKey(path)}", halves);
+        lock (used)
+            if (entries.TryGetValue(key, out var known))
+            {
+                used.Remove(known);
+                used.AddFirst(known);
+                return known.Value.What;
+            }
+        Decoded what;
+        if (halves > 0)
+        {
+            var full = FindStochastic(path, 0);
+            if (full.Picture is null)
+                return default;
+            what = new(PictureReader.Halved(full.Picture, halves), full.Opaque, StochasticTile.Size, StochasticTile.Size);
+        }
+        else
+        {
+            var raw = Find(path, 0);
+            if (raw.Picture is null)
+                return default;
+            var synth = StochasticTile.Synthesize(raw.Picture);
+            what = new(synth, raw.Opaque, StochasticTile.Size, StochasticTile.Size);
+        }
+        var entry = new Entry(key, what);
+        lock (used)
+            Remember(entry);
+        return what;
+    }
+
+    private void Remember(Entry entry)
+    {
+        if (entries.ContainsKey(entry.Key)) // another thread was quicker
+            return;
+        entries[entry.Key] = used.AddFirst(entry);
+        for (bytes += Size(entry); bytes > budget && used.Last is { } last; bytes -= Size(last.Value))
+        {
+            used.RemoveLast();
+            entries.Remove(last.Value.Key);
+        }
     }
 
     private static long Size(Entry entry) => 200 + (entry.What.Picture?.Pixels.LongLength ?? 0);

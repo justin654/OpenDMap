@@ -43,7 +43,7 @@ internal sealed class ThingChecks
             case ServerSpawn { Kind: ServerSpawnKind.Npc } npc:
                 if (!state.Places.Contains(npc.X, npc.Y))
                     Add(item, Severity.Problem, $"The NPC {npc.Name} is outside the map.", (npc.X, npc.Y));
-                else if (SceneGrid.Seen(state.Cells, scenes, npc.X, npc.Y) is ({ Blocked: not 0 }, var npcFromScene))
+                else if (SceneGrid.Seen(state.Cells, scenes, npc.X, npc.Y) is ({ IsBlocked: true }, var npcFromScene))
                     Add(item, Severity.Hint, npcFromScene
                         ? $"A building or bridge blocks the cell of NPC {npc.Name}."
                         : $"The NPC {npc.Name} stands on a blocked cell.", (npc.X, npc.Y));
@@ -76,7 +76,7 @@ internal sealed class ThingChecks
     {
         if (!state.Places.Contains(exit.X, exit.Y))
             Add(item, Severity.Problem, "This exit is outside the map.", (exit.X, exit.Y));
-        else if (SceneGrid.Seen(state.Cells, scenes, exit.X, exit.Y) is ({ Blocked: not 0 }, var fromScene))
+        else if (SceneGrid.Seen(state.Cells, scenes, exit.X, exit.Y) is ({ IsBlocked: true }, var fromScene))
             Add(item, Severity.Problem, fromScene ? "A building or bridge blocks the cell of this exit."
                 : "This exit is on a blocked cell.", (exit.X, exit.Y));
     }

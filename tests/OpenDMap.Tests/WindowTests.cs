@@ -143,7 +143,7 @@ public sealed class WindowTests
         // the bar speaks of an install, and Installs does the same; the swatch tells what is painted with, the size opens a panel,
         // and the foot of the water has some of its own
         string[] others = ["SizeButton", "BarButton", "BarClose", "Swatch", "CancelWork", "NewWater", "WaterColour", "WaterPicture",
-            "TakeWater"];
+            "WaterStochastic", "TakeWater", "TintBackground"];
         foreach (var button in b.Window.GetLogicalDescendants().OfType<Button>()
             .Where(x => x.Name is { } n && !n.StartsWith("PART_") && !others.Contains(n)))
         {

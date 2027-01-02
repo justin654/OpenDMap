@@ -93,6 +93,7 @@ public sealed class MapPicker : UserControl
     public void Pick(string text)
     {
         var map = Maps.FirstOrDefault(m => m.Name.Equals(text, StringComparison.OrdinalIgnoreCase))
+            ?? Maps.FirstOrDefault(m => m.Title?.Equals(text, StringComparison.OrdinalIgnoreCase) == true)
             ?? Maps.FirstOrDefault(m => m.Numbers.Any(n => n.ToString() == text));
         if (map is null)
             return;
@@ -130,7 +131,9 @@ public sealed class MapPicker : UserControl
 
     private static DockPanel RowFor(MapItem item)
     {
-        var name = new TextBlock { Text = item.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+        string display = item.Title is { Length: > 0 } t ? $"{item.Name} · {t}" : item.Name;
+        var name = new TextBlock { Text = display, TextTrimming = TextTrimming.CharacterEllipsis };
+        ToolTip.SetTip(name, item.Title is { Length: > 0 } ? $"{item.Title} ({item.Name})" : null);
         var number = new TextBlock
         {
             Text = item.Numbers is [var first, _, ..] ? $"{first} +{item.Numbers.Length - 1}" : item.NumberText,

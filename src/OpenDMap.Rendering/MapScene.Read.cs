@@ -109,7 +109,7 @@ public sealed partial class MapScene
     /// <summary>
     /// None for things without pictures. <paramref name="lost"/> is told of each that can't be shown: why, its cell, and its name.
     /// </summary>
-    private List<Sprite> SpritesOf(int id, MapThing thing, Action<string, int, int, string>? lost)
+    private List<Sprite> SpritesOf(int id, MapThing thing, Action<string, int, int, string>? lost, LookColor? overrideLook = null)
     {
         var sprites = new List<Sprite>(1);
         if (thing is CoverObject cover)
@@ -117,9 +117,9 @@ public sealed partial class MapScene
             if (Picture(cover.Ani.Value, cover.Key.Value, cover.X, cover.Y) is var (frames, size))
             {
                 var place = State.Places.Place(cover, size);
-                uint tint = State.Looks?.TintOf(id, cover.OnGround) ?? 0xFFFFFFFFu;
+                var look = overrideLook ?? State.Looks?.SpriteLookOf(id, cover.OnGround) ?? LookColor.Neutral;
                 sprites.Add(new(id, frames, cover.FrameInterval, new(place.Left, place.Top, place.Right, place.Bottom),
-                    MapGeometry.Feet(cover), tint));
+                    MapGeometry.Feet(cover), look.Argb, look.Light));
             }
         }
         else if (thing is SceneObject scene)

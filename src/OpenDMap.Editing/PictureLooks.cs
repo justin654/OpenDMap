@@ -8,6 +8,29 @@ namespace OpenDMap.Editing;
 
 public sealed record PictureLook(ImmutableArray<(string Section, ImmutableArray<(string Key, string Value)> Values)> Entries);
 
+/// <summary>
+/// Conquer .OtherData 5-channel color and brightness: ARGB (0xAARRGGBB) plus Light (0..255, where 128 = 1.0x neutral and 255 = 2.0x overbright).
+/// </summary>
+public readonly record struct LookColor(uint Argb, byte Light = 128)
+{
+    public static readonly LookColor Neutral = new(0xFFFFFFFFu, 128);
+    public bool IsNeutral => Argb == 0xFFFFFFFFu && Light == 128;
+    public byte A => (byte)(Argb >> 24);
+    public byte R => (byte)(Argb >> 16);
+    public byte G => (byte)(Argb >> 8);
+    public byte B => (byte)Argb;
+
+    public LookColor Combine(LookColor layer)
+    {
+        if (layer.IsNeutral) return this;
+        if (IsNeutral) return layer;
+        static uint Mul(byte a, byte b) => (uint)((a * b + 127) / 255);
+        int light = (int)MathF.Round(Light * layer.Light / 128f);
+        return new((Mul(A, layer.A) << 24) | (Mul(R, layer.R) << 16) | (Mul(G, layer.G) << 8) | Mul(B, layer.B),
+            (byte)Math.Clamp(light, 0, 255));
+    }
+}
+
 /// <summary>A map's .OtherData, tied to the Ids of its pictures instead of their positions. See docs/formats/dmap.md.</summary>
 public sealed partial class PictureLooks
 {
@@ -30,10 +53,13 @@ public sealed partial class PictureLooks
         "PuzzleAlpha=255", "PuzzleLight=128", "PuzzleRed=255", "PuzzleGreen=255", "PuzzleBlue=255",
     ];
     private static readonly ImmutableArray<string> DefaultColorEntryKeys = ["Alpha", "Light", "Red", "Green", "Blue"];
-    private static readonly string[] TintKeys = ["Alpha", "Red", "Green", "Blue"];
+    private static readonly string[] TintKeys = ["Alpha", "Light", "Red", "Green", "Blue"];
 
     [GeneratedRegex(@"^(Terrain|Interactive)Layer(PicSize)?0$")]
     private static partial Regex WithPictures();
+
+    [GeneratedRegex(@"^SceneLayer(\d+)$")]
+    private static partial Regex SceneLayerName();
 
     private readonly byte[] raw;
     private readonly ImmutableArray<Section> sections;
@@ -95,12 +121,21 @@ public sealed partial class PictureLooks
         bool hasList = i < lines.Length && lines[i].StartsWith(Amount, StringComparison.Ordinal);
         var entries = new List<Entry>();
         var positions = new List<int>();
-        if (hasList && (!WithPictures().IsMatch(name) || existing.Any(s => s.Name == name)
-            || !ParseList(lines, ref i, name.StartsWith("Terrain", StringComparison.Ordinal) ? lying : objects, entries, positions)))
+        if (hasList && !TryParseSectionList(name, lines, ref i, lying, objects, existing, entries, positions))
             return null;
         var keys = entries.Count > 0 ? entries[0].Values.Select(v => v.Key).ToImmutableArray() : [];
         bool inOrder = positions.Zip(positions.Skip(1), (a, b) => a < b).All(rising => rising);
         return new(name, head.ToImmutable(), hasList, [.. entries], keys, inOrder);
+    }
+
+    private static bool TryParseSectionList(string name, string[] lines, ref int i, IReadOnlyList<Placed> lying,
+        IReadOnlyList<Placed> objects, ImmutableArray<Section>.Builder existing, List<Entry> entries, List<int> positions)
+    {
+        bool isScene = SceneLayerName().IsMatch(name);
+        if ((!WithPictures().IsMatch(name) && !isScene) || existing.Any(s => s.Name == name))
+            return false;
+        var pool = isScene ? [] : name.StartsWith("Terrain", StringComparison.Ordinal) ? lying : objects;
+        return ParseList(lines, ref i, pool, entries, positions);
     }
 
     /// <param name="i">The line with the amount; then the one behind the list.</param>
@@ -219,75 +254,115 @@ public sealed partial class PictureLooks
         : new(raw, [.. sections.Select(s => s with { Entries = s.Entries.RemoveAll(e => ids.Contains(e.Id)) })]);
 
     /// <summary>Reads the per-sprite ARGB modulation tint (0xAARRGGBB, default 0xFFFFFFFF) from TerrainLayer0 or InteractiveLayer0.</summary>
-    public uint TintOf(int id, bool isLying)
+    public uint TintOf(int id, bool isLying) => OwnSpriteLookOf(id, isLying).Argb;
+
+    /// <summary>Reads the per-sprite .OtherData Light value (0..255, default 128 = 1.0x) from TerrainLayer0 or InteractiveLayer0.</summary>
+    public byte LightOf(int id, bool isLying) => OwnSpriteLookOf(id, isLying).Light;
+
+    /// <summary>The sprite's own .OtherData entry color &amp; light without layer-header multiplication.</summary>
+    public LookColor OwnSpriteLookOf(int id, bool isLying)
     {
         if (!Understood)
-            return 0xFFFFFFFFu;
+            return LookColor.Neutral;
         string targetSection = isLying ? "TerrainLayer0" : "InteractiveLayer0";
         var entry = sections.FirstOrDefault(s => s.Name == targetSection)?.Entries.FirstOrDefault(e => e.Id == id);
-        return entry is null ? 0xFFFFFFFFu : ParseTint(entry.Values);
+        return entry is null ? LookColor.Neutral : ParseEntryLook(entry.Values);
     }
 
-    private static uint ParseTint(ImmutableArray<(string Key, string Value)> values)
+    /// <summary>Effective sprite color &amp; light in Conquer.exe: own entry multiplied by its layer header color &amp; light.</summary>
+    public LookColor SpriteLookOf(int id, bool isLying) => OwnSpriteLookOf(id, isLying).Combine(LayerSpritesLook(isLying));
+
+    /// <summary>Ground terrain (.pul/.pux) Puzzle* tint &amp; light from [TerrainLayer0].</summary>
+    public LookColor GroundLook => HeaderLookOf("TerrainLayer0", puzzle: true);
+
+    /// <summary>Layer-wide sprite tint &amp; light from [TerrainLayer0] or [InteractiveLayer0] header lines.</summary>
+    public LookColor LayerSpritesLook(bool isLying) => HeaderLookOf(isLying ? "TerrainLayer0" : "InteractiveLayer0", puzzle: false);
+
+    /// <summary>Parallax background .pul tint &amp; light from [SceneLayer{index}] (Puzzle* combined with layer Alpha/Light/RGB).</summary>
+    public LookColor SceneLayerLook(int layerIndex) =>
+        HeaderLookOf($"SceneLayer{layerIndex}", puzzle: true).Combine(HeaderLookOf($"SceneLayer{layerIndex}", puzzle: false));
+
+    /// <summary>Parallax sprite (Type 3) tint &amp; light from [SceneLayer{index}] header Alpha/Light/RGB.</summary>
+    public LookColor SceneLayerSpritesLook(int layerIndex) => HeaderLookOf($"SceneLayer{layerIndex}", puzzle: false);
+
+    private LookColor HeaderLookOf(string sectionName, bool puzzle) =>
+        !Understood || sections.FirstOrDefault(s => s.Name == sectionName) is not { } sec
+            ? LookColor.Neutral : ParseLinesLook(sec.Lines, puzzle ? "Puzzle" : "");
+
+    private static LookColor ParseLinesLook(ImmutableArray<string> lines, string prefix)
     {
-        int a = 255, r = 255, g = 255, b = 255;
+        int a = 255, l = 128, r = 255, g = 255, b = 255;
+        foreach (string line in lines)
+        {
+            int eq = line.IndexOf('=');
+            if (eq <= prefix.Length || !line.StartsWith(prefix, StringComparison.Ordinal))
+                continue;
+            if (!int.TryParse(line.AsSpan(eq + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out int num))
+                continue;
+            AssignChannel(line.AsSpan(prefix.Length, eq - prefix.Length), Math.Clamp(num, 0, 255), ref a, ref l, ref r, ref g, ref b);
+        }
+        return new(((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | (uint)b, (byte)l);
+    }
+
+    private static LookColor ParseEntryLook(ImmutableArray<(string Key, string Value)> values)
+    {
+        int a = 255, l = 128, r = 255, g = 255, b = 255;
         foreach (var (k, v) in values)
             if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out int num))
-            {
-                int c = Math.Clamp(num, 0, 255);
-                switch (k)
-                {
-                    case "Alpha": a = c; break;
-                    case "Red": r = c; break;
-                    case "Green": g = c; break;
-                    case "Blue": b = c; break;
-                }
-            }
-        return ((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | (uint)b;
+                AssignChannel(k, Math.Clamp(num, 0, 255), ref a, ref l, ref r, ref g, ref b);
+        return new(((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | (uint)b, (byte)l);
+    }
+
+    private static void AssignChannel(ReadOnlySpan<char> key, int c, ref int a, ref int l, ref int r, ref int g, ref int b)
+    {
+        switch (key)
+        {
+            case "Alpha": a = c; break;
+            case "Light": l = c; break;
+            case "Red": r = c; break;
+            case "Green": g = c; break;
+            case "Blue": b = c; break;
+        }
     }
 
     /// <summary>
-    /// Sets or clears (when <paramref name="argb"/> is 0xFFFFFFFF) per-sprite ARGB tint &amp; alpha on the given <see cref="CoverObject"/> IDs.
+    /// Sets or clears (when <paramref name="argb"/> is 0xFFFFFFFF and existing Light is 128) per-sprite ARGB tint &amp; alpha.
     /// </summary>
-    public PictureLooks WithTint(IReadOnlyList<Placed> lying, IReadOnlyList<Placed> objects, IReadOnlySet<int> ids, uint argb)
+    public PictureLooks WithTint(IReadOnlyList<Placed> lying, IReadOnlyList<Placed> objects, IReadOnlySet<int> ids, uint argb) =>
+        WithLook(lying, objects, ids, argb, light: null);
+
+    /// <summary>Sets per-sprite ARGB tint and/or Light (0..255, 128 = 1.0x) on the given <see cref="CoverObject"/> IDs.</summary>
+    public PictureLooks WithLook(IReadOnlyList<Placed> lying, IReadOnlyList<Placed> objects, IReadOnlySet<int> ids, uint? argb, byte? light)
     {
-        if (!Understood)
+        if (!Understood || (argb is null && light is null))
             return this;
-        var pairs = new (string Name, HashSet<int> Targets)[]
-            { ("TerrainLayer0", CoverTargets(lying, ids)), ("InteractiveLayer0", CoverTargets(objects, ids)) };
-        if (pairs.All(p => p.Targets.Count == 0))
-            return this;
-
+        var lyingTargets = CoverTargets(lying, ids);
+        var standingTargets = CoverTargets(objects, ids);
         var list = sections.ToList();
-        string[]? channels = argb == 0xFFFFFFFFu ? null : FormatChannels(argb);
-        if (channels is not null)
-            foreach (var (name, targets) in pairs)
-                if (targets.Count > 0) EnsureColorSection(list, name);
-
-        bool changed = list.Count != sections.Length;
-        for (int idx = 0; idx < list.Count; idx++)
-        {
-            var sec = list[idx];
-            var targets = sec.Name switch { "TerrainLayer0" => pairs[0].Targets, "InteractiveLayer0" => pairs[1].Targets, _ => null };
-            if (targets is { Count: > 0 } && TintSection(sec, targets, channels) is { } updated && updated != sec)
-            {
-                list[idx] = updated;
-                changed = true;
-            }
-        }
+        bool addSection = argb is not (null or 0xFFFFFFFFu) || light is not (null or 128);
+        bool changed = ApplySectionLooks(list, "TerrainLayer0", lyingTargets, argb, light, addSection)
+            | ApplySectionLooks(list, "InteractiveLayer0", standingTargets, argb, light, addSection);
         return changed ? new(raw, [.. list]) : this;
+    }
+
+    private static bool ApplySectionLooks(List<Section> list, string name, HashSet<int> targets, uint? argb, byte? light, bool addSection)
+    {
+        if (targets.Count == 0)
+            return false;
+        if (addSection)
+            EnsureColorSection(list, name);
+        int idx = list.FindIndex(s => s.Name == name);
+        if (idx < 0)
+            return false;
+        var updated = UpdateLookEntries(list[idx], targets, argb, light);
+        if (updated == list[idx] && !addSection)
+            return false;
+        list[idx] = updated;
+        return true;
     }
 
     private static HashSet<int> CoverTargets(IReadOnlyList<Placed> items, IReadOnlySet<int> ids) =>
         items.Where(p => ids.Contains(p.Id) && p.Thing is CoverObject).Select(p => p.Id).ToHashSet();
-
-    private static string[] FormatChannels(uint argb) =>
-    [
-        ((argb >> 24) & 0xFF).ToString(CultureInfo.InvariantCulture),
-        ((argb >> 16) & 0xFF).ToString(CultureInfo.InvariantCulture),
-        ((argb >> 8) & 0xFF).ToString(CultureInfo.InvariantCulture),
-        (argb & 0xFF).ToString(CultureInfo.InvariantCulture),
-    ];
 
     private static void EnsureColorSection(List<Section> list, string name)
     {
@@ -299,40 +374,171 @@ public sealed partial class PictureLooks
         else list.Add(created);
     }
 
-    private static Section TintSection(Section sec, HashSet<int> targets, string[]? channels)
+    private static Section UpdateLookEntries(Section sec, HashSet<int> targets, uint? argb, byte? light)
     {
+        var prevById = sec.Entries.Where(e => targets.Contains(e.Id)).ToDictionary(e => e.Id);
         var pruned = sec.Entries.RemoveAll(e => targets.Contains(e.Id));
-        if (channels is null)
-            return pruned != sec.Entries ? sec with { Entries = pruned } : sec;
-
         var keys = sec.Keys.Length > 0 ? sec.Keys : DefaultColorEntryKeys;
         foreach (string req in TintKeys)
             if (!keys.Contains(req))
                 keys = keys.Add(req);
 
-        var prevById = sec.Entries.Where(e => targets.Contains(e.Id)).ToDictionary(e => e.Id);
-        var entries = pruned.AddRange(targets.Select(id => TintEntry(id, prevById.GetValueOrDefault(id), keys, channels)));
-        return sec with { Entries = entries, Keys = keys };
+        var added = new List<Entry>();
+        foreach (int id in targets)
+        {
+            var prev = prevById.GetValueOrDefault(id);
+            var old = prev is null ? LookColor.Neutral : ParseEntryLook(prev.Values);
+            var next = new LookColor(argb ?? old.Argb, light ?? old.Light);
+            if (!next.IsNeutral)
+                added.Add(FormatLookEntry(id, prev, keys, next));
+        }
+        var entries = added.Count == 0 ? pruned : pruned.AddRange(added);
+        return entries == sec.Entries ? sec : sec with { Entries = entries, Keys = added.Count > 0 ? keys : sec.Keys };
     }
 
-    private static Entry TintEntry(int id, Entry? prev, ImmutableArray<string> keys, string[] channels) =>
+    private static Entry FormatLookEntry(int id, Entry? prev, ImmutableArray<string> keys, LookColor look) =>
         new(id, [.. keys.Select(k => (k, k switch
         {
-            "Alpha" => channels[0],
-            "Red" => channels[1],
-            "Green" => channels[2],
-            "Blue" => channels[3],
-            _ => prev?.Values.FirstOrDefault(v => v.Key == k).Value ?? (k == "Light" ? "128" : "255"),
+            "Alpha" => look.A.ToString(CultureInfo.InvariantCulture),
+            "Light" => look.Light.ToString(CultureInfo.InvariantCulture),
+            "Red" => look.R.ToString(CultureInfo.InvariantCulture),
+            "Green" => look.G.ToString(CultureInfo.InvariantCulture),
+            "Blue" => look.B.ToString(CultureInfo.InvariantCulture),
+            _ => prev?.Values.FirstOrDefault(v => v.Key == k).Value ?? "255",
         }))]);
 
-    public static MapState SetPictureTint(MapState state, IReadOnlySet<int> ids, uint argb)
+    public PictureLooks WithHeaderLook(string sectionName, bool puzzle, LookColor look, bool isSceneLayer = false)
     {
-        if (state.Looks is null && argb == 0xFFFFFFFFu)
+        if (!Understood)
+            return this;
+        var list = sections.ToList();
+        int idx = EnsureHeaderSection(list, sectionName, look.IsNeutral, isSceneLayer);
+        if (idx < 0)
+            return this;
+
+        var sec = list[idx];
+        var newLines = SetHeaderLines(sec.Lines, puzzle ? "Puzzle" : "", look);
+        if (isSceneLayer && puzzle)
+            newLines = SetHeaderLines(newLines, "", LookColor.Neutral);
+        if (newLines.SequenceEqual(sec.Lines) && list.Count == sections.Length)
+            return this;
+        list[idx] = sec with { Lines = newLines };
+        if (isSceneLayer)
+            UpdateSceneLayerCount(list);
+        return new(raw, [.. list]);
+    }
+
+    private static int EnsureHeaderSection(List<Section> list, string sectionName, bool isNeutral, bool isSceneLayer)
+    {
+        int idx = list.FindIndex(s => s.Name == sectionName);
+        if (idx >= 0 || isNeutral)
+            return idx;
+        if (!isSceneLayer)
+        {
+            EnsureColorSection(list, sectionName);
+            return list.FindIndex(s => s.Name == sectionName);
+        }
+        int insertAt = list.FindIndex(IsAfterSceneLayers);
+        int target = insertAt >= 0 ? insertAt : list.Count;
+        list.Insert(target, new Section(sectionName, DefaultColorLayerLines, false, [], [], true));
+        return target;
+    }
+
+    private static bool IsAfterSceneLayers(Section s) =>
+        s.Sizes || s.Name.StartsWith("Terrain", StringComparison.Ordinal) || s.Name.StartsWith("Interactive", StringComparison.Ordinal);
+
+    public PictureLooks RemapSceneLayers(IReadOnlyDictionary<int, int> indexMap)
+    {
+        if (!Understood || sections.All(s => !SceneLayerName().IsMatch(s.Name)))
+            return this;
+        var list = new List<Section>(sections.Length);
+        bool changed = false;
+        foreach (var sec in sections)
+        {
+            var m = SceneLayerName().Match(sec.Name);
+            if (!m.Success)
+            {
+                list.Add(sec);
+                continue;
+            }
+            int oldIdx = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            if (!indexMap.TryGetValue(oldIdx, out int newIdx))
+            {
+                changed = true;
+                continue;
+            }
+            string newName = $"SceneLayer{newIdx}";
+            if (newName != sec.Name)
+                changed = true;
+            list.Add(sec with { Name = newName });
+        }
+        if (!changed)
+            return this;
+        UpdateSceneLayerCount(list);
+        return new(raw, [.. list]);
+    }
+
+    private static void UpdateSceneLayerCount(List<Section> list)
+    {
+        int count = list.Count(s => SceneLayerName().IsMatch(s.Name));
+        int hIdx = list.FindIndex(s => s.Name == "Header");
+        if (hIdx < 0)
+            return;
+        var h = list[hIdx];
+        var lines = h.Lines.Select(l => l.StartsWith("SenceLayerAmount=", StringComparison.Ordinal) ? $"SenceLayerAmount={count}" : l)
+            .ToImmutableArray();
+        list[hIdx] = h with { Lines = lines };
+    }
+
+    private static ImmutableArray<string> SetHeaderLines(ImmutableArray<string> lines, string prefix, LookColor look)
+    {
+        (string Key, byte Val)[] pairs =
+            [($"{prefix}Alpha", look.A), ($"{prefix}Light", look.Light), ($"{prefix}Red", look.R), ($"{prefix}Green", look.G), ($"{prefix}Blue", look.B)];
+        var list = lines.IsEmpty ? [.. DefaultColorLayerLines] : lines.ToList();
+        foreach (var (key, val) in pairs)
+        {
+            string formatted = $"{key}={val.ToString(CultureInfo.InvariantCulture)}";
+            int at = list.FindIndex(l => l.StartsWith($"{key}=", StringComparison.Ordinal));
+            if (at >= 0) list[at] = formatted;
+            else list.Add(formatted);
+        }
+        return [.. list];
+    }
+
+    public static MapState SetPictureTint(MapState state, IReadOnlySet<int> ids, uint argb) =>
+        SetPictureLook(state, ids, argb, light: null);
+
+    public static MapState SetPictureLight(MapState state, IReadOnlySet<int> ids, byte light) =>
+        SetPictureLook(state, ids, argb: null, light);
+
+    public static MapState SetPictureLook(MapState state, IReadOnlySet<int> ids, uint? argb, byte? light)
+    {
+        if (state.Looks is null && (argb is null or 0xFFFFFFFFu) && (light is null or 128))
             return state;
         var baseLooks = state.Looks ?? CreateEmpty();
         if (!baseLooks.Understood)
             return state;
-        var updated = baseLooks.WithTint(state.Lying, state.Objects, ids, argb);
+        var updated = baseLooks.WithLook(state.Lying, state.Objects, ids, argb, light);
+        return ReferenceEquals(updated, state.Looks) ? state : state with { Looks = updated };
+    }
+
+    public static MapState SetGroundLook(MapState state, LookColor look) =>
+        ApplyHeaderLook(state, "TerrainLayer0", puzzle: true, look, isSceneLayer: false);
+
+    public static MapState SetLayerSpritesLook(MapState state, bool isLying, LookColor look) =>
+        ApplyHeaderLook(state, isLying ? "TerrainLayer0" : "InteractiveLayer0", puzzle: false, look, isSceneLayer: false);
+
+    public static MapState SetSceneLayerLook(MapState state, int layerIndex, LookColor look) =>
+        ApplyHeaderLook(state, $"SceneLayer{layerIndex}", puzzle: true, look, isSceneLayer: true);
+
+    private static MapState ApplyHeaderLook(MapState state, string section, bool puzzle, LookColor look, bool isSceneLayer)
+    {
+        if (state.Looks is null && look.IsNeutral)
+            return state;
+        var baseLooks = state.Looks ?? CreateEmpty();
+        if (!baseLooks.Understood)
+            return state;
+        var updated = baseLooks.WithHeaderLook(section, puzzle, look, isSceneLayer);
         return ReferenceEquals(updated, state.Looks) ? state : state with { Looks = updated };
     }
 

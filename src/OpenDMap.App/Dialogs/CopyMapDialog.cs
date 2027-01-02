@@ -25,13 +25,16 @@ public sealed class CopyMapDialog : Dialog
         };
     }
 
-    /// <summary>The name with the first number behind it that is free.</summary>
+    /// <summary>The name with the first number behind it that is free, keeping a "_new" suffix at the end.</summary>
     private static string FreeName(GameClient client, string from)
     {
-        string start = from[..Math.Min(from.Length, 37)];
+        bool isNew = Formats.DMapFile.StemEndsWithNew(from);
+        string core = isNew ? from[..^4] : from;
+        string start = core[..Math.Min(core.Length, isNew ? 33 : 37)];
+        string suffix = isNew ? "_new" : "";
         for (int n = 2; n < 100; n++)
-            if (NameAndNumber.ProblemOf(client, $"{start}{n}") is null)
-                return $"{start}{n}";
+            if (NameAndNumber.ProblemOf(client, $"{start}{n}{suffix}") is null)
+                return $"{start}{n}{suffix}";
         return from; // the field says what is wrong with it
     }
 }

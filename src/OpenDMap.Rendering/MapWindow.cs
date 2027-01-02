@@ -21,6 +21,22 @@ public readonly record struct MapWindow(double X, double Y, double Zoom, int Wid
         new(x - width / 2 / zoom, y - height / 2 / zoom, zoom, width, height);
     public bool Sees(SKRectI r) => r.Right > X && r.Bottom > Y && r.Left < Right && r.Top < Bottom;
 
+    /// <summary>World-pixel shift of a parallax SceneLayer at (rateX, rateY), where 100 follows the ground and 0 stays fixed.</summary>
+    public (double ShiftX, double ShiftY) ParallaxShift(MapGeometry places, int rateX, int rateY)
+    {
+        if (rateX == 100 && rateY == 100)
+            return (0, 0);
+        double seenX = (X + Right - places.PixelWidth) / 2, seenY = (Y + Bottom - places.PixelHeight) / 2;
+        return (seenX * (100 - rateX) / 100, seenY * (100 - rateY) / 100);
+    }
+
+    /// <summary>A window shifted so world coordinates on a parallax SceneLayer draw and cull at (rateX, rateY).</summary>
+    public MapWindow Parallax(MapGeometry places, int rateX, int rateY)
+    {
+        var (sx, sy) = ParallaxShift(places, rateX, rateY);
+        return sx == 0 && sy == 0 ? this : this with { X = X - sx, Y = Y - sy };
+    }
+
     /// <summary>From cells to the screen; a cell's top corner is at its whole numbers.</summary>
     internal SKMatrix CellMatrix(MapGeometry places)
     {

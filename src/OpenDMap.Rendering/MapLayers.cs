@@ -11,5 +11,9 @@ public enum MapLayers
     Edge = 2048,
     /// <summary>What is painted as water, and the pieces of the ground that hold nothing else.</summary>
     Water = 4096,
+    /// <summary>Cells carrying the walkable secondary cell flag bit (0x04).</summary>
+    CellFlags = 8192,
+    /// <summary>Rectangular client zones from <c>ini/region.ini</c> (Safe/PK, Booth, City/Area Banners, Weather, CTF).</summary>
+    Regions = 16384,
     Pictures = Backgrounds | Ground | Water | Lying | Standing,
 }

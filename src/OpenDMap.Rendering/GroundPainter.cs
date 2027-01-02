@@ -36,11 +36,19 @@ internal sealed class GroundPainter(PictureStore pictures) : IDisposable
         }
         if (pixels is not null)
             Tiles.Ask(pixels, paint, window, pixels.Base.Place, ground is PieceGround, hand);
-        if (ground is PieceGround pieces)
-            DrawPieces(canvas, window, pieces, scene.GroundPictures, scene.PieceSize, place.Left, place.Top, mosaic, pixels is null ? null
-                : (x, y) => IsShown(x * scene.PieceSize / PaintPlane.Size, y * scene.PieceSize / PaintPlane.Size));
-        if (pixels is not null)
-            Tiles.Draw(canvas);
+        SKPaint? lookPaint = scene.GroundLook.IsNeutral ? null : Images.MakeLookPaint(scene.GroundLook);
+        try
+        {
+            if (ground is PieceGround pieces)
+                DrawPieces(canvas, window, pieces, scene.GroundPictures, scene.PieceSize, place.Left, place.Top, mosaic, pixels is null ? null
+                    : (x, y) => IsShown(x * scene.PieceSize / PaintPlane.Size, y * scene.PieceSize / PaintPlane.Size), lookPaint);
+            if (pixels is not null)
+                Tiles.Draw(canvas, lookPaint);
+        }
+        finally
+        {
+            Images.DisposeLookPaint(lookPaint);
+        }
 
         bool IsShown(int column, int row) =>
             paint?.HasTile(column, row) != true && !pixels.HasShore(column, row) || !Tiles.Covers(column, row);
@@ -69,17 +77,25 @@ internal sealed class GroundPainter(PictureStore pictures) : IDisposable
     {
         var (ground, places) = (background.Ground, scene.State.Places);
         int width = ground.Columns * scene.PieceSize, height = ground.Rows * scene.PieceSize;
-        double seenX = (window.X + window.Right - places.PixelWidth) / 2, seenY = (window.Y + window.Bottom - places.PixelHeight) / 2;
-        double left = places.PixelWidth / 2 - width / 2 + seenX * (100 - background.RateX) / 100;
-        double top = places.PixelHeight / 2 - height / 2 + seenY * (100 - background.RateY) / 100;
+        var (shiftX, shiftY) = window.ParallaxShift(places, background.RateX, background.RateY);
+        double left = places.PixelWidth / 2 - width / 2 + shiftX;
+        double top = places.PixelHeight / 2 - height / 2 + shiftY;
         left += (double)ground.RollX * background.RateX * time / 100_000;
         top += (double)ground.RollY * background.RateY * time / 100_000;
-        DrawPieces(canvas, window, ground, background.Pictures, scene.PieceSize, left, top, mosaic, null);
+        SKPaint? lookPaint = background.Look.IsNeutral ? null : Images.MakeLookPaint(background.Look);
+        try
+        {
+            DrawPieces(canvas, window, ground, background.Pictures, scene.PieceSize, left, top, mosaic, null, lookPaint);
+        }
+        finally
+        {
+            Images.DisposeLookPaint(lookPaint);
+        }
     }
 
     /// <summary>With a roll the ground repeats in all directions.</summary>
     private void DrawPieces(SKCanvas canvas, MapWindow window, PieceGround ground, string?[] paths, int size, double left, double top,
-        Mosaic mosaic, Func<int, int, bool>? shown)
+        Mosaic mosaic, Func<int, int, bool>? shown, SKPaint? paint = null)
     {
         if (ground.Columns == 0 || ground.Rows == 0)
             return;
@@ -89,7 +105,7 @@ internal sealed class GroundPainter(PictureStore pictures) : IDisposable
         var (images, asked) = (new SKImage?[paths.Length], new bool[paths.Length]);
         if (level >= FarAway)
         {
-            mosaic.Draw(canvas, window, grid, size >> level, ImageAt);
+            mosaic.Draw(canvas, window, grid, size >> level, ImageAt, paint);
             return;
         }
         var seen = grid.Seen(window);
@@ -98,7 +114,7 @@ internal sealed class GroundPainter(PictureStore pictures) : IDisposable
                 if (ImageAt(Wrap(x, ground.Columns), Wrap(y, ground.Rows)) is { } image)
                 {
                     double atX = left + x * size, atY = top + y * size;
-                    Images.Draw(canvas, image, window.Screen(atX, atY, atX + size, atY + size));
+                    Images.Draw(canvas, image, window.Screen(atX, atY, atX + size, atY + size), paint);
                 }
 
         SKImage? ImageAt(int x, int y)

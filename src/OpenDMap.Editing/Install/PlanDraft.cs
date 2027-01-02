@@ -22,7 +22,7 @@ internal sealed class PlanDraft
         state = source.State;
         this.client = client;
         Blockers.AddRange(source.Blockers);
-        if (!ComesBack(source.Map, state))
+        if (!ComesBack(source.Map, state, source.Info.File))
             Blockers.Add(Planner.CouldNotWrite);
         if (state.Looks is { Understood: false } && !(source.Original is { } original
             && PictureLooks.SamePositions(original.Lying, state.Lying) && PictureLooks.SamePositions(original.Objects, state.Objects)))
@@ -104,6 +104,40 @@ internal sealed class PlanDraft
         }
     }
 
+    public bool AddRegions(bool intoClient)
+    {
+        if (state.Regions is not { } reg)
+            return false;
+        uint mapId = source.Info.Number ?? reg.MapId;
+        var effective = reg.WithMapId(mapId);
+        bool preferJson = client.ListFile?.Json == true;
+        bool jsonReg = client.Has("ini/region.json") || (preferJson && !client.Has("ini/region.ini"));
+        bool jsonMusic = client.Has("ini/MusicRegion.json") || (preferJson && !client.Has("ini/MusicRegion.ini"));
+        bool added = AddRegionTable(jsonReg ? "ini/region.json" : "ini/region.ini", jsonReg, $"Map zones for map {mapId}", intoClient,
+            existing => jsonReg ? MapRegionTable.ReplaceForMapJson(existing, mapId, effective.Map)
+                : MapRegionTable.ReplaceForMap(existing, mapId, effective.Map));
+        added |= AddRegionTable(jsonMusic ? "ini/MusicRegion.json" : "ini/MusicRegion.ini", jsonMusic, $"Music zones for map {mapId}", intoClient,
+            existing => jsonMusic ? MusicRegionTable.ReplaceForMapJson(existing, mapId, effective.Music)
+                : MusicRegionTable.ReplaceForMap(existing, mapId, effective.Music));
+        return added;
+    }
+
+    private bool AddRegionTable(string relPath, bool utf8Json, string why, bool intoClient, Func<string, string> update)
+    {
+        var enc = utf8Json ? System.Text.Encoding.UTF8 : GameText.Encoding;
+        string path = Spelled(relPath);
+        byte[]? oldLoose = Loose(path);
+        byte[]? existing = oldLoose ?? client.Read(path);
+        string existingText = existing is null ? "" : enc.GetString(existing).TrimStart('\uFEFF');
+        string updatedText = update(existingText);
+        if (updatedText == existingText)
+            return false;
+        byte[] bytes = enc.GetBytes(updatedText);
+        bool there = intoClient && Planner.Same(oldLoose, bytes);
+        Files.Add(new(path, FileRole.Table, oldLoose, bytes, why, there));
+        return !there;
+    }
+
     private TableForm GroundForm()
     {
         try
@@ -159,13 +193,13 @@ internal sealed class PlanDraft
         [.. Notes], [.. Ticks], [.. Blockers.Distinct()], Blockers.Count > 0 ? null : newRow, [.. alsoChanges ?? []]);
 
     /// <summary>The finished file, read again, holds exactly this map.</summary>
-    private static bool ComesBack(byte[]? data, MapState state)
+    private static bool ComesBack(byte[]? data, MapState state, string name)
     {
         if (data is null)
             return false;
         try
         {
-            DMapFile read = DMapFile.Read(data), wanted = state.ToFile();
+            DMapFile read = DMapFile.Read(data, name), wanted = state.ToFile();
             return read.Version == wanted.Version && read.Head.Head.SequenceEqual(wanted.Head.Head)
                 && read.Head.Tail.SequenceEqual(wanted.Head.Tail)
                 && read.Ground.Equals(wanted.Ground) && (read.Width, read.Height) == (wanted.Width, wanted.Height)

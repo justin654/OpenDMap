@@ -163,7 +163,8 @@ public sealed class MapView : Control
 
     private void OnFrame()
     {
-        frames.IsEnabled = moving && (map?.Moves == true || map?.Frame.GhostEffects.IsDefaultOrEmpty == false);
+        frames.IsEnabled = moving && (map?.Moves == true || map?.Frame.GhostEffects.IsDefaultOrEmpty == false
+            || map?.Frame.Preview.Ghosts.Any(g => g is Formats.Exit) == true);
         InvalidateVisual();
     }
 
@@ -461,7 +462,7 @@ public sealed class MapView : Control
         context.FillRectangle(map is null ? Colours.Canvas : Brushes.Black, new Rect(Bounds.Size));
         if (map is not null)
             context.Custom(new DrawMap(new Rect(Bounds.Size), map, Window, layers, hidden,
-                moving ? clock.ElapsedMilliseconds : 0, Redraw));
+                moving ? Math.Max(1L, clock.ElapsedMilliseconds) : 0L, Redraw));
     }
 
     private sealed class DrawMap(Rect bounds, OpenMap map, MapWindow window, MapLayers layers, ImmutableHashSet<int> hidden, long time,

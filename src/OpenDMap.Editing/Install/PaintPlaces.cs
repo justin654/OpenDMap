@@ -48,10 +48,14 @@ internal static class PaintPlaces
     {
         if (texture.Paths.IsEmpty) // one colour
             return ("", 0, 0);
-        var (width, height) = files?.SizeOf(texture.Paths[0]) ?? (size, size);
-        if (texture.Paths.Length > 1 && (width % size != 0 || height % size != 0)) // several of the family lie on one piece
+        var (width, height) = texture.Stochastic
+            ? (StochasticTile.Size, StochasticTile.Size)
+            : files?.SizeOf(texture.Paths[0]) ?? (size, size);
+        if (!texture.Stochastic && texture.Paths.Length > 1 && (width % size != 0 || height % size != 0)) // several of the family lie on one piece
             return null;
-        string path = texture.Paths[(int)(GroundPixels.Hash(x * size / width, y * size / height) % texture.Paths.Length)];
+        string path = texture.Stochastic || texture.Paths.Length == 1
+            ? texture.Paths[0]
+            : texture.Paths[(int)(GroundPixels.Hash(x * size / width, y * size / height) % texture.Paths.Length)];
         return (path, x * size % width, y * size % height);
     }
 

@@ -139,9 +139,10 @@ internal sealed class McpToolExecutor(IMcpTarget target)
     {
         var maps = (await ClientAsync(a.ClientFolder)).Client.Maps;
         var found = maps
-            .Where(m => m.Name.Contains(a.Query, Nocase) || m.Numbers.Any(n => n.ToString().Contains(a.Query, Nocase)) || m.File.Contains(a.Query, Nocase))
+            .Where(m => m.Name.Contains(a.Query, Nocase) || (m.Title?.Contains(a.Query, Nocase) == true)
+                || m.Numbers.Any(n => n.ToString().Contains(a.Query, Nocase)) || m.File.Contains(a.Query, Nocase))
             .Take(Math.Clamp(a.Limit, 1, 200))
-            .Select(m => new { name = m.Name, mapIds = m.Numbers, file = m.File, pieceSize = m.PieceSize }).ToArray();
+            .Select(m => new { name = m.Name, title = m.Title, mapIds = m.Numbers, file = m.File, pieceSize = m.PieceSize }).ToArray();
         return Json(new { totalClientMaps = maps.Count, returned = found.Length, maps = found });
     }
 
@@ -182,9 +183,10 @@ internal sealed class McpToolExecutor(IMcpTarget target)
             && client.Maps.FirstOrDefault(i => GameText.PathKey(i.File) == GameText.PathKey(entry.File)) is { } byId)
             return byId;
         return client.Maps.FirstOrDefault(m => m.Name.Equals(q, Nocase))
+            ?? client.Maps.FirstOrDefault(m => m.Title?.Equals(q, Nocase) == true)
             ?? client.Maps.FirstOrDefault(m => GameText.NameOf(m.File).Equals(q, Nocase))
             ?? client.Maps.FirstOrDefault(m => m.Numbers.Any(n => n.ToString().Equals(q, Nocase)))
-            ?? client.Maps.FirstOrDefault(m => m.Name.Contains(q, Nocase))
+            ?? client.Maps.FirstOrDefault(m => m.Name.Contains(q, Nocase) || m.Title?.Contains(q, Nocase) == true)
             ?? throw new GameFileException($"No map matching '{query}' was found in this client.");
     }
 
@@ -270,7 +272,7 @@ internal sealed class McpToolExecutor(IMcpTarget target)
         return Json(new
         {
             rect = new { left = box.Left, top = box.Top, right = box.Right, bottom = box.Bottom },
-            blockedCells = grid.Blocked, waterCells = grid.Water,
+            blockedCells = grid.Blocked, flaggedCells = grid.Flagged, waterCells = grid.Water,
             heightRange = grid.MinHeight <= grid.MaxHeight ? new { min = grid.MinHeight, max = grid.MaxHeight } : null,
             legend = "'.'=walkable, '#'=blocked, '~'=water, '='=walkable scene deck",
             gridMask = grid.Mask,
@@ -281,13 +283,13 @@ internal sealed class McpToolExecutor(IMcpTarget target)
         });
     }
 
-    private sealed record Grid(int Blocked, int Water, short MinHeight, short MaxHeight, string Mask);
+    private sealed record Grid(int Blocked, int Flagged, int Water, short MinHeight, short MaxHeight, string Mask);
 
     /// <summary>Counts the first 32 rows of <paramref name="box"/> and draws their first 48 columns as text.</summary>
     private static Grid ScanGrid(McpMapSnapshot snap, CellRect box)
     {
         var state = snap.State;
-        int blocked = 0, water = 0;
+        int blocked = 0, flagged = 0, water = 0;
         short min = short.MaxValue, max = short.MinValue;
         var mask = new StringBuilder();
         for (int y = box.Top; y <= Math.Min(box.Bottom, box.Top + 31); y++, mask.Append('\n'))
@@ -295,8 +297,9 @@ internal sealed class McpToolExecutor(IMcpTarget target)
             for (int x = box.Left; x <= box.Right; x++)
             {
                 var seen = SceneGrid.Seen(state.Cells, snap.Scene.SceneCells, x, y);
-                bool isBlocked = seen.Cell.Blocked != 0, wet = state.Flooded?[x, y].IsBlocked == true;
+                bool isBlocked = seen.Cell.IsBlocked, wet = state.Flooded?[x, y].IsBlocked == true;
                 blocked += isBlocked ? 1 : 0;
+                flagged += seen.Cell.HasSurfaceFlag ? 1 : 0;
                 water += wet ? 1 : 0;
                 short height = (short)Math.Clamp((int)seen.Cell.Height, short.MinValue, short.MaxValue);
                 (min, max) = (Math.Min(min, height), Math.Max(max, height));
@@ -304,7 +307,7 @@ internal sealed class McpToolExecutor(IMcpTarget target)
                     mask.Append(wet ? '~' : isBlocked ? '#' : seen.FromScene ? '=' : '.');
             }
         }
-        return new(blocked, water, min, max, mask.ToString().TrimEnd('\n'));
+        return new(blocked, flagged, water, min, max, mask.ToString().TrimEnd('\n'));
     }
 
     /// <summary>Up to 12 distinct ground textures on a 6×6 sampling grid over <paramref name="box"/>.</summary>
@@ -391,8 +394,9 @@ internal sealed class McpToolExecutor(IMcpTarget target)
             ? Fail("Provide points (array of {x,y} cells) or rect ({left,top,right,bottom}) to paint.")
             : Json(new
             {
-                painted = !a.Erase, erased = a.Erase, spline = a.Spline, texture = texture?.Name, edgeTexture = stroke.EdgeName, edgeSize = stroke.EdgeSize,
-                cliffStyle = a.CliffStyle.ToString(), hardEdge = stroke.HardEdge, waypoints = stroke.Waypoints,
+                painted = !a.Erase, erased = a.Erase, spline = a.Spline, stochastic = a.Stochastic, texture = texture?.Name,
+                edgeTexture = stroke.EdgeName, edgeSize = stroke.EdgeSize, cliffStyle = a.CliffStyle.ToString(),
+                hardEdge = stroke.HardEdge, waypoints = stroke.Waypoints,
             });
     }
 
@@ -410,8 +414,9 @@ internal sealed class McpToolExecutor(IMcpTarget target)
             ? Fail("Provide points (array of {x,y} cells) or rect ({left,top,right,bottom}) to paint water.")
             : Json(new
             {
-                action = a.Erase ? "erased_water" : "painted_water", spline = a.Spline, shoreTexture = stroke.EdgeName, shoreSize = stroke.EdgeSize,
-                cliffStyle = a.CliffStyle.ToString(), hardEdge = stroke.HardEdge, waypoints = stroke.Waypoints, blocksCells = a.Blocks,
+                action = a.Erase ? "erased_water" : "painted_water", spline = a.Spline, stochastic = a.Stochastic,
+                shoreTexture = stroke.EdgeName, shoreSize = stroke.EdgeSize, cliffStyle = a.CliffStyle.ToString(),
+                hardEdge = stroke.HardEdge, waypoints = stroke.Waypoints, blocksCells = a.Blocks,
             });
     }
 
@@ -449,7 +454,7 @@ internal sealed class McpToolExecutor(IMcpTarget target)
             EdgeSource = edge?.Source, EdgeName = edge?.Name ?? "", EdgeSize = Math.Clamp(a.EdgeSize, 1, PaintTool.MaxEdgeSize),
             EdgeHard = hard, EdgeOrganic = a.OrganicEdge ?? edge is not null, CliffStyle = a.CliffStyle,
             Size = Math.Clamp(a.Size, 1, 50), Soft = !a.Erase && edge is null && hard ? 0 : Math.Clamp(a.Soft, 0, 100), Strength = Math.Clamp(a.Strength, 1, 100),
-            Erase = a.Erase, Symmetry = a.Symmetry,
+            Stochastic = a.Stochastic, Erase = a.Erase, Symmetry = a.Symmetry,
             SplineProps = pool.Length > 0, SplinePropSpacing = Math.Clamp(a.BankSpacing, 2, 24), SplinePropPool = () => pool,
         };
     }
@@ -639,12 +644,14 @@ internal sealed class McpToolExecutor(IMcpTarget target)
     {
         var snap = await MapAsync();
         var ids = TargetIds(a, snap.State);
-        if (ids.IsEmpty && a.Action != ObjectAction.SetAmbientLight)
+        if (ids.IsEmpty && a.Action is not (ObjectAction.SetAmbientLight or ObjectAction.SetGroundTint or ObjectAction.SetLayerTint))
             return Fail("No matching objects found for the given 'ids' or 'inRect'.");
         return a.Action switch
         {
             ObjectAction.SetAmbientLight => await AmbientAsync(a.TintHex ?? "#FFFFFF"),
-            ObjectAction.SetTint => await TintAsync(ids, a.TintHex ?? "#FFFFFFFF"),
+            ObjectAction.SetTint => await TintAsync(ids, a.TintHex, a.Light),
+            ObjectAction.SetGroundTint => await HeaderTintAsync("Ground tint", a.TintHex, a.Light, (s, l) => PictureLooks.SetGroundLook(s, l)),
+            ObjectAction.SetLayerTint => await LayerTintAsync(a.LayerIndex ?? -1, a.TintHex, a.Light),
             ObjectAction.Delete => await DeleteAsync(ids),
             ObjectAction.Move => await MoveAsync(ids, a.DeltaX, a.DeltaY),
             ObjectAction.Transform => await TransformAsync(snap, ids, a, stop),
@@ -662,12 +669,38 @@ internal sealed class McpToolExecutor(IMcpTarget target)
         return Json(new { ambientLight = $"#{ambient & 0xFFFFFFu:X6}" });
     }
 
-    private async Task<McpToolResult> TintAsync(ImmutableHashSet<int> ids, string hex)
+    private async Task<McpToolResult> TintAsync(ImmutableHashSet<int> ids, string? hex, int? lightVal)
     {
-        if (!PropertyPanel.TryParseColorHex(hex, allowAlpha: true, out uint argb))
-            return Fail("Invalid tintHex for SetTint; expected '#AARRGGBB' or '#RRGGBB' (e.g. '#B4FFFFFF').");
-        await ApplyAsync($"Tint {ids.Count} pictures", s => PictureLooks.SetPictureTint(s, ids, argb), () => ids);
-        return Json(new { tinted = ids.Count, tintHex = $"#{argb:X8}" });
+        uint? argb = null;
+        if (hex is not null)
+        {
+            if (!PropertyPanel.TryParseColorHex(hex, allowAlpha: true, out uint parsed))
+                return Fail("Invalid tintHex for SetTint; expected '#AARRGGBB' or '#RRGGBB' (e.g. '#B4FFFFFF').");
+            argb = parsed;
+        }
+        byte? light = lightVal is null ? null : (byte)Math.Clamp(lightVal.Value, 0, 255);
+        if (argb is null && light is null)
+            argb = 0xFFFFFFFFu;
+        await ApplyAsync($"Tint {ids.Count} pictures", s => PictureLooks.SetPictureLook(s, ids, argb, light), () => ids);
+        return Json(new { tinted = ids.Count, tintHex = argb is { } c ? $"#{c:X8}" : null, light });
+    }
+
+    private Task<McpToolResult> LayerTintAsync(int layerIndex, string? hex, int? lightVal) =>
+        HeaderTintAsync($"Layer {layerIndex} tint", hex, lightVal, (s, look) => layerIndex switch
+        {
+            >= 0 => PictureLooks.SetSceneLayerLook(s, layerIndex, look),
+            -2 => PictureLooks.SetLayerSpritesLook(s, isLying: true, look),
+            _ => PictureLooks.SetLayerSpritesLook(s, isLying: false, look),
+        });
+
+    private async Task<McpToolResult> HeaderTintAsync(string step, string? hex, int? lightVal, Func<MapState, LookColor, MapState> apply)
+    {
+        if (!PropertyPanel.TryParseColorHex(hex ?? "#FFFFFFFF", allowAlpha: true, out uint argb))
+            return Fail("Invalid tintHex; expected '#AARRGGBB' or '#RRGGBB'.");
+        byte light = (byte)Math.Clamp(lightVal ?? 128, 0, 255);
+        var look = new LookColor(argb, light);
+        await ApplyAsync(step, s => apply(s, look));
+        return Json(new { step, tintHex = $"#{argb:X8}", light });
     }
 
     private async Task<McpToolResult> DeleteAsync(ImmutableHashSet<int> ids)
@@ -792,6 +825,7 @@ internal sealed class McpToolExecutor(IMcpTarget target)
         {
             id = p.Id, kind = c.OnGround ? "LyingPicture" : "Picture", ani = c.Ani.Value, key = c.Key.Value, x = c.X, y = c.Y,
             baseW = c.BaseWidth, baseH = c.BaseHeight, tint = TintText(state.Looks?.TintOf(p.Id, c.OnGround)),
+            light = state.Looks?.LightOf(p.Id, c.OnGround) is { } l && l != 128 ? (int?)l : null,
         },
         SceneObject s => new { id = p.Id, kind = "Scene", file = s.File.Value, x = s.X, y = s.Y },
         EffectObject e => new { id = p.Id, kind = "Effect", name = e.Name.Value, cell = Xy(state.Places.CellAt(e.X, e.Y)), worldX = e.X, worldY = e.Y },
@@ -900,18 +934,35 @@ internal sealed class McpToolExecutor(IMcpTarget target)
 
     private async Task<McpToolResult> ManageSpawnsAsync(SpawnArgs a)
     {
-        if (a.Action is not (SpawnAction.List or SpawnAction.PortalGraph) && !target.AllowEdits)
+        if (a.Action is not (SpawnAction.List or SpawnAction.PortalGraph or SpawnAction.Regions) && !target.AllowEdits)
             return ReadOnly("manage_server_spawns");
         var (ctx, snap) = await ClientAndMapAsync();
         uint mapId = MapIdOf(snap, ctx.Client);
         if (a.Action == SpawnAction.PortalGraph)
             return PortalGraph(a, ctx.Client, snap, mapId);
+        if (a.Action == SpawnAction.Regions)
+            return RegionsInfo(ctx.Client, snap.State, mapId);
         var changed = ChangedSpawns(a, snap.State, mapId);
         if (changed is { } updated)
             await ApplyAsync($"{a.Action} server spawns", s => s with { Spawns = updated });
         var spawns = changed ?? snap.State.Spawns;
         string exportText = ServerExporter.Format(spawns, mapId, snap.Project.Info.Name, a.Format, snap.State.AmbientLight);
         return Json(new { mapId, spawnCount = spawns.Length, spawns, format = a.Format.ToString(), exportText });
+    }
+
+    private static McpToolResult RegionsInfo(OpenClient client, MapState state, uint mapId)
+    {
+        var ed = state.Regions?.WithMapId(mapId);
+        var mapRegions = ed?.Map ?? MapRegionTable.Read(client.Files.Read).ForMap([mapId]);
+        var musicRegions = ed?.Music ?? MusicRegionTable.Read(client.Files.Read).ForMap([mapId]);
+        return Json(new
+        {
+            mapId,
+            mapRegionCount = mapRegions.Length,
+            mapRegions = mapRegions.Select(r => new { r.RegionType, kind = r.KindName, r.X, r.Y, r.Width, r.Height, r.Title, r.SubTitle, r.Data0, row = r.FormatRow() }).ToArray(),
+            musicRegionCount = musicRegions.Length,
+            musicRegions = musicRegions.Select(m => new { m.Section, m.X, m.Y, m.Width, m.Height, m.TitleMusic, tracks = m.Tracks }).ToArray(),
+        });
     }
 
     private static uint MapIdOf(McpMapSnapshot snap, OpenClient client) =>
@@ -924,7 +975,7 @@ internal sealed class McpToolExecutor(IMcpTarget target)
         SpawnAction.Clear => ImmutableArray<ServerSpawn>.Empty,
         SpawnAction.Remove => state.Spawns.RemoveAll(sp => sp.Name.Equals(a.RemoveName, Nocase)) is var left && left.Length != state.Spawns.Length ? left : null,
         SpawnAction.Add => a.Spawns is { } added ? state.Spawns.AddRange(added.Select(NewSpawn)) : null,
-        SpawnAction.List or SpawnAction.PortalGraph => null,
+        SpawnAction.List or SpawnAction.PortalGraph or SpawnAction.Regions => null,
         _ => throw new ArgumentOutOfRangeException(nameof(a)),
     };
 

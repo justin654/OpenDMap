@@ -123,6 +123,7 @@ internal sealed class Installing(MainWindow window, MessageBar bar)
             case InstallResult.Installed:
                 await window.Clients.ReadMapsAgain();
                 map.Item ??= client.Maps.FirstOrDefault(m => m.IsFile(map.Project.Info.File));
+                map.ReloadRegions();
                 window.Maps.Open = map.Item;
                 window.Properties.Refresh();
                 bar.Show($"{map.Project.Info.Name} is in the client. Restart the game to see it.", "Put back", () => PutBack(map.Project));
@@ -161,6 +162,8 @@ internal sealed class Installing(MainWindow window, MessageBar bar)
             return;
         }
         await window.Clients.ReadMapsAgain();
+        window.Open?.ReloadRegions();
+        window.Properties.Refresh();
         bar.Show($"{project.Info.Name} is put back in the client.");
     }
 }

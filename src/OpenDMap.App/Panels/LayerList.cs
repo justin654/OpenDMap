@@ -79,6 +79,8 @@ internal sealed class LayerList : StackPanel
         }
     } = 256;
 
+    public int MusicRegions { private get; set; }
+
     /// <summary>A background has come.</summary>
     public event Action<LayerRow>? Added;
 
@@ -178,7 +180,7 @@ internal sealed class LayerList : StackPanel
         var behind = map?.Layers.SelectMany(l => l.Items);
         Set(exits, map?.Exits.Length);
         Set(effects, map?.Objects.Concat(behind!).Count(p => p.Thing is EffectObject));
-        Set(sounds, map?.Objects.Concat(behind!).Count(p => p.Thing is SoundObject));
+        Set(sounds, map is null ? null : map.Objects.Concat(behind!).Count(p => p.Thing is SoundObject) + MusicRegions);
         Set(standing, map?.Objects.Count(p => p.Thing is CoverObject or SceneObject));
         Set(lying, map?.Lying.Length);
 

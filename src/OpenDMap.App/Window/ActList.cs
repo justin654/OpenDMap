@@ -13,6 +13,8 @@ internal sealed record Act(string Menu, string Name, Func<string?> WhyNot, Actio
 {
     /// <summary>What it would do right now, such as "Undo Place".</summary>
     public Func<string?>? Now { get; init; }
+    /// <summary>Optional second tooltip line explaining what the option does without changing <see cref="Tip"/>.</summary>
+    public string? Detail { get; init; }
     /// <summary>For an entry with a tick.</summary>
     public Func<bool>? IsOn { get; init; }
     /// <summary>For an entry that opens a menu of its own.</summary>
@@ -45,11 +47,12 @@ internal sealed class ActList
 
     /// <param name="control">Null if a panel has the button and sees to it by itself.</param>
     public Act Add(Control? control, string menu, string name, Func<string?> whyNot, Action action, string keys,
-        bool inText = false, bool inDrag = false, bool notInLists = false, Func<string?>? now = null, Func<bool>? isOn = null)
+        bool inText = false, bool inDrag = false, bool notInLists = false, Func<string?>? now = null, Func<bool>? isOn = null,
+        string? detail = null)
     {
         var act = new Act(menu, name, whyNot, action, KeysOf(keys))
         {
-            InText = inText, InDrag = inDrag, NotInLists = notInLists, Now = now, IsOn = isOn,
+            InText = inText, InDrag = inDrag, NotInLists = notInLists, Now = now, IsOn = isOn, Detail = detail,
         };
         acts.Add(act);
         if (control is not null)
@@ -96,7 +99,7 @@ internal sealed class ActList
             if (Calm && why == StillBusy)
                 continue;
             control.IsEnabled = why is null;
-            ToolTip.SetTip(control, why is { Length: > 0 } ? why : act.Tip());
+            ToolTip.SetTip(control, why is { Length: > 0 } ? why : act.Detail is { } d ? $"{act.Tip()}\n{d}" : act.Tip());
         }
     }
 }

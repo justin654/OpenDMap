@@ -117,25 +117,27 @@ public sealed class HistoryList : UserControl
         };
     }
 
-    private static Geometry? IconOf(string step) => step.Split(' ')[0] switch
+    private static readonly Dictionary<string, Geometry> StepIcons = new(StringComparer.Ordinal)
     {
-        "Start" => Icons.Program,
-        "Paint" or "Original" or "Hole" or "Erase" => Icons.Paint,
-        "Water" or "Take" => Icons.Water,
-        "Block" or "Free" => Icons.Blocked,
-        "Height" or "Raise" or "Lower" => Icons.Heights,
-        "Ground" => Icons.GroundTypes,
-        "Area" => Icons.Area,
-        "Fill" => Icons.Fill,
-        "Stamp" => Icons.Stamp,
-        "Place" => Icons.Place,
-        "Move" => Icons.Move,
-        "Copy" => Icons.Copy,
-        "Paste" => Icons.Paste,
-        "Duplicate" => Icons.Duplicate,
-        "Delete" => Icons.Delete,
-        "Add" or "Import" => Icons.Plus,
-        "Change" or "Background" => Icons.Change,
-        _ => null,
+        ["Start"] = Icons.Program,
+        ["Paint"] = Icons.Paint, ["Original"] = Icons.Paint, ["Hole"] = Icons.Paint, ["Erase"] = Icons.Erase,
+        ["Stochastic"] = Icons.Paint, ["Standard"] = Icons.Paint, ["Spline"] = Icons.Spline,
+        ["Water"] = Icons.Water, ["Take"] = Icons.Water,
+        ["Block"] = Icons.Blocked, ["Free"] = Icons.Blocked,
+        ["Flag"] = Icons.CellFlags, ["Unflag"] = Icons.CellFlags,
+        ["Height"] = Icons.Heights, ["Raise"] = Icons.Heights, ["Lower"] = Icons.Heights,
+        ["Ground"] = Icons.GroundTypes,
+        ["Area"] = Icons.Area, ["Fill"] = Icons.Fill, ["Stamp"] = Icons.Stamp,
+        ["Place"] = Icons.Place, ["Build"] = Icons.Place, ["Scatter"] = Icons.Place, ["Make"] = Icons.Place,
+        ["Move"] = Icons.Move, ["Nudge"] = Icons.Move,
+        ["Flip"] = Icons.FlipHorizontal, ["Rotate"] = Icons.Rotate, ["Transform"] = Icons.Rotate,
+        ["Copy"] = Icons.Copy, ["Paste"] = Icons.Paste, ["Duplicate"] = Icons.Duplicate, ["Delete"] = Icons.Delete,
+        ["Add"] = Icons.Plus, ["Import"] = Icons.Plus,
+        ["Change"] = Icons.Change, ["Background"] = Icons.Change,
+        ["Tint"] = Icons.Effects, ["Layer"] = Icons.Effects, ["Ambient"] = Icons.Effects,
+        ["Update"] = Icons.PortalGraph,
     };
+
+    private static Geometry? IconOf(string step) =>
+        step == "Ground tint" ? Icons.Effects : StepIcons.GetValueOrDefault(step.Split(' ')[0]);
 }

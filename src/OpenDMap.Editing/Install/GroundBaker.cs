@@ -29,11 +29,12 @@ public static partial class GroundBaker
         if (HasTooManyParts(ground, paint))
             throw new GameFileException(TooManyTextures);
         var strict = new StrictFiles(files);
+        var cache = new PixelCache(strict);
         var made = new BakedFiles();
-        var places = Pictures(ground, paint, strict, made, progress, stop);
+        var places = Pictures(ground, paint, strict, cache, made, progress, stop);
         strict.ThrowIfOneWasInUse();
         return made.Done(ground.File is PieceGround pieces ? Pieces(pieces, places, files, made)
-            : Blocks((PaintedGround)ground.File, paint, places, made));
+            : Blocks((PaintedGround)ground.File, paint, places, cache, made));
     }
 
     /// <summary>What a place gets.</summary>
@@ -44,13 +45,12 @@ public static partial class GroundBaker
         [.. from row in Enumerable.Range(0, paint.Rows) from column in Enumerable.Range(0, paint.Columns)
             where paint.HasTile(column, row) select (column, row)];
 
-    private static Baked[] Pictures(PaintBase ground, GroundPaint paint, GameFiles files, BakedFiles made, IProgress<double>? progress,
-        CancellationToken stop)
+    private static Baked[] Pictures(PaintBase ground, GroundPaint paint, GameFiles files, PixelCache cache, BakedFiles made,
+        IProgress<double>? progress, CancellationToken stop)
     {
         int size = ground.Stamp.PieceSize, inTile = PaintPlane.Size / size, done = 0;
         var places = new Baked[ground.File.Columns * ground.File.Rows];
         var tiles = TilesOf(paint);
-        var cache = new PixelCache(files);
         var pixels = new GroundPixels(files, cache, ground);
         var repeats = new ConcurrentDictionary<(int, string, int, int), string>();
         var marks = new WaterMarks(made, size);
@@ -96,7 +96,7 @@ public static partial class GroundBaker
     /// <summary>The client's own picture can be used there. Only water may have clear parts.</summary>
     private static bool IsItself(PaintSource texture, string path, GroundStamp under, PixelCache cache)
     {
-        if (texture.Tint != 0 || cache.Find(path) is not { Picture: { } picture, Opaque: var opaque }
+        if (texture.Stochastic || texture.Tint != 0 || cache.Find(path) is not { Picture: { } picture, Opaque: var opaque }
             || !opaque && texture.Kind != PaintKind.Water)
             return false;
         return under.Blended && texture.Paths.Length == 1
@@ -154,14 +154,15 @@ public static partial class GroundBaker
         }
     }
 
-    private static byte[] Blocks(PaintedGround original, GroundPaint paint, Baked[] places, BakedFiles made)
+    private static byte[] Blocks(PaintedGround original, GroundPaint paint, Baked[] places, PixelCache cache, BakedFiles made)
     {
         var rows = new List<PieceRow>();
         var numbers = new Dictionary<(string, string?), ushort>();
+        var stochasticFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         PaintedPart[][] blocks = [.. original.Blocks.Select((parts, i) => places[i].Picture switch
         {
             null => CornerPaint.Block(parts, paint, i % original.Columns, i / original.Columns,
-                source => Number(paint.Sources[source].Paths[0], null)),
+                source => Number(CornerPath(paint.Sources[source]), null)),
             Clear => [],
             var path => [new(Number(path, places[i].Water), AllCorners)],
         })];
@@ -171,6 +172,17 @@ public static partial class GroundBaker
         // the settings that every texture in the clients has
         var textures = rows.Select((_, i) => new GroundTexture("odm"u8.ToArray(), table, $"Puzzle{i}", [5, 6, 4, 1, -1]));
         return original.With(textures, blocks).Write();
+
+        string CornerPath(PaintSource src)
+        {
+            string raw = src.Paths[0];
+            if (!src.Stochastic)
+                return raw;
+            if (stochasticFiles.TryGetValue(raw, out string? baked))
+                return baked;
+            var pic = cache.FindStochastic(raw).Picture ?? Decoded.Magenta.Picture!;
+            return stochasticFiles[raw] = made.AddPicture(DdsWriter.Write(pic));
+        }
 
         ushort Number(string path, string? water)
         {
